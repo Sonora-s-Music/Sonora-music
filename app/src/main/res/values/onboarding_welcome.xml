@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="onboarding_stamp_welcome_to">WELCOME TO</string>
+    <string name="onboarding_stamp_name">SONORA!</string>
+    <string name="onboarding_welcome_title">Welcome to Sonora</string>
+    <string name="onboarding_welcome_greeting">Hi, %1$s.</string>
+</resources>
