@@ -361,6 +361,7 @@ internal fun PlaybackQualityLabel(
     song: Song,
     isLoading: Boolean,
     modifier: Modifier = Modifier,
+    onShowAudioDetails: (() -> Unit)? = null,
 ) {
     val wifiQuality by PlayerSettings.audioQualityWifi.collectAsStateWithLifecycle()
     val cellularQuality by PlayerSettings.audioQualityCellular.collectAsStateWithLifecycle()
@@ -382,13 +383,28 @@ internal fun PlaybackQualityLabel(
     // should keep saying "loading" through that stretch rather than going
     // blank only to possibly say "loading" again a moment later.
     val racingLossless by NerdStats.racingLossless.collectAsStateWithLifecycle()
-    LosslessOrStats(
-        isLoading = isLoading,
-        stillRacing = song.videoId in racingLossless,
-        losslessRequested = effectiveQuality == AudioQuality.LOSSLESS,
-        nerdStats = nerdStats,
-        modifier = modifier,
-    )
+    val sourceName = nerdStats?.sourceName
+    val detailLabel = stringResource(Res.string.open_audio_details)
+    Column(
+        modifier = if (onShowAudioDetails != null) modifier.clickable(onClickLabel = detailLabel, onClick = onShowAudioDetails) else modifier,
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        LosslessOrStats(
+            isLoading = isLoading,
+            stillRacing = song.videoId in racingLossless,
+            losslessRequested = effectiveQuality == AudioQuality.LOSSLESS,
+            nerdStats = nerdStats,
+        )
+        if (!sourceName.isNullOrBlank()) {
+            Text(
+                sourceName,
+                style = MaterialTheme.typography.labelSmall,
+                color = Color.White.copy(alpha = 0.78f),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+    }
 }
 
 /**

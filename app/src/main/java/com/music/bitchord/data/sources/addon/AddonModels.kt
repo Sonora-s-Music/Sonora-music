@@ -208,7 +208,9 @@ data class AddonTrack(
      * saved on the path that has to finish before audio starts.
      */
     @SerialName("streamURL") val streamURL: String? = null,
+    @SerialName("isrc") private val isrcValue: JsonElement? = null,
 ) {
+    val isrc: String? get() = (isrcValue as? JsonPrimitive)?.takeIf { it.isString }?.content
     val durationSec: Int? get() = duration?.takeIf { it > 0 }?.toInt()
 
     /** Whichever artwork the addon filled in. */

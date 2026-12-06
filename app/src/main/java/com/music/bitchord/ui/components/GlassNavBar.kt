@@ -46,6 +46,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.rememberVectorPainter
 import androidx.compose.ui.res.stringResource
@@ -122,7 +123,7 @@ fun GlassNavBar(
     // lambda, which the tab bar sees as a changed argument and recomposes on.
     val pillShape = remember { RoundedCornerShape(percent = 50) }
     val contentColor = glassContentColor()
-    val selectedColor = contentColor
+    val selectedColor = if (contentColor.luminance() > 0.5f) Color(0xFFFF6378) else Color(0xFFC51D40)
     val unselectedColor = contentColor.copy(alpha = 0.65f)
     val haptics = rememberHaptics()
 
@@ -327,7 +328,7 @@ private fun GlassNowPlaying(
     )
     val isPressed by pressSource.collectIsPressedAsState()
     val pressScale by animateFloatAsState(
-        targetValue = if (isPressed) 1.04f else 1f,
+        targetValue = if (isPressed && !reduceAnimation) 1.04f else 1f,
         animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
         label = "accessoryPressScale",
     )
@@ -341,7 +342,7 @@ private fun GlassNowPlaying(
         fontSize = ACCESSORY_ARTIST_SIZE,
         letterSpacing = ACCESSORY_ARTIST_TRACKING,
     )
-    val glyphSlot = if (isInline) 32.dp else 40.dp
+    val glyphSlot = 48.dp
     val glyphSize = if (isInline) 24.dp else EXPANDED_GLYPH_SIZE
 
     Box(
@@ -380,6 +381,7 @@ private fun GlassNowPlaying(
             .clickable(
                 interactionSource = pressSource,
                 indication = null,
+                onClickLabel = stringResource(R.string.open_now_playing),
                 onClick = onExpand,
             ),
     ) {
@@ -519,7 +521,7 @@ private val INLINE_LIFT = 7.dp
 private val ACCESSORY_TITLE_SIZE = 13.sp
 
 /**
- * W700, which in this app's family draws the Semibold cut (see SFProDisplay):
+ * The selected tab uses a heavier system font weight.
  * Apple's accessory sets its title in Semibold, and the scale's W600 — the
  * Medium cut — read thin at 13sp.
  */

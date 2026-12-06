@@ -50,7 +50,6 @@ import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
-import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -317,7 +316,7 @@ private fun CoverWall(year: ReplayYear, start: Long, modifier: Modifier) {
  * (its W900 falls back to that), which is too light for the one word the
  * story opens on.
  */
-private val YearDigits = FontFamily(Font(R.font.sf_pro_display_heavy, FontWeight.W900))
+private val YearDigits = FontFamily.SansSerif
 
 private val WALL_COVER = 96.dp
 private val WALL_GAP = 10.dp

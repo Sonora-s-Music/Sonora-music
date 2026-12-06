@@ -36,6 +36,7 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.pulltorefresh.PullToRefreshState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -142,7 +143,26 @@ fun LibraryScreen(
                     )
                 }
             }
-            item(key = "replay") { replay() }
+            val playlists = (state as? UiState.Success)?.data?.shelves?.firstOrNull { it.title == PLAYLISTS }
+            val pinnedItems = playlists?.pinnedFirst(pinnedPlaylists)?.items.orEmpty().filter { it.browseId in pinnedPlaylists }
+            if (pinnedItems.isNotEmpty()) {
+                item(key = "pinned-playlists") {
+                    val pinned = HomeShelf(title = stringResource(Res.string.pinned), items = pinnedItems)
+                    LibraryGridShelf(pinned, onShelfItemClick, onShelfItemLongPress, onShowAll = { onShowAll(pinned) })
+                }
+            }
+            val categories = (state as? UiState.Success)?.data?.shelves.orEmpty()
+                .filter { it.items.isNotEmpty() && it.title.lowercase() in setOf("playlists", "albums", "songs", "artists") }
+            if (categories.isNotEmpty()) item(key = "library-categories") {
+                ShelfRow(
+                    contentPadding = PaddingValues(horizontal = PAGE_GUTTER),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    items(categories, key = { it.title }) { shelf ->
+                        TextButton(onClick = { onShowAll(shelf) }) { Text(localizeShelfTitle(shelf.title)) }
+                    }
+                }
+            }
             if (links.isNotEmpty()) {
                 item(key = "links") { LibraryLinkList(links = links, onClick = onShelfItemClick) }
             }
@@ -157,6 +177,7 @@ fun LibraryScreen(
                     )
                 }
             }
+            item(key = "replay") { replay() }
             if (!signedIn) {
                 item(key = "shelf:$PLAYLISTS") {
                     val emptyPlaylists = HomeShelf(PLAYLISTS, emptyList())

@@ -693,6 +693,7 @@ object ListenTogether {
     fun init(context: Context) {
         appContext = context.applicationContext
         prefs = context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        _nickname.value = nickname()
         val rawSaved = prefs.getString(KEY_SERVER, null)?.trim().orEmpty()
         val normalizedSaved = when (val res = parseAndNormalizeServerUrl(rawSaved)) {
             is ServerUrlValidationResult.Valid -> res.normalizedUrl
@@ -798,10 +799,15 @@ object ListenTogether {
     /** Whether this device has an account it can jam as. */
     fun canJoin(): Boolean = identity() != null
 
+    private val _nickname = MutableStateFlow("")
+    val nicknameState = _nickname.asStateFlow()
+
     fun nickname(): String = prefs.getString(KEY_NICKNAME, null).orEmpty()
 
     fun setNickname(value: String) {
-        prefs.edit().putString(KEY_NICKNAME, value.trim().take(80)).apply()
+        val name = value.trim().take(80)
+        prefs.edit().putString(KEY_NICKNAME, name).apply()
+        _nickname.value = name
     }
 
     /**

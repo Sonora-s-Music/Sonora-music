@@ -518,6 +518,21 @@ object ListeningStats {
     // ── Backup ──────────────────────────────────────────────────────────────
 
     /** Every bucket, for [Backup]. */
+    /** Recent entries from the device's listening record, excluding synced peer data. */
+    internal suspend fun recentDeviceTracks(limit: Int): List<TrackEntry> = withContext(Dispatchers.IO) {
+        if (!ready) return@withContext emptyList()
+        flushAndAwait()
+        val month = YearMonth.now()
+        sequenceOf(month, month.minusMonths(1))
+            .mapNotNull { read(it.toString()) }
+            .flatMap { it.tracks.asSequence() }
+            .filter { it.last > 0L && it.plays > 0 }
+            .sortedByDescending(TrackEntry::last)
+            .distinctBy(TrackEntry::id)
+            .take(limit)
+            .toList()
+    }
+
     suspend fun exportAll(): List<StoredBucket> {
         if (!ready) return emptyList()
         flushAndAwait()

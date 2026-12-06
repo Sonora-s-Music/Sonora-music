@@ -244,7 +244,7 @@ fun SettingsScreen(
     val nerdStats by AppSettings.showNerdStats.collectAsStateWithLifecycle()
     val bestPart by AppSettings.showBestPart.collectAsStateWithLifecycle()
     val listenTogetherButton by AppSettings.showListenTogetherButton.collectAsStateWithLifecycle()
-    val reduceAnimation by AppSettings.reduceAnimation.collectAsStateWithLifecycle()
+    val reduceAnimation by AppSettings.reduceAnimationPreference.collectAsStateWithLifecycle()
     val reduceDynamicBlur by AppSettings.reduceDynamicBlur.collectAsStateWithLifecycle()
     val disableBlendEffects by AppSettings.disableBlendEffects.collectAsStateWithLifecycle()
     val liquidGlass by AppSettings.liquidGlass.collectAsStateWithLifecycle()
@@ -790,48 +790,49 @@ fun SettingsScreen(
                     )
                 }
             }
-            // Automix decides its own length from each pair of tracks —
-            // tempo, key, structure — so it replaces the manual slider rather
-            // than needing it set to anything first.
-            if (!smartFade) {
-                val crossfadeTitle = stringResource(R.string.crossfade)
-                row(crossfadeTitle, "fade", "gapless") {
-                    BypassedByBitPerfect(bitPerfectReady) {
+            val transitionTitle = stringResource(R.string.song_transitions)
+            val crossfadeTitle = stringResource(R.string.crossfade)
+            val automixTitle = stringResource(R.string.automix)
+            val artTransitionTitle = stringResource(R.string.automix_art_transition)
+            val miniArtTransitionTitle = stringResource(R.string.automix_mini_art_transition)
+            row(transitionTitle, crossfadeTitle, automixTitle, "fade", "gapless", "mix") {
+                BypassedByBitPerfect(bitPerfectReady) {
+                    SettingsRow(icon = SfIcons.Waves, title = transitionTitle)
+                    SegmentedControl(
+                        options = listOf(stringResource(R.string.gapless_playback), crossfadeTitle, automixTitle),
+                        selectedIndex = when {
+                            smartFade -> 2
+                            crossfade > 0 -> 1
+                            else -> 0
+                        },
+                        onSelect = { index ->
+                            when (index) {
+                                0 -> {
+                                    AppSettings.setCrossfadeSeconds(0)
+                                    AppSettings.setSmartFadeEnabled(false)
+                                }
+                                1 -> {
+                                    if (crossfade == 0) AppSettings.setCrossfadeSeconds(6)
+                                    AppSettings.setSmartFadeEnabled(false)
+                                }
+                                2 -> AppSettings.setSmartFadeEnabled(true)
+                            }
+                        },
+                        enabled = !bitPerfectReady,
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+                    )
+                    if (!smartFade && crossfade > 0) {
                         SliderRow(
                             icon = SfIcons.Waves,
                             title = crossfadeTitle,
                             subtitle = stringResource(R.string.crossfade_subtitle),
-                            value = if (crossfade == 0) stringResource(R.string.off) else "${crossfade}s",
+                            value = "${crossfade}s",
                             sliderValue = crossfade.toFloat(),
                             onSliderValue = { AppSettings.setCrossfadeSeconds(it.roundToInt()) },
-                            valueRange = 0f..12f,
-                            steps = 11,
+                            valueRange = 1f..12f,
+                            steps = 10,
                         )
                     }
-                }
-            }
-            val automixTitle = stringResource(R.string.automix)
-            val artTransitionTitle = stringResource(R.string.automix_art_transition)
-            val miniArtTransitionTitle = stringResource(R.string.automix_mini_art_transition)
-            row(
-                automixTitle, "crossfade", "smart fade", "mix",
-                artTransitionTitle.takeIf { smartFade }, miniArtTransitionTitle.takeIf { smartFade },
-            ) {
-                BypassedByBitPerfect(bitPerfectReady) {
-                    SettingsRow(
-                        icon = SfIcons.AutoAwesome,
-                        title = automixTitle,
-                        subtitle = stringResource(
-                            if (smartFade) R.string.automix_enabled_subtitle else R.string.automix_disabled_subtitle,
-                        ),
-                        trailing = {
-                            IosSwitch(
-                                checked = smartFade,
-                                onCheckedChange = AppSettings::setSmartFadeEnabled,
-                            )
-                        },
-                        onClick = { AppSettings.setSmartFadeEnabled(!smartFade) },
-                    )
                     if (smartFade) {
                         val artwork by AppSettings.autoMixArtwork.collectAsStateWithLifecycle()
                         SettingsSubRow(

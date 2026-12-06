@@ -66,8 +66,10 @@ fun ExploreScreen(
     pullState: PullToRefreshState,
     contentPadding: PaddingValues,
     modifier: Modifier = Modifier,
-    /** The big "Explore" heading; the desktop's pages carry none. */
+    /** The big Explore heading; the desktop's pages carry none. */
     showTitle: Boolean = true,
+    editorialShelves: List<HomeShelf> = emptyList(),
+    onEditorialClick: ((ShelfItem, String) -> Unit)? = null,
 ) {
     PullToRefresh(
         refreshing = refreshing,
@@ -99,12 +101,21 @@ fun ExploreScreen(
                         )
                     }
                 }
+                if (onEditorialClick != null) {
+                    items(editorialShelves, key = { "editorial:${it.title}" }) { shelf ->
+                        val heading = localizeShelfTitle(shelf.title)
+                        Shelf(shelf.copy(title = heading), onItemClick = { onEditorialClick(it, heading) })
+                    }
+                }
                 when (state) {
                     UiState.Loading -> item { ExploreSkeletonRows(columns) }
                     is UiState.Error -> item {
                         MessageState(state.message, actionLabel = stringResource(Res.string.retry), onAction = onRetry)
                     }
                     is UiState.Success -> {
+                        if (editorialShelves.isNotEmpty()) item(key = "moods-and-genres-heading") {
+                            SectionHeader(stringResource(Res.string.explore_moods_heading))
+                        }
                         // Moods and genres read as one grid; the server's
                         // grouping only decides the order.
                         val rows = state.data.flatMap(MoodGenreSection::items)

@@ -89,7 +89,7 @@ fun TvSettingsScreen(
     val playerStyle by TvSettings.tvPlayerStyle.collectAsState()
     val uiScale by TvSettings.tvUiScale.collectAsState()
     val refreshRate by TvRefreshRateController.preference.collectAsState()
-    val reduceMotion by AppSettings.reduceAnimation.collectAsState()
+    val reduceMotion by AppSettings.reduceAnimationPreference.collectAsState()
     val reduceTransparency by AppSettings.reduceDynamicBlur.collectAsState()
 
     var blurb by remember { mutableStateOf(DefaultBlurb) }

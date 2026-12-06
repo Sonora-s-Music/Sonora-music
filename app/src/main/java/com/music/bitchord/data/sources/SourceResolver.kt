@@ -255,7 +255,13 @@ object SourceResolver {
         val fallbacks = active.filterNot {
             it.configId == configId || (pickedMix != null && it.kind == SourceKind.YOUTUBE)
         }
-        val (fallbackSource, stream) = bestAcross(fallbacks, target, request) ?: return null
+        val (fallbackSource, stream) = bestAcross(
+            fallbacks,
+            target,
+            request,
+            strictLength = pickedMix != null,
+            requireSharedArtist = pickedMix != null,
+        ) ?: return null
         TrackLog.d(TAG, "fallback: '${target.title}' served by ${fallbackSource.displayName}")
         return stream
     }

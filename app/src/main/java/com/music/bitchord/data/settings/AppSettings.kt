@@ -4,9 +4,13 @@ import com.music.bitchord.data.webdav.update
 import com.music.bitchord.ui.components.VideoThumbnails
 import android.content.Context
 import android.content.SharedPreferences
+import android.database.ContentObserver
 import android.net.ConnectivityManager
 import android.net.Network
 import android.net.NetworkCapabilities
+import android.os.Handler
+import android.os.Looper
+import android.provider.Settings
 import androidx.media3.common.Player
 import com.music.bitchord.BuildConfig
 import com.music.bitchord.auth.AuthStore
@@ -132,11 +136,7 @@ enum class ThemeMode(val label: String) {
     SYSTEM("System"), LIGHT("Light"), DARK("Dark")
 }
 
-/**
- * How the app's SF Pro Display is set. [DEFAULT] draws each weight one cut
- * lighter and spaces it to Apple Music's own screens; [LEGACY] is the cut the
- * app shipped with before that, every weight its own and spaced tight.
- */
+/** Both type scales use Android's sans-serif font. Legacy keeps the heavier headings. */
 enum class AppFont { DEFAULT, LEGACY }
 
 /**
@@ -468,8 +468,31 @@ object AppSettings {
     /** Show the output / Listen Together pill under the player's transport. */
     val showListenTogetherButton = MutableStateFlow(false)
 
-    /** Freezes the main player's mesh gradient instead of letting it drift/crossfade. */
-    val reduceAnimation = MutableStateFlow(false)
+    private val requestedReduceAnimation = MutableStateFlow(false)
+    val reduceAnimationPreference = requestedReduceAnimation.asStateFlow()
+    private val effectiveReduceAnimation = MutableStateFlow(false)
+    val reduceAnimation = effectiveReduceAnimation.asStateFlow()
+    private var systemReducesAnimation = false
+
+    private fun updateMotionPreference() {
+        effectiveReduceAnimation.value = requestedReduceAnimation.value || systemReducesAnimation
+    }
+
+    private fun watchSystemMotion(context: Context) {
+        val resolver = context.contentResolver
+        val setting = Settings.Global.ANIMATOR_DURATION_SCALE
+        fun refresh() {
+            systemReducesAnimation = runCatching { Settings.Global.getFloat(resolver, setting, 1f) == 0f }
+                .getOrDefault(false)
+            updateMotionPreference()
+        }
+        resolver.registerContentObserver(Settings.Global.getUriFor(setting), false,
+            object : ContentObserver(Handler(Looper.getMainLooper())) {
+                override fun onChange(selfChange: Boolean) = refresh()
+            },
+        )
+        refresh()
+    }
 
     /**
      * Whether the welcome pages (party name, then YouTube sign-in) have been
@@ -996,6 +1019,7 @@ object AppSettings {
         )
         readAll()
         watchConnection(context)
+        watchSystemMotion(context)
     }
 
     /**
@@ -1108,7 +1132,8 @@ object AppSettings {
         showNerdStats.value = prefs.getBoolean(KEY_NERD_STATS, false)
         showBestPart.value = prefs.getBoolean(KEY_BEST_PART, true)
         showListenTogetherButton.value = prefs.getBoolean(KEY_LISTEN_TOGETHER_BUTTON, false)
-        reduceAnimation.value = prefs.getBoolean(KEY_REDUCE_ANIMATION, false)
+        requestedReduceAnimation.value = prefs.getBoolean(KEY_REDUCE_ANIMATION, false)
+        updateMotionPreference()
         onboardingComplete.value = prefs.getBoolean(KEY_ONBOARDING_COMPLETE, false)
         highPerformanceMode.value = prefs.getBoolean(KEY_HIGH_PERFORMANCE_MODE, false)
         performanceRefreshRate.value = normalizePerformanceRefreshRate(
@@ -1140,10 +1165,6 @@ object AppSettings {
         lyricsOffsetMs.value = prefs.getInt(KEY_LYRICS_OFFSET_MS, 0)
             .coerceIn(MIN_LYRICS_OFFSET_MS, MAX_LYRICS_OFFSET_MS)
         translationLanguage.value = prefs.getString(KEY_TRANSLATION_LANGUAGE, "").orEmpty()
-        if (highPerformanceMode.value) {
-            reduceAnimation.value = false
-            reduceDynamicBlur.value = false
-        }
         animatedCanvas.value = prefs.getBoolean(KEY_ANIMATED_CANVAS, true)
         canvasOverCellular.value = prefs.getBoolean(KEY_CANVAS_OVER_CELLULAR, false)
         disableSpotifyCanvas.value = prefs.getBoolean(KEY_DISABLE_SPOTIFY_CANVAS, false)
@@ -1552,11 +1573,9 @@ object AppSettings {
     }
 
     fun setReduceAnimation(value: Boolean) {
-        reduceAnimation.value = value
-        if (value) highPerformanceMode.value = false
-        val editor = prefs.edit().putBoolean(KEY_REDUCE_ANIMATION, value)
-        if (value) editor.putBoolean(KEY_HIGH_PERFORMANCE_MODE, false)
-        editor.apply()
+        requestedReduceAnimation.value = value
+        updateMotionPreference()
+        prefs.edit().putBoolean(KEY_REDUCE_ANIMATION, value).apply()
     }
 
     fun setOnboardingComplete() {
@@ -1652,10 +1671,7 @@ object AppSettings {
 
     fun setReduceDynamicBlur(value: Boolean) {
         reduceDynamicBlur.value = value
-        if (value) highPerformanceMode.value = false
-        val editor = prefs.edit().putBoolean(KEY_REDUCE_BLUR, value)
-        if (value) editor.putBoolean(KEY_HIGH_PERFORMANCE_MODE, false)
-        editor.apply()
+        prefs.edit().putBoolean(KEY_REDUCE_BLUR, value).apply()
     }
 
     fun setLiquidGlass(value: Boolean) {
@@ -1675,16 +1691,7 @@ object AppSettings {
 
     fun setHighPerformanceMode(value: Boolean) {
         highPerformanceMode.value = value
-        if (value) {
-            reduceAnimation.value = false
-            reduceDynamicBlur.value = false
-        }
-        val editor = prefs.edit().putBoolean(KEY_HIGH_PERFORMANCE_MODE, value)
-        if (value) {
-            editor.putBoolean(KEY_REDUCE_ANIMATION, false)
-            editor.putBoolean(KEY_REDUCE_BLUR, false)
-        }
-        editor.apply()
+        prefs.edit().putBoolean(KEY_HIGH_PERFORMANCE_MODE, value).apply()
     }
 
     fun setPerformanceRefreshRate(value: Int) {

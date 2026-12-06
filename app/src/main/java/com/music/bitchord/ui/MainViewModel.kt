@@ -120,6 +120,14 @@ import java.util.concurrent.atomic.AtomicLong
 /** What the Search tab searches: YouTube Music, or the Local Music folder on this device. */
 enum class SearchSource { YOUTUBE, LIBRARY, ADDONS }
 
+internal enum class AddonSearchStatus { Searching, Empty, Complete, TimedOut, Unavailable }
+
+internal data class AddonSearchProvider(
+    val id: String,
+    val name: String,
+    val status: AddonSearchStatus = AddonSearchStatus.Searching,
+)
+
 class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     private val authStore = AuthStore(app)
@@ -245,7 +253,10 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
      */
     private val _addonResults = MutableStateFlow<UiState<List<Song>>?>(null)
     val addonResults: StateFlow<UiState<List<Song>>?> = _addonResults.asStateFlow()
-    private var addonSearchJob: Job? = null
+    private val addonSearchJobs = mutableMapOf<String, Job>()
+    private val _addonSearchProviders = MutableStateFlow<List<AddonSearchProvider>>(emptyList())
+    internal val addonSearchProviders = _addonSearchProviders.asStateFlow()
+    private var addonSearchQuery: String? = null
 
     /** The words typed into the Addons search before, newest first. */
     val addonSearchHistory: StateFlow<List<String>> = SearchHistory.addonRecent
@@ -615,6 +626,32 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     private val _history = MutableStateFlow<UiState<List<Song>>>(UiState.Loading)
     val history: StateFlow<UiState<List<Song>>> = _history.asStateFlow()
+    private val _deviceRecents = MutableStateFlow<List<Pair<Song, Long>>>(emptyList())
+    internal val deviceRecents = _deviceRecents.asStateFlow()
+    private var deviceRecentsJob: Job? = null
+
+    internal fun loadDeviceRecents(showHistory: Boolean = false) {
+        deviceRecentsJob?.cancel()
+        deviceRecentsJob = viewModelScope.launch {
+            val context = getApplication<Application>()
+            val tracks = ListeningStats.recentDeviceTracks(limit = 60)
+            val saved = if (tracks.isEmpty()) emptyMap() else Downloads.getDownloadedSongs(context).associateBy(Song::videoId)
+            val local = if (tracks.any { it.id.startsWith("content:") } && LocalMediaRepository.hasStoragePermission(context)) {
+                LocalMediaRepository.getLocalMusic(context).associateBy(Song::videoId)
+            } else emptyMap()
+            val recent = tracks.mapNotNull { entry ->
+                val song = saved[entry.id] ?: local[entry.id] ?: entry.id.takeIf { CATALOG_ID.matches(it) }?.let { id ->
+                    Song(videoId = id, title = entry.title, artist = entry.artist, thumbnailUrl = entry.art,
+                        albumName = entry.album, albumId = entry.albumId, artistId = entry.artistId)
+                }
+                song?.let { it to entry.last }
+            }
+            if (_signedIn.value) return@launch
+            _deviceRecents.value = recent
+            if (showHistory) _history.value = if (recent.isEmpty()) UiState.Error(text(R.string.history_empty))
+            else UiState.Success(recent.map { it.first })
+        }
+    }
 
     private val _library = MutableStateFlow<UiState<LibraryPage>>(UiState.Loading)
     val library: StateFlow<UiState<LibraryPage>> = _library.asStateFlow()
@@ -1859,7 +1896,11 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         navigator.onDetailStackShrunk(0)
     }
 
+    private val _homeRefreshFailed = MutableStateFlow(false)
+    val homeRefreshFailed = _homeRefreshFailed.asStateFlow()
+
     fun loadHome() {
+        _homeRefreshFailed.value = false
         val identity = listenerKey()
         val generation = homeLoadGeneration.incrementAndGet()
         _home.value = UiState.Loading
@@ -2037,6 +2078,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     /** Refreshes the core feed without blanking the current Play page first. */
     private suspend fun refreshHome(identity: String?) = coroutineScope {
+        _homeRefreshFailed.value = false
         val recent = if (_signedIn.value) async { YtMusicRepository.homeRecentlyPlayed() } else null
         // Top Picks keeps to its hour; a pull refreshes the feed, not the
         // picks, unless the hour has already turned over.
@@ -2048,6 +2090,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             val shelves = feed.shelves.withoutRepeatsOf(emptyList())
                 .filter { homeSeenTitles.add(it.title.lowercase(Locale.ROOT)) }
             if (shelves.isNotEmpty()) _home.value = UiState.Success(shelves)
+        }.onFailure {
+            if (identity == listenerKey() && _home.value is UiState.Success) _homeRefreshFailed.value = true
         }
         recent?.await()?.onSuccess { shelf ->
             if (identity == listenerKey()) shelf?.let { publishHomeShelves(listOf(it), prepend = true) }
@@ -2131,13 +2175,13 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
      *
      * Loaded on each visit rather than cached: it is a page whose whole subject
      * is what happened most recently, and one that opened showing the state it
-     * was in last time would be answering a different question. Guests get the
-     * signed-out message straight away, since there is no account to have a
-     * history on.
+     * was in last time would be answering a different question. Guests see
+     * the device's recent listening record.
      */
     fun loadHistory() {
         if (!_signedIn.value) {
-            _history.value = UiState.Error(text(R.string.history_sign_in_required))
+            _history.value = UiState.Loading
+            loadDeviceRecents(showHistory = true)
             return
         }
         val identity = listenerKey()
@@ -2277,14 +2321,16 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     fun clearSearchHistory() = SearchHistory.clear()
 
     fun onQueryChange(newValue: String) {
+        if (_searchSource.value == SearchSource.ADDONS && addonSearchQuery != null && newValue.trim() != addonSearchQuery) {
+            clearAddonSearch()
+        }
         _query.value = newValue
         if (newValue.isBlank()) {
             searchSubmitted = false
             _suggestions.value = emptyList()
             _typeaheadResults.value = emptyList()
             _results.value = null
-            addonSearchJob?.cancel()
-            _addonResults.value = null
+            clearAddonSearch()
             // The list is about to switch from search results to recent
             // searches (or the empty state) — without this it can keep
             // whatever scroll offset the results list was left at, landing
@@ -2324,34 +2370,77 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
      * only costs its own rows; the list is the rest of them, round-robin so
      * no single catalogue buries the others.
      */
+    private fun clearAddonSearch() {
+        addonSearchJobs.values.forEach { it.cancel() }
+        addonSearchJobs.clear()
+        addonSearchQuery = null
+        _addonSearchProviders.value = emptyList()
+        _addonResults.value = null
+    }
+
     private fun runAddonSearch(q: String) {
         SearchHistory.recordAddonQuery(q)
-        addonSearchJob?.cancel()
+        clearAddonSearch()
         _searchScrollReset.value += 1
-        // Every enabled addon, including ones the connection's quality setting
-        // skips for playback: their rows are still worth seeing, and the
-        // search page dims them and says why on a tap — see `isBlocked` there.
         val addons = SourceRegistry.active().filterIsInstance<AddonSource>()
         if (addons.isEmpty()) {
             _addonResults.value = UiState.Error(text(R.string.search_addons_none))
             return
         }
+        addonSearchQuery = q
+        _addonSearchProviders.value = addons.map { AddonSearchProvider(it.configId, it.displayName) }
         _addonResults.value = UiState.Loading
-        addonSearchJob = viewModelScope.launch {
-            val perAddon = coroutineScope {
-                addons.map { addon ->
-                    async {
-                        withTimeoutOrNull(ADDON_SEARCH_TIMEOUT_MS) {
-                            runCatching { addon.search(q, limit = ADDON_SEARCH_LIMIT) }.getOrDefault(emptyList())
-                        } ?: emptyList()
-                    }
-                }.map { it.await() }
+        addons.forEach { searchAddon(it, q) }
+    }
+
+    internal fun retryAddonSearch(configId: String) {
+        val query = addonSearchQuery ?: return
+        if (_searchSource.value != SearchSource.ADDONS || _query.value.trim() != query) return
+        val source = SourceRegistry.active().filterIsInstance<AddonSource>().firstOrNull { it.configId == configId } ?: return
+        updateAddonSearchStatus(configId, AddonSearchStatus.Searching)
+        searchAddon(source, query)
+    }
+
+    private fun searchAddon(addon: AddonSource, query: String) {
+        val id = addon.configId
+        addonSearchJobs[id]?.cancel()
+        addonSearchJobs[id] = viewModelScope.launch {
+            val result = try {
+                withTimeoutOrNull(ADDON_SEARCH_TIMEOUT_MS) {
+                    Result.success(addon.searchForDisplay(query, ADDON_SEARCH_LIMIT))
+                }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (failure: Exception) {
+                Result.failure(failure)
             }
-            val merged = buildList {
-                val longest = perAddon.maxOfOrNull { it.size } ?: 0
-                for (i in 0 until longest) perAddon.forEach { rows -> rows.getOrNull(i)?.let(::add) }
+            ensureActive()
+            if (addonSearchQuery != query) return@launch
+            val tracks = result?.getOrNull().orEmpty()
+            val status = when {
+                result == null -> AddonSearchStatus.TimedOut
+                result.isFailure -> AddonSearchStatus.Unavailable
+                tracks.isEmpty() -> AddonSearchStatus.Empty
+                else -> AddonSearchStatus.Complete
             }
-            _addonResults.value = UiState.Success(merged)
+            updateAddonSearchStatus(id, status)
+            val visible = (_addonResults.value as? UiState.Success)?.data.orEmpty()
+            val pending = _addonSearchProviders.value.any { it.status == AddonSearchStatus.Searching }
+            val failed = _addonSearchProviders.value.any {
+                it.status == AddonSearchStatus.TimedOut || it.status == AddonSearchStatus.Unavailable
+            }
+            _addonResults.value = when {
+                visible.isNotEmpty() || tracks.isNotEmpty() -> UiState.Success((visible + tracks).distinctBy(Song::videoId))
+                pending -> UiState.Loading
+                failed -> UiState.Error(text(R.string.addon_search_incomplete))
+                else -> UiState.Success(emptyList())
+            }
+        }
+    }
+
+    private fun updateAddonSearchStatus(id: String, status: AddonSearchStatus) {
+        _addonSearchProviders.update { providers ->
+            providers.map { if (it.id == id) it.copy(status = status) else it }
         }
     }
 
@@ -2364,6 +2453,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
      */
     fun setSearchSource(source: SearchSource) {
         if (_searchSource.value == source) return
+        if (_searchSource.value == SearchSource.ADDONS) clearAddonSearch()
         _searchSource.value = source
         _suggestions.value = emptyList()
         _typeaheadResults.value = emptyList()
@@ -2749,6 +2839,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         private const val TOP_PICKS_FILE = "top_picks_v4.json"
 
         /** Per-addon budget for the Addons search tab; a slow addon is left out, not waited on. */
+        private val CATALOG_ID = Regex("[A-Za-z0-9_-]{11}")
+
         private const val ADDON_SEARCH_TIMEOUT_MS = 12_000L
         private const val ADDON_SEARCH_LIMIT = 20
 

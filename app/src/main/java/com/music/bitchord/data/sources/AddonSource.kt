@@ -12,6 +12,7 @@ import com.music.bitchord.data.sources.addon.AddonStream
 import com.music.bitchord.data.sources.addon.AddonTrack
 import com.music.bitchord.data.sources.addon.AddonUnavailable
 import com.music.bitchord.playback.StreamContainer
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.util.Collections
@@ -256,50 +257,74 @@ class AddonSource(
         waitForAll: Boolean,
         request: StreamRequest?,
         target: TrackMatcher.Target?,
-    ): List<Song> =
-        withContext(Dispatchers.IO) {
-            if (query.isBlank()) return@withContext emptyList()
-            if (!admitted("a search")) return@withContext emptyList()
-            val tier = request?.tier ?: AddonClient.TIER_LOSSLESS
-            val tracks = client.search(
-                query,
-                tier,
-                // The track's own metadata, not the query's folded words.
-                title = target?.title.orEmpty(),
-                artist = target?.artist.orEmpty(),
-            ).getOrElse { failure ->
-                TrackLog.w(TAG, "${config.displayName}: search failed — ${failure.message}")
-                return@withContext emptyList()
+    ): List<Song> = try {
+        searchRows(query, limit, request, target)
+    } catch (cancelled: CancellationException) {
+        throw cancelled
+    } catch (failure: Exception) {
+        TrackLog.w(TAG, "${config.displayName}: search failed — ${failure.message}")
+        emptyList()
+    }
+
+    /** Search needs to distinguish a failed provider from an empty catalogue result. */
+    internal suspend fun searchForDisplay(query: String, limit: Int): List<Song> =
+        searchRows(query, limit, reportUnavailable = true)
+
+    private suspend fun searchRows(
+        query: String,
+        limit: Int,
+        request: StreamRequest? = null,
+        target: TrackMatcher.Target? = null,
+        reportUnavailable: Boolean = false,
+    ): List<Song> = withContext(Dispatchers.IO) {
+        if (query.isBlank()) return@withContext emptyList()
+        if (!admitted("a search")) {
+            if (reportUnavailable) throw AddonUnavailable("Source cannot serve searches right now")
+            return@withContext emptyList()
+        }
+        val tracks = client.search(
+            query = query,
+            tier = request?.tier ?: AddonClient.TIER_LOSSLESS,
+            title = target?.title.orEmpty(),
+            artist = target?.artist.orEmpty(),
+        ).getOrThrow()
+        tracks.asSequence()
+            .filter { it.id.isNotBlank() && it.title.isNotBlank() }
+            .take(limit)
+            .map { track ->
+                rows[track.id] = track
+                Song(
+                    videoId = SourceRegistry.trackKey(config.id, track.id),
+                    title = track.title,
+                    artist = track.artist,
+                    albumName = track.album.ifBlank { null },
+                    thumbnailUrl = track.artwork,
+                    durationText = track.durationSec?.let {
+                        "${it / 60}:${"%02d".format(Locale.ROOT, it % 60)}"
+                    },
+                    // Atmos is read before the tier label and not from it.
+                    // Tidal publishes its immersive rows as
+                    // `audioQuality: LOW`, so a row scored on that label
+                    // alone sorts the one mix the listener turned Atmos on
+                    // for *below* every stereo row — see
+                    // [AddonTrack.isDolbyAtmos].
+                    sourceQuality = if (track.isDolbyAtmos) {
+                        ModuleSource.DOLBY
+                    } else {
+                        ModuleSource.qualityTier("${track.audioQuality} ${track.format}")
+                    },
+                    sourceHiRes = !track.isDolbyAtmos && track.isHiRes,
+                )
             }
-            tracks.asSequence()
-                .filter { it.id.isNotBlank() && it.title.isNotBlank() }
-                .take(limit)
-                .map { track ->
-                    rows[track.id] = track
-                    Song(
-                        videoId = SourceRegistry.trackKey(config.id, track.id),
-                        title = track.title,
-                        artist = track.artist,
-                        albumName = track.album.ifBlank { null },
-                        thumbnailUrl = track.artwork,
-                        durationText = track.durationSec?.let {
-                            "${it / 60}:${"%02d".format(Locale.ROOT, it % 60)}"
-                        },
-                        // Atmos is read before the tier label and not from it.
-                        // Tidal publishes its immersive rows as
-                        // `audioQuality: LOW`, so a row scored on that label
-                        // alone sorts the one mix the listener turned Atmos on
-                        // for *below* every stereo row — see
-                        // [AddonTrack.isDolbyAtmos].
-                        sourceQuality = if (track.isDolbyAtmos) {
-                            ModuleSource.DOLBY
-                        } else {
-                            ModuleSource.qualityTier("${track.audioQuality} ${track.format}")
-                        },
-                        sourceHiRes = !track.isDolbyAtmos && track.isHiRes,
-                    )
-                }
-                .toList()
+            .toList()
+    }
+
+    internal fun recordingId(trackId: String): String? = rows[trackId]?.isrc
+        ?.trim()?.replace("-", "")?.uppercase(Locale.ROOT)
+        ?.takeIf { id ->
+            id.length == 12 && id.take(2).all { it in 'A'..'Z' } &&
+                id.substring(2, 5).all { it in 'A'..'Z' || it in '0'..'9' } &&
+                id.substring(5).all { it in '0'..'9' }
         }
 
     // ── Stream ────────────────────────────────────────────────────────────

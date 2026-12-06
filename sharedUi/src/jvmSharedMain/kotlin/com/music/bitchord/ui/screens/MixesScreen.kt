@@ -22,6 +22,7 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.pulltorefresh.PullToRefreshState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
@@ -48,6 +49,7 @@ import com.music.bitchord.sharedui.resources.ic_logo
 import com.music.bitchord.sharedui.resources.mixes_none
 import com.music.bitchord.sharedui.resources.mixes_yours
 import com.music.bitchord.sharedui.resources.retry
+import com.music.bitchord.sharedui.resources.start_a_station
 import com.music.bitchord.ui.components.MessageState
 import com.music.bitchord.ui.components.PAGE_GUTTER
 import com.music.bitchord.ui.components.PullToRefresh
@@ -89,6 +91,7 @@ fun MixesScreen(
     modifier: Modifier = Modifier,
     /** Holding a card: the playlist menu, as on Home. */
     onItemLongPress: ((ShelfItem) -> Unit)? = null,
+    onStartStation: (() -> Unit)? = null,
 ) {
     val sections = remember(state) { (state as? UiState.Success)?.data?.let(::groupMixes) }
     PullToRefresh(
@@ -119,8 +122,12 @@ fun MixesScreen(
                     )
                 }
             }
-            // Every mix here is made from an account's listening; signed out
-            // there is nothing to show but the way in.
+            if (onStartStation != null) item(key = "start-station") {
+                TextButton(onClick = onStartStation, modifier = Modifier.padding(horizontal = PAGE_GUTTER)) {
+                    Text(stringResource(Res.string.start_a_station))
+                }
+            }
+            // Personalized mixes use the account's listening history.
             if (!signedIn) {
                 item(key = "sign-in") { SignInBanner(onSignIn = onSignIn) }
                 return@LazyColumn

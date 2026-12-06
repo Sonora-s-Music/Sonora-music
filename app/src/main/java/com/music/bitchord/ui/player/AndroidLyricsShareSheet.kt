@@ -101,7 +101,7 @@ internal fun AndroidLyricsShareSheet(
     var saved by remember(request) { mutableStateOf(false) }
     // The 9:16 story is what these are mostly made for, so it is where the
     // sheet opens; the card cut to its lines is one tap away.
-    var story by remember(request) { mutableStateOf(true) }
+    var story by remember(request) { mutableStateOf(false) }
     // Remembered across shares: someone who takes the mark off wants it off.
     val showLogo by AppSettings.lyricsCardLogo.collectAsStateWithLifecycle()
 
@@ -203,6 +203,15 @@ internal fun AndroidLyricsShareSheet(
             )
 
             SegmentedControl(
+                options = listOf(stringResource(R.string.lyrics_share_card_format), stringResource(R.string.lyrics_share_story_format)),
+                selectedIndex = if (story) 1 else 0,
+                onSelect = { index ->
+                    haptics.play(Haptic.Tap)
+                    story = index == 1
+                },
+            )
+
+            SegmentedControl(
                 options = listOf(
                     stringResource(R.string.lyrics_share_video),
                     stringResource(R.string.lyrics_share_image),
@@ -231,6 +240,14 @@ internal fun AndroidLyricsShareSheet(
                 )
             }
 
+            if (storyExceedsSafeArea) {
+                Text(
+                    stringResource(R.string.lyrics_share_story_overflow),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.error,
+                    textAlign = TextAlign.Center,
+                )
+            }
             val bitmap = image
             // The card is only as tall as its lines, so the frame follows it:
             // a strip comes out wide, a full verse narrow. Sized off the
@@ -276,20 +293,6 @@ internal fun AndroidLyricsShareSheet(
                 }
             }
 
-            // Opens as a story; this switches between the two shapes.
-            ShareAction(
-                label = stringResource(if (story) R.string.lyrics_share_story_revert else R.string.lyrics_share_story),
-                icon = if (story) Icons.Rounded.Image else ImageVector.vectorResource(R.drawable.ic_instagram),
-                accent = false,
-                enabled = image != null,
-                plainFill = PlainFill,
-                modifier = Modifier.fillMaxWidth(),
-                onClick = {
-                    haptics.play(Haptic.Tap)
-                    story = !story
-                },
-            )
-
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -317,7 +320,6 @@ internal fun AndroidLyricsShareSheet(
             }
 
             val warning = when {
-                storyExceedsSafeArea -> R.string.lyrics_share_story_overflow
                 failed -> R.string.couldnt_draw_picture
                 else -> null
             }

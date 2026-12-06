@@ -378,6 +378,17 @@ class AddonSourceTest {
     }
 
     @Test
+    fun `manual search distinguishes an empty catalogue from a failed provider`() = runBlocking {
+        route("/manifest.json", manifest())
+        val addon = source()
+        route("/search", json("""{"tracks":[]}"""))
+        assertTrue(addon.searchForDisplay("no matches", limit = 10).isEmpty())
+
+        route("/search", json("not-json"))
+        assertTrue(runCatching { addon.searchForDisplay("failed request", limit = 10) }.isFailure)
+    }
+
+    @Test
     fun `manual refresh asks again after a cached empty search`() = runBlocking {
         route("/manifest.json", manifest())
         route("/search", json("""{"tracks":[]}"""))

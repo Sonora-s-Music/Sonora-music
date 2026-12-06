@@ -352,6 +352,7 @@ internal fun InlineQueue(
     onMove: (Int, Int) -> Unit,
     onClear: () -> Unit,
     onSongMenu: (Int, Song) -> Unit = { _, _ -> },
+    onOpenSongTransitions: (() -> Unit)? = null,
     /** Null where the host can't move a row into Next in queue: swipes then only remove. */
     onSwipeToQueue: (suspend (Int, Song) -> Boolean)? = null,
     undoNotice: @Composable (HazeState) -> Unit = {},
@@ -534,6 +535,11 @@ internal fun InlineQueue(
                         .clickable(enabled = !controlsLocked, onClick = selectionState::start)
                         .padding(horizontal = 8.dp, vertical = 4.dp),
                 )
+            }
+        }
+        if (onOpenSongTransitions != null && !selectionState.active && !controlsLocked) {
+            TextButton(onClick = onOpenSongTransitions) {
+                Text(stringResource(Res.string.queue_song_transitions), color = Color.White)
             }
         }
         Spacer(Modifier.height(4.dp))

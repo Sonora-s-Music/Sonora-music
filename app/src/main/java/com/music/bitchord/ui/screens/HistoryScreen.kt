@@ -9,6 +9,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
@@ -20,6 +21,10 @@ import com.music.bitchord.ui.components.MessageState
 import com.music.bitchord.ui.components.ROW_DIVIDER_INSET
 import com.music.bitchord.ui.components.SongRow
 import com.music.bitchord.ui.components.songListSkeleton
+import java.time.Instant
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
+import java.time.format.FormatStyle
 
 /**
  * What the account has been listening to, most recent first.
@@ -44,6 +49,7 @@ fun HistoryScreen(
     currentSong: Song? = null,
     isPlaying: Boolean = false,
     modifier: Modifier = Modifier,
+    playedDates: Map<String, Long> = emptyMap(),
 ) {
     LazyColumn(
         state = listState,
@@ -67,7 +73,15 @@ fun HistoryScreen(
                 // The videoId alone is not a key here: the feed is deduplicated
                 // on it, but a list keyed on something that could repeat is one
                 // bad response away from a crash. The index makes it total.
+                val zone = ZoneId.systemDefault()
+                val format = DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM)
+                val dates = songs.map { song -> playedDates[song.videoId]?.let { Instant.ofEpochMilli(it).atZone(zone).toLocalDate() } }
                 itemsIndexed(songs) { index, song ->
+                    val date = dates[index]
+                    if (date != null && dates.getOrNull(index - 1) != date) {
+                        Text(format.format(date), style = MaterialTheme.typography.titleMedium,
+                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
+                    }
                     SongRow(
                         song = song,
                         onClick = { onSongClick(songs, index) },

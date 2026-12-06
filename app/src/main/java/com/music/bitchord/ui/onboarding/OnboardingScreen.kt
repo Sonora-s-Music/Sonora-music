@@ -1,17 +1,15 @@
 package com.music.bitchord.ui.onboarding
 
-import android.provider.Settings
 import androidx.activity.compose.BackHandler
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.music.bitchord.data.settings.AppSettings
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutLinearInEasing
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.LinearOutSlowInEasing
-import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
@@ -81,7 +79,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -378,10 +375,8 @@ private val SparkColors = listOf(
 
 /**
  * The welcome seal is a vinyl record punched onto the page. It drops in
- * oversized and tilted, smacks down with a haptic thump, a flash, shockwave
- * rings, a squash-and-stretch and a burst of confetti and music notes, then
- * spins up like a record and settles into a slow drift with a rotating glare.
- * Tap it to punch it again.
+ * tilted, lands with light haptic feedback and a burst of music notes, then
+ * settles in place. Tap to replay it.
  */
 @Composable
 private fun StampBanner(
@@ -390,7 +385,7 @@ private fun StampBanner(
     onPunched: () -> Unit,
 ) {
     val k = (diameter.value / 220f).coerceAtLeast(0.1f)
-    val scale = remember { Animatable(3.6f) }
+    val scale = remember { Animatable(1.34f) }
     val alpha = remember { Animatable(0f) }
     val tilt = remember { Animatable(-24f) }
     val ring = remember { Animatable(0f) }
@@ -402,7 +397,7 @@ private fun StampBanner(
     val kick = remember { Animatable(0f) }
     var round by remember { mutableIntStateOf(0) }
     val haptic = LocalHapticFeedback.current
-    val reduceMotion = rememberReduceMotion()
+    val reduceMotion by AppSettings.reduceAnimation.collectAsStateWithLifecycle()
     val measurer = rememberTextMeasurer()
     val notes = remember(measurer) {
         listOf("♪", "♫").map { measurer.measure(it, TextStyle(fontSize = 22.sp)) }
@@ -420,24 +415,17 @@ private fun StampBanner(
             )
         }
     }
-    val drift by rememberInfiniteTransition(label = "vinyl").animateFloat(
-        initialValue = 0f,
-        targetValue = 360f,
-        animationSpec = infiniteRepeatable(tween(9000, easing = LinearEasing)),
-        label = "drift",
-    )
-
-    LaunchedEffect(round) {
+    LaunchedEffect(round, reduceMotion) {
         // Reduced motion, or a page that already played: show the settled seal.
         if (reduceMotion || (skipIntro && round == 0)) {
             scale.snapTo(1f); alpha.snapTo(1f); tilt.snapTo(-6f); pop.snapTo(1f)
             onPunched()
             return@LaunchedEffect
         }
-        scale.snapTo(3.6f); alpha.snapTo(0f); tilt.snapTo(-24f); ring.snapTo(0f)
+        scale.snapTo(1.34f); alpha.snapTo(0f); tilt.snapTo(-24f); ring.snapTo(0f)
         shake.snapTo(0f); pop.snapTo(0f); squash.snapTo(0f); burst.snapTo(0f)
         flash.snapTo(0f); kick.snapTo(0f)
-        delay(if (round == 0) 300 else 80)
+        delay(if (round == 0) 90 else 40)
         coroutineScope {
             launch { alpha.animateTo(1f, tween(80)) }
             launch { tilt.animateTo(-8f, tween(140, easing = FastOutLinearInEasing)) }
@@ -446,7 +434,7 @@ private fun StampBanner(
             haptic.performHapticFeedback(HapticFeedbackType.LongPress)
             onPunched()
             launch { ring.animateTo(1f, tween(800, easing = LinearOutSlowInEasing)) }
-            launch { burst.animateTo(1f, tween(1300, easing = LinearEasing)) }
+            launch { burst.animateTo(1f, tween(600, easing = LinearEasing)) }
             launch {
                 flash.snapTo(1f)
                 flash.animateTo(0f, tween(280))
@@ -460,14 +448,10 @@ private fun StampBanner(
                 squash.animateTo(0f, spring(dampingRatio = 0.28f, stiffness = 380f))
             }
             launch { tilt.animateTo(-6f, spring(dampingRatio = 0.35f, stiffness = 300f)) }
-            launch { kick.animateTo(900f, tween(1800, easing = LinearOutSlowInEasing)) }
+            launch { kick.animateTo(55f, tween(420, easing = LinearOutSlowInEasing)) }
             launch {
                 delay(130)
                 pop.animateTo(1f, spring(dampingRatio = 0.36f, stiffness = 320f))
-            }
-            launch {
-                delay(260)
-                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
             }
         }
     }
@@ -588,7 +572,7 @@ private fun StampBanner(
                         drawCircle(Color.White.copy(alpha = 0.06f), radius = g, style = Stroke(1.dp.toPx()))
                         g += 5.dp.toPx()
                     }
-                    rotate(kick.value + drift, c) {
+                    rotate(kick.value, c) {
                         drawCircle(
                             brush = Brush.sweepGradient(
                                 colorStops = arrayOf(
@@ -630,12 +614,16 @@ private fun StampBanner(
 /** The seal again, small, landing in the corner of the sign-in page with a bounce. */
 @Composable
 private fun LandedSeal() {
-    val reduceMotion = rememberReduceMotion()
+    val reduceMotion by AppSettings.reduceAnimation.collectAsStateWithLifecycle()
     val grow = remember { Animatable(if (reduceMotion) 1f else 0f) }
     val spin = remember { Animatable(if (reduceMotion) -8f else 50f) }
-    LaunchedEffect(Unit) {
-        if (reduceMotion) return@LaunchedEffect
-        delay(200)
+    LaunchedEffect(reduceMotion) {
+        if (reduceMotion) {
+            grow.snapTo(1f)
+            spin.snapTo(-8f)
+            return@LaunchedEffect
+        }
+        delay(140)
         coroutineScope {
             launch { spin.animateTo(-8f, spring(dampingRatio = 0.4f, stiffness = 260f)) }
             grow.animateTo(1f, spring(dampingRatio = 0.35f, stiffness = 380f))
@@ -661,17 +649,6 @@ private fun LandedSeal() {
             tint = Color.White,
             modifier = Modifier.size(width = 18.dp, height = 15.dp),
         )
-    }
-}
-
-/** True when the system's animation scale is off: the stamp should simply appear. */
-@Composable
-private fun rememberReduceMotion(): Boolean {
-    val resolver = LocalContext.current.contentResolver
-    return remember {
-        runCatching {
-            Settings.Global.getFloat(resolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f) == 0f
-        }.getOrDefault(false)
     }
 }
 

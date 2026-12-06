@@ -25,6 +25,9 @@ import androidx.media3.common.FlagSet
 import androidx.media3.common.ForwardingPlayer
 import androidx.media3.common.Format
 import androidx.media3.common.MediaItem
+import androidx.media3.common.Metadata
+import androidx.media3.extractor.metadata.id3.TextInformationFrame
+import androidx.media3.extractor.metadata.vorbis.VorbisComment
 import androidx.media3.common.MimeTypes
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
@@ -179,6 +182,7 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
@@ -1315,6 +1319,7 @@ class PlaybackService : MediaLibraryService() {
             // so it names the track this format arrived for even if the
             // queue has moved on again since. See [audioFormatFor].
             audioFormatFor = eventTime.mediaId()
+            rememberReplayGain(eventTime, format.metadata)
             // Ground truth for a real-device listening test: this is the
             // renderer's own Format, straight off the decoder with none of
             // the app's caching/upgrade logic in between, so it's the one
@@ -4383,6 +4388,9 @@ class PlaybackService : MediaLibraryService() {
         alreadyAudible: Boolean = false,
     ) {
         val exoPlayer = player ?: return
+        if (MissingDownloadChoice.pending.value?.song?.videoId != mediaItem?.mediaId) {
+            MissingDownloadChoice.pending.value = null
+        }
         syncBoundedContextCursor(exoPlayer, mediaItem)
         if (boundedContextWindow != null && !ListenTogether.state.value.inParty) {
             saveBoundedContextSnapshot(exoPlayer)
@@ -4726,6 +4734,23 @@ class PlaybackService : MediaLibraryService() {
      * The position is kept: this should look like a hiccup, not like the song
      * starting over.
      */
+    private var reconnectJob: Job? = null
+
+    private fun waitForInternet(error: PlaybackException, item: MediaItem) {
+        reconnectJob?.cancel()
+        val player = player ?: return
+        if (player.playWhenReady) {
+            Toast.makeText(this, R.string.stream_waiting_for_connection, Toast.LENGTH_SHORT).show()
+        }
+        reconnectJob = scope.launch {
+            AppSettings.meteredConnection.filterNotNull().first { !AudioCache.isOffline() }
+            val active = this@PlaybackService.player ?: return@launch
+            if (active.currentMediaItem !== item || active.playerError !== error || !active.playWhenReady) return@launch
+            recoveries.remove(item.mediaId)
+            active.prepare()
+        }
+    }
+
     private fun recoverFrom(error: PlaybackException, player: ExoPlayer) {
         val item = player.currentMediaItem ?: return
         val mediaId = item.mediaId
@@ -4887,6 +4912,11 @@ class PlaybackService : MediaLibraryService() {
             // resolves freely, lands on a different source, and streams it into
             // the middle of the last one. Releasing the choice without dropping
             // the bytes would trade one stuck track for a corrupt one.
+            if (networkFault && AudioCache.isOffline() && uri?.scheme != "file" && uri?.scheme != "content") {
+                val active = this@PlaybackService.player
+                if (active?.currentMediaItem === item && active.playerError === error) waitForInternet(error, item)
+                return@launch
+            }
             if (givingUp) {
                 // A track nobody can play must not leave the player parked in
                 // IDLE on it. Nothing else in this service calls prepare() again,
@@ -5026,6 +5056,7 @@ class PlaybackService : MediaLibraryService() {
 
         Downloads.forgetMissing(mediaId)
         val restreamed = item.toSong().copy(localUri = null, localPath = null).toMediaItem()
+        if (AudioCache.isOffline()) return false
         if (restreamed.localConfiguration?.uri == uri) {
             TrackLog.w(
                 "BitChord",
@@ -5035,20 +5066,28 @@ class PlaybackService : MediaLibraryService() {
             return false
         }
 
-        TrackLog.w(
-            "BitChord",
-            "$mediaId was downloaded but $uri is gone; streaming it instead",
-            about = mediaId,
-        )
-        // Not claimed as [retryingMediaId], unlike the seek-and-prepare retry
-        // below: that flag exists to stop a retry against the *same* stream
-        // refilling its own attempt budget, and this is a different source
-        // entirely. Letting the transition clear the count is the right answer
-        // here — a stream that has never been tried deserves the full budget.
-        recoveries.remove(mediaId)
-        player.replaceMediaItem(player.currentMediaItemIndex, restreamed)
-        player.seekTo(player.currentMediaItemIndex, position)
-        player.prepare()
+        fun isCurrent() = this.player === player && player.currentMediaItem === item
+
+        fun stream() {
+            if (!isCurrent()) return
+            TrackLog.w("BitChord", "Missing download. Resolving a stream for $mediaId", about = mediaId)
+            recoveries.remove(mediaId)
+            val index = player.currentMediaItemIndex
+            player.replaceMediaItem(index, restreamed)
+            player.seekTo(index, position)
+            player.prepare()
+        }
+
+        val television = packageManager.hasSystemFeature(android.content.pm.PackageManager.FEATURE_LEANBACK)
+        if (AppSettings.meteredConnection.value == true && !television) {
+            val remoteSong = item.toSong().copy(localUri = null, localPath = null)
+            MissingDownloadChoice.pending.value = MissingDownloadChoice(remoteSong, ::stream) {
+                if (isCurrent()) player.pause()
+            }
+        } else {
+            Toast.makeText(this, R.string.stream_download_missing, Toast.LENGTH_SHORT).show()
+            stream()
+        }
         return true
     }
 
@@ -5217,6 +5256,10 @@ class PlaybackService : MediaLibraryService() {
             return
         }
         TrackLog.w("BitChord", "$reason — skipping to the next track", about = mediaId)
+        if (exoPlayer.playWhenReady) {
+            val title = exoPlayer.currentMediaItem?.mediaMetadata?.title ?: ""
+            Toast.makeText(this, getString(R.string.stream_track_skipped, title), Toast.LENGTH_SHORT).show()
+        }
         exoPlayer.seekToNextMediaItem()
         // No play() here: an error does not clear playWhenReady, so prepare()
         // resumes exactly as far as the listener had asked for. Calling play()
@@ -5297,7 +5340,13 @@ class PlaybackService : MediaLibraryService() {
      * served from the disk cache was never resolved at all and is judged here
      * instead — see [adoptCachedTrack] and [QualityUpgrade.adoptUnresolved].
      */
-    private fun lookForBetterCopy(player: ExoPlayer) {
+    private fun lookForBetterCopy(player: ExoPlayer, requested: Boolean = false) {
+        if (!requested) {
+            if (AppSettings.meteredConnection.value == true || !player.isPlaying) return
+            val remaining = player.duration.takeIf { it > 0 }?.minus(player.currentPosition)
+            val bufferRequired = minOf(4_000L, remaining ?: 4_000L).coerceAtLeast(0L)
+            if (player.totalBufferedDuration < bufferRequired) return
+        }
         val item = player.currentMediaItem ?: return
         val mediaId = item.mediaId
         val uri = item.localConfiguration?.uri
@@ -5451,7 +5500,7 @@ class PlaybackService : MediaLibraryService() {
         SourceRegistry.clearCompletedAddonTrackCalls()
         QualityUpgrade.askByHand(mediaId)
         TrackLog.d("BitChord", "upgrade asked for by hand for $mediaId", about = mediaId)
-        lookForBetterCopy(player)
+        lookForBetterCopy(player, requested = true)
     }
 
     /**
@@ -7163,7 +7212,8 @@ class PlaybackService : MediaLibraryService() {
         }
         val nextIndex = player.nextMediaItemIndex
         val upcomingSongs = if (nextIndex != C.INDEX_UNSET) {
-            val end = (nextIndex + AudioCache.QUEUE_DEPTH - 1).coerceAtMost(player.mediaItemCount - 1)
+            val depth = if (AppSettings.meteredConnection.value == true) 1 else AudioCache.QUEUE_DEPTH
+            val end = (nextIndex + depth - 1).coerceAtMost(player.mediaItemCount - 1)
             // A video about to be converted plays under another id, so every
             // byte warmed for it now would be wasted.
             (nextIndex..end).map(player::getMediaItemAt)
@@ -8229,11 +8279,10 @@ class PlaybackService : MediaLibraryService() {
     }
 
     /**
-     * The linear gain [LoudnessProcessor] applies to [mediaId]: YouTube's own
-     * normalization figure — see
-     * [com.music.bitchord.data.innertube.StreamResolver.loudnessDbFor] —
-     * bounded the way the platform effect this replaced was, or exactly 1 when
-     * nothing is known yet or the setting is off.
+     * The linear gain [LoudnessProcessor] applies to [mediaId]. Embedded ReplayGain
+     * takes precedence over the resolver's track loudness. Both use the same
+     * gain bounds. The result is unity when normalization is disabled or no
+     * loudness information is available.
      *
      * Called on the audio thread, so it only reads things that are safe there:
      * a StateFlow value and a ConcurrentHashMap.
@@ -8247,14 +8296,52 @@ class PlaybackService : MediaLibraryService() {
         ?.let { 10.0.pow(it / 2000.0).toFloat() }
         ?: 1f
 
+    private data class TaggedGain(val trackDb: Double?, val albumDb: Double?)
+    private val taggedGain = ConcurrentHashMap<String, TaggedGain>()
+
+    private fun rememberReplayGain(event: AnalyticsListener.EventTime, metadata: Metadata?) {
+        val id = event.mediaId() ?: return
+        val timeline = event.timeline
+        val index = event.windowIndex
+        val album = if (index in 0 until timeline.windowCount) {
+            timeline.getWindow(index, Timeline.Window()).mediaItem.toSong().albumId
+        } else null
+        val albumContext = !album.isNullOrBlank() && sequenceOf(index - 1, index + 1).any { neighbor ->
+            neighbor in 0 until timeline.windowCount &&
+                timeline.getWindow(neighbor, Timeline.Window()).mediaItem.toSong().albumId == album
+        }
+        var trackGain: Double? = null
+        var albumGain: Double? = null
+        if (metadata != null) for (entryIndex in 0 until metadata.length()) {
+            val entry = metadata[entryIndex]
+            val (key, value) = when (entry) {
+                is VorbisComment -> entry.key to entry.value
+                is TextInformationFrame -> entry.description to entry.values.firstOrNull()
+                else -> continue
+            }
+            val gain = value?.trim()?.substringBefore(' ')?.toDoubleOrNull()?.takeIf { it.isFinite() } ?: continue
+            when {
+                key.equals("REPLAYGAIN_TRACK_GAIN", ignoreCase = true) -> trackGain = gain
+                albumContext && key.equals("REPLAYGAIN_ALBUM_GAIN", ignoreCase = true) -> albumGain = gain
+            }
+        }
+        if (taggedGain.size >= 128) taggedGain.clear()
+        if (trackGain == null && albumGain == null) taggedGain.remove(id)
+        else taggedGain[id] = TaggedGain(trackGain, albumGain)
+    }
+
     private fun loudnessGainMb(mediaId: String?): Int? {
         if (!AppSettings.loudnessNormalization.value) return null
         if (AppSettings.loudnessOffOnSpeaker.value &&
             AudioOutputStatus.current.value.routeKind == AudioRouting.Kind.PHONE
         ) return null
         val id = mediaId?.takeIf { it.isNotBlank() } ?: return null
-        val loudnessDb = StreamResolver.loudnessDbFor(id) ?: return null
-        return (-loudnessDb * 100.0).roundToInt().coerceIn(MIN_LOUDNESS_GAIN_MB, MAX_LOUDNESS_GAIN_MB)
+        val tag = taggedGain[id]
+        val gainDb = tag?.albumDb?.takeUnless { QueueShuffle.enabled.value }
+            ?: tag?.trackDb
+            ?: StreamResolver.loudnessDbFor(id)?.let { -it.toDouble() }
+            ?: return null
+        return (gainDb.coerceIn(MIN_LOUDNESS_GAIN_MB / 100.0, MAX_LOUDNESS_GAIN_MB / 100.0) * 100.0).roundToInt()
     }
 
     /**
@@ -8281,11 +8368,7 @@ class PlaybackService : MediaLibraryService() {
     private fun publishLoudnessFor(mediaId: String?) {
         val gainMb = loudnessGainMb(mediaId)
         val lufs = mediaId?.takeIf { it.isNotBlank() }?.let(StreamResolver::loudnessDbFor)
-        if (gainMb == null || lufs == null) {
-            AudioOutputStatus.publishLoudness(gainDb = null, lufs = null)
-        } else {
-            AudioOutputStatus.publishLoudness(gainDb = gainMb / 100f, lufs = lufs.toFloat())
-        }
+        AudioOutputStatus.publishLoudness(gainDb = gainMb?.div(100f), lufs = lufs?.toFloat())
     }
 
     /**
@@ -8656,6 +8739,7 @@ class PlaybackService : MediaLibraryService() {
 
 
     override fun onDestroy() {
+        MissingDownloadChoice.pending.value = null
         crossfade?.cancelAutoMixVisual()
         invalidateQueueUndo()
         queueUndoRestoreBatch = null
@@ -9982,47 +10066,12 @@ class PlaybackService : MediaLibraryService() {
                 )
             }
 
-            // 2. Fallback to local downloaded songs (offline-ready). Capped, as is
-            // the device library below: this answers a headset's play button
-            // with nothing queued, which has no use for the whole collection.
-            val downloaded = Downloads.getDownloadedSongs(this@PlaybackService)
-            if (downloaded.isNotEmpty()) {
-                val items = downloaded.take(BoundedQueuePlanner.MAX_PHYSICAL_CONTEXT).map { it.toMediaItem() }
+            // A system Resume request continues a saved session.
+            LastPlayed.load()?.let { saved ->
                 return@future MediaSession.MediaItemsWithStartPosition(
-                    ImmutableList.copyOf(items),
-                    0,
-                    0L,
-                )
-            }
-
-            // 3. Fallback to device local music
-            val localSongs = LocalMediaRepository.getLocalMusic(this@PlaybackService)
-            if (localSongs.isNotEmpty()) {
-                val items = localSongs.take(BoundedQueuePlanner.MAX_PHYSICAL_CONTEXT).map { it.toMediaItem() }
-                return@future MediaSession.MediaItemsWithStartPosition(
-                    ImmutableList.copyOf(items),
-                    0,
-                    0L,
-                )
-            }
-
-            // 5. Fallback to Quick Picks / Home shelves
-            val fallbackSongs = try {
-                withTimeoutOrNull(2500L) {
-                    val home = YtMusicRepository.home().getOrNull()
-                    home?.shelves?.flatMap { shelf ->
-                        shelf.items.mapNotNull { it.toMediaItemOrNull() }
-                    }?.distinctBy { it.mediaId }
-                } ?: emptyList()
-            } catch (_: Exception) {
-                emptyList()
-            }
-
-            if (fallbackSongs.isNotEmpty()) {
-                return@future MediaSession.MediaItemsWithStartPosition(
-                    ImmutableList.copyOf(fallbackSongs),
-                    0,
-                    0L,
+                    ImmutableList.copyOf(saved.songs.map { it.toMediaItem() }),
+                    saved.index,
+                    saved.positionMs,
                 )
             }
 

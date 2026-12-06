@@ -1016,6 +1016,9 @@ internal fun SourceEditorAlert(
     val connected = stringResource(R.string.connected)
     val unreadable = stringResource(R.string.source_unrecognised)
     val alreadyAdded = stringResource(R.string.source_already_added)
+    val downloadsAllowed = stringResource(R.string.source_downloads_on)
+    val downloadsUnavailable = stringResource(R.string.source_downloads_off)
+    val losslessOutputRequired = stringResource(R.string.source_preview_lossless_required)
 
     /**
      * Identify what is at the URL, then say so.
@@ -1067,9 +1070,12 @@ internal fun SourceEditorAlert(
             status = when (health) {
                 is SourceHealth.Ok -> listOfNotNull(
                     connected,
+                    found.displayName,
                     found.kind.label,
                     health.detail,
-                ).joinToString(" · ")
+                    (if (found.allowDownloads) downloadsAllowed else downloadsUnavailable).takeIf { found.kind == SourceKind.ADDON },
+                    losslessOutputRequired.takeIf { found.checkValidLossless },
+                ).distinct().joinToString(" · ")
                 is SourceHealth.Rejected -> health.reason
                 is SourceHealth.Unreachable -> health.reason
             }

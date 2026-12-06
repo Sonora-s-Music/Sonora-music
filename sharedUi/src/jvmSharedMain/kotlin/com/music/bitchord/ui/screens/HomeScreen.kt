@@ -35,8 +35,10 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.pulltorefresh.PullToRefreshState
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.Composable
@@ -52,6 +54,9 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -60,6 +65,8 @@ import androidx.compose.material.icons.rounded.Cached
 import androidx.compose.material.icons.rounded.Folder
 import androidx.compose.material.icons.rounded.LibraryMusic
 import androidx.compose.material.icons.rounded.MoreVert
+import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.Storage
 import com.music.bitchord.ui.icons.BitChordIcons
 import coil3.compose.AsyncImage
@@ -81,7 +88,6 @@ import com.music.bitchord.ui.components.PullToRefresh
 import com.music.bitchord.ui.components.SHELF_CARD_WIDTH
 import com.music.bitchord.ui.components.VideoThumbnails
 import com.music.bitchord.ui.components.SearchPlayingBars
-import com.music.bitchord.ui.components.SignInBanner
 import com.music.bitchord.ui.components.feedMoreSkeleton
 import com.music.bitchord.ui.components.feedSkeleton
 import com.music.bitchord.ui.components.recentlyPlayedSkeleton
@@ -89,9 +95,6 @@ import com.music.bitchord.ui.components.thumbnailBorder
 import com.music.bitchord.ui.components.trackColumnWidth
 import com.music.bitchord.ui.player.MeshGradientBackground
 import com.music.bitchord.ui.player.MeshPalette
-
-/** How far the Listen now heading and feed sit above the shared top inset. */
-private val HOME_TITLE_LIFT = 28.dp
 
 private const val RECENTS_TITLE = "Recents"
 private const val RECENT_TRACKS_PER_COLUMN = 4
@@ -155,6 +158,15 @@ fun HomeScreen(
     artworkMotion: Boolean = true,
     /** The Replay year story's button beside the wordmark, or null for none. See [ReplayYearButton]. */
     replayYear: ReplayYearBadge? = null,
+    resumeSong: Song? = null,
+    onResume: (() -> Unit)? = null,
+    onOpenNowPlaying: (() -> Unit)? = null,
+    guestShortcuts: (@Composable () -> Unit)? = null,
+    deviceRecentSongs: List<Song> = emptyList(),
+    onDeviceRecentClick: (List<Song>, Int) -> Unit = { _, _ -> },
+    refreshFailed: Boolean = false,
+    greetingSubtitle: String? = null,
+    compactGreeting: String? = null,
 ) {
     // Top Picks' pictures and motion wait for the feed — see LocalArtworkImages.
     val feedReady = state !is UiState.Loading
@@ -175,30 +187,46 @@ fun HomeScreen(
         LazyColumn(
             state = listState,
             modifier = Modifier.fillMaxSize(),
-            // The heading sits higher than the other tabs' first row: pull the
-            // whole feed up by [HOME_TITLE_LIFT] with it.
-            contentPadding = if (title != null) {
-                PaddingValues(
-                    top = (contentPadding.calculateTopPadding() - HOME_TITLE_LIFT).coerceAtLeast(0.dp),
-                    bottom = contentPadding.calculateBottomPadding(),
-                )
-            } else {
-                contentPadding
-            },
+            contentPadding = contentPadding,
         ) {
             if (title != null) {
-                item { HomeTitle(title, replayYear) }
+                item(key = "home-greeting") { HomeTitle(title, greetingSubtitle, compactGreeting, replayYear) }
             }
-            if (!signedIn && onSignIn != null) {
-                item {
-                    // Read in this item, so a scroll starting or ending
-                    // recomposes the banner alone.
-                    SignInBanner(
-                        onSignIn = onSignIn,
-                        modifier = Modifier.padding(bottom = 8.dp),
-                        motion = LocalArtworkMotion.current && !listState.isScrollInProgress,
+            if (resumeSong != null && onResume != null && onOpenNowPlaying != null) {
+                item(key = "resume") {
+                    ContinueListeningCard(resumeSong, isPlaying, onOpenNowPlaying, onResume)
+                }
+            }
+            if (!signedIn && deviceRecentSongs.isNotEmpty()) {
+                item(key = "device-recents") {
+                    val items = deviceRecentSongs.map { song ->
+                        ShelfItem(song.title, song.artist, song.thumbnailUrl, videoId = song.videoId, browseId = null)
+                    }
+                    Shelf(
+                        HomeShelf(title = stringResource(Res.string.recent_on_device), items = items),
+                        onItemClick = { item ->
+                            val index = deviceRecentSongs.indexOfFirst { it.videoId == item.videoId }
+                            if (index >= 0) onDeviceRecentClick(deviceRecentSongs, index)
+                        },
+                        currentSong = currentSong,
+                        isPlaying = isPlaying,
                     )
                 }
+            }
+            if (!signedIn && guestShortcuts != null) {
+                item(key = "guest-library") { guestShortcuts() }
+            }
+            if (!signedIn && onSignIn != null) item(key = "home-sign-in") {
+                TextButton(onClick = onSignIn, modifier = Modifier.padding(horizontal = PAGE_GUTTER)) {
+                    Text(stringResource(Res.string.sign_in))
+                }
+            }
+            if (refreshFailed) item(key = "previous-feed") {
+                MessageState(
+                    stringResource(Res.string.home_showing_previous),
+                    actionLabel = stringResource(Res.string.retry),
+                    onAction = onRefresh,
+                )
             }
             if (onTopPickClick != null) {
                 when {
@@ -262,6 +290,43 @@ fun HomeScreen(
                 if (!loadingMore && total > 0 && lastVisible >= total - 3) loadMore()
             }
         }
+    }
+}
+
+@Composable
+private fun ContinueListeningCard(song: Song, isPlaying: Boolean, onOpen: () -> Unit, onToggle: () -> Unit) {
+    val shape = RoundedCornerShape(16.dp)
+    Row(
+        modifier = Modifier.fillMaxWidth().padding(horizontal = PAGE_GUTTER, vertical = 8.dp)
+            .clip(shape).background(MaterialTheme.colorScheme.surfaceVariant),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        val openLabel = stringResource(Res.string.open_now_playing)
+        Row(
+            modifier = Modifier.weight(1f).clickable(onClickLabel = openLabel, onClick = onOpen).padding(12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            AsyncImage(
+                model = song.thumbnailUrl?.artworkAt(ROW_ART_PX),
+                contentDescription = null,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.size(56.dp).clip(RoundedCornerShape(8.dp))
+                    .background(MaterialTheme.colorScheme.surface),
+            )
+            Column {
+                Text(stringResource(Res.string.continue_listening), style = MaterialTheme.typography.labelMedium)
+                Text(song.title, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(song.artist, style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+        }
+        IconButton(onClick = onToggle, modifier = Modifier.size(48.dp)) {
+            Icon(
+                imageVector = if (isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
+                contentDescription = stringResource(if (isPlaying) Res.string.pause else Res.string.play),
+            )
+        }
+        Spacer(Modifier.width(6.dp))
     }
 }
 
@@ -450,17 +515,12 @@ fun CompactTrackRow(
     }
 }
 
-/**
- * Listen now's large heading, with the wordmark stacked above it.
- *
- * Only the home tab carries it — the top bar no longer shows the logo, so this
- * is where the app's mark lives. Its height is taken from the heading's own
- * font size rather than a fixed dp, so the two keep their proportion under the
- * system font scale.
- */
+/** The Home greeting, with the logo and the optional Replay entry above it. */
 @Composable
 private fun HomeTitle(
     title: String,
+    subtitle: String?,
+    compactGreeting: String?,
     replayYear: ReplayYearBadge? = null,
     modifier: Modifier = Modifier,
 ) {
@@ -486,12 +546,27 @@ private fun HomeTitle(
                 ReplayYearButton(replayYear, height = logoHeight * 0.68f)
             }
         }
-        // "Listen now" is hidden for now; the wordmark above stays.
-        // Text(
-        //     text = title,
-        //     style = style,
-        //     color = MaterialTheme.colorScheme.onBackground,
-        // )
+        BoxWithConstraints(Modifier.fillMaxWidth()) {
+            val measurer = rememberTextMeasurer()
+            val availableWidth = with(LocalDensity.current) { maxWidth.roundToPx() }
+            val headingText = if (compactGreeting != null &&
+                measurer.measure(title, style, maxLines = 1, softWrap = false).size.width > availableWidth
+            ) compactGreeting else title
+            Text(
+                text = headingText,
+                style = style,
+                color = MaterialTheme.colorScheme.onBackground,
+                modifier = Modifier.semantics { heading() },
+            )
+        }
+        if (subtitle != null) {
+            Text(
+                text = subtitle,
+                style = MaterialTheme.typography.bodyLarge,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(top = 4.dp),
+            )
+        }
     }
 }
 

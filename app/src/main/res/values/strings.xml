@@ -25,6 +25,9 @@
     <string name="library">Library</string>
     <string name="radio">Radio</string>
     <string name="home">Home</string>
+    <string name="home_welcome_back">Welcome back</string>
+    <string name="home_welcome_back_named">Welcome back, %1$s\u00a0❤️</string>
+    <string name="home_greeting_prompt">Ready to play something good?</string>
     <string name="play">Play</string>
     <string name="explore">Explore</string>
     <string name="listen_now">Listen Now</string>
@@ -32,7 +35,24 @@
     <string name="downloaded_songs">Downloaded songs</string>
     <string name="local_music">Local Music</string>
     <string name="search_source_youtube" translatable="false">YouTube</string>
-    <string name="search_source_addons">Addons</string>
+    <string name="search_source_catalog">Catalog</string>
+    <string name="open_now_playing">Open Now Playing</string>
+    <string name="song_transitions">Song Transitions</string>
+    <string name="gapless_playback">Gapless</string>
+    <string name="stream_track_skipped">Skipped %1$s because it couldn’t play</string>
+    <string name="stream_download_missing">This download is missing. Streaming the track instead.</string>
+    <string name="stream_download_unavailable">Download unavailable</string>
+    <string name="stream_download_metered">The saved file for “%1$s” couldn’t be found. Streaming will use your current connection.</string>
+    <string name="stream_download_stream_instead">Stream instead</string>
+    <string name="stream_download_redownload">Download again</string>
+    <string name="stream_waiting_for_connection">Waiting for a connection to resume playback</string>
+    <string name="source_preview_lossless_required">Requires a lossless-capable output</string>
+    <string name="search_source_addons">Add-ons</string>
+    <string name="addon_search_incomplete">Some sources couldn’t finish searching.</string>
+    <string name="addon_search_searching">Searching %1$s…</string>
+    <string name="addon_search_empty_source">%1$s · No matches</string>
+    <string name="addon_search_timeout">%1$s · Timed out</string>
+    <string name="addon_search_unavailable">%1$s · Unavailable</string>
     <string name="search_addons_none">No addons are enabled. Add one in Settings → Sources.</string>
     <string name="addon_blocked_title">Can\'t play this song</string>
     <string name="addon_blocked_quality">Audio quality on %1$s is set to %2$s. Songs from %3$s only play at Lossless — change it in Settings → Audio quality to play this one.</string>
@@ -381,11 +401,11 @@
     <string name="font">Font</string>
     <string name="font_default">Default</string>
     <string name="font_legacy">Legacy</string>
-    <string name="font_default_subtitle">SF Pro Display · Apple Music weights</string>
-    <string name="font_legacy_subtitle">SF Pro Display · Original heavy weights</string>
+    <string name="font_default_subtitle">Android system font with a relaxed type scale</string>
+    <string name="font_legacy_subtitle">Android system font with heavier headings</string>
     <string name="font_footer">Legacy brings back the heavier, tighter type the app used before it was matched to Apple Music.</string>
     <string name="reduce_animation">Reduce animation</string>
-    <string name="reduce_animation_subtitle">Freezes the main player\'s gradient instead of drifting</string>
+    <string name="reduce_animation_subtitle">Reduces motion across playback and browsing</string>
     <string name="reduce_dynamic_blur">Reduce dynamic blur</string>
     <string name="reduce_dynamic_blur_subtitle">Swaps frosted glass for solid fills across the app</string>
     <string name="disable_blend_effects">Disable blend effects</string>
@@ -453,7 +473,7 @@
     <string name="filter_non_music_audio_subtitle">Hides clips under 30 seconds, WAV files, voice notes, recordings and system sounds</string>
     <string name="performance">Performance</string>
     <string name="high_performance_mode">High performance mode</string>
-    <string name="high_performance_subtitle">Uses full animations and blur, and requests a higher display refresh rate</string>
+    <string name="high_performance_subtitle">Requests a higher display refresh rate and respects your motion and blur preferences</string>
     <string name="high_performance_active">%1$d Hz requested. Android may lower it when needed.</string>
     <string name="beta">Beta</string>
     <string name="refresh_rate">Refresh rate</string>
@@ -786,6 +806,8 @@
     <string name="listen_most_around">You listen most around %1$s.</string>
     <string name="lyrics_share_title">Share lyrics</string>
     <string name="lyrics_share_description">The lines you picked, laid out on a card with the cover.</string>
+    <string name="lyrics_share_card_format">Card</string>
+    <string name="lyrics_share_story_format">Story</string>
     <string name="lyrics_share_story">Convert to story</string>
     <string name="lyrics_share_story_revert">Convert to card</string>
     <string name="lyrics_share_story_overflow">This passage is too tall for a Story. Use Card or select fewer lines.</string>
@@ -1141,7 +1163,7 @@
     <string name="bit_perfect_status_waiting">Waiting for a lossless track on a supported output</string>
     <string name="bit_perfect_status_unavailable">Not available for this track (%1$s)</string>
 
-    <string name="loudness_normalization">Loudness normalization</string>
+    <string name="loudness_normalization">Consistent Volume</string>
 
     <string name="loudness_normalization_subtitle">Levels every track to the same loudness</string>
     <string name="loudness_off_on_speaker">Disable on Phone Speaker</string>

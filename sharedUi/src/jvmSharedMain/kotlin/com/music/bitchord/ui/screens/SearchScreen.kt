@@ -8,11 +8,6 @@ import com.music.bitchord.ui.components.contextClick
 import androidx.compose.ui.unit.Dp
 import com.music.bitchord.sharedui.resources.*
 import org.jetbrains.compose.resources.stringResource
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.expandVertically
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -52,9 +47,14 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -71,6 +71,7 @@ import com.music.bitchord.data.model.BrowseItem
 import com.music.bitchord.data.model.BrowseType
 import com.music.bitchord.data.model.ROW_ART_PX
 import com.music.bitchord.data.model.SearchFilter
+import com.music.bitchord.data.model.MoodGenre
 import com.music.bitchord.data.model.artworkAt
 import com.music.bitchord.data.model.SearchResult
 import com.music.bitchord.data.model.Song
@@ -169,6 +170,13 @@ fun SearchScreen(
      * about the results, and the switcher would just push them down.
      */
     sourceSwitcher: (@Composable () -> Unit)? = null,
+    onRetry: (() -> Unit)? = null,
+    onBrowseMoods: (() -> Unit)? = null,
+    searchMoods: List<MoodGenre> = emptyList(),
+    onSearchMoodClick: (MoodGenre) -> Unit = {},
+    addonSearchFooter: (@Composable () -> Unit)? = null,
+    addonSourceLabel: (Song) -> String? = { null },
+    addonRecordingId: (Song) -> String? = { null },
 ) {
     val focusRequester = remember { FocusRequester() }
     val focusManager = LocalFocusManager.current
@@ -232,14 +240,8 @@ fun SearchScreen(
                 )
             }
             if (sourceSwitcher != null) {
-                AnimatedVisibility(
-                    visible = query.isEmpty(),
-                    enter = fadeIn() + expandVertically(),
-                    exit = fadeOut() + shrinkVertically(),
-                ) {
-                    Box(Modifier.padding(start = PAGE_GUTTER, end = PAGE_GUTTER, bottom = 4.dp)) {
-                        sourceSwitcher()
-                    }
+                Box(Modifier.padding(start = PAGE_GUTTER, end = PAGE_GUTTER, bottom = 4.dp)) {
+                    sourceSwitcher()
                 }
             }
             // The filters only mean something once there is a result set to narrow;
@@ -279,6 +281,8 @@ fun SearchScreen(
                     onSongSwipe = onSongSwipe,
                     isBlocked = if (searchingAddons) isBlocked else { _ -> false },
                     onBlockedSongClick = onBlockedSongClick,
+                    sourceLabel = addonSourceLabel,
+                    recordingId = addonRecordingId,
                 )
                 suggesting -> {
                     searchSuggestions(
@@ -305,10 +309,11 @@ fun SearchScreen(
                         )
                     }
                 }
-                results == null -> if (history.isEmpty()) {
-                    item { MessageState(stringResource(Res.string.search_empty)) }
-                } else {
-                    recentSearches(
+                results == null -> {
+                    if (history.isEmpty() && onBrowseMoods == null) {
+                        item { MessageState(stringResource(Res.string.search_empty)) }
+                    }
+                    if (history.isNotEmpty()) recentSearches(
                         history = history,
                         currentSong = currentSong,
                         isPlaying = isPlaying,
@@ -318,9 +323,36 @@ fun SearchScreen(
                         onClear = onHistoryClear,
                         onSongSwipe = onSongSwipe,
                     )
+                    if (onBrowseMoods != null && query.isBlank()) {
+                        item(key = "search:browse-moods") {
+                            SectionHeader(stringResource(Res.string.browse_by_mood), onShowAll = onBrowseMoods)
+                            if (searchMoods.size < 2) {
+                                TextButton(onClick = onBrowseMoods, modifier = Modifier.padding(horizontal = PAGE_GUTTER)) {
+                                    Text(stringResource(Res.string.browse_moods_action))
+                                }
+                            } else {
+                                searchMoods.take(searchMoods.size / 2 * 2).chunked(2).forEach { pair ->
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth().padding(horizontal = PAGE_GUTTER, vertical = 4.dp),
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    ) {
+                                        pair.forEach { mood ->
+                                            MoodGenreSleeve(
+                                                item = mood,
+                                                modifier = Modifier.weight(1f).height(76.dp)
+                                                    .clip(RoundedCornerShape(12.dp)).clickable { onSearchMoodClick(mood) },
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
                 }
                 results is UiState.Loading -> songListSkeleton(circular = filter == SearchFilter.ARTISTS)
-                results is UiState.Error -> item { MessageState(results.message) }
+                results is UiState.Error -> item {
+                    MessageState(results.message, actionLabel = stringResource(Res.string.retry), onAction = onRetry)
+                }
                 results is UiState.Success -> {
                     val tracks = results.data
                         .mapNotNull { row -> when (row) {
@@ -409,6 +441,9 @@ fun SearchScreen(
                     }
                 }
             }
+            if (searchingAddons && addonSearchFooter != null) {
+                item(key = "search:addon-status") { addonSearchFooter() }
+            }
         }
     }
 }
@@ -447,6 +482,8 @@ private fun LazyListScope.librarySearchResults(
     onSongSwipe: (Song) -> Unit,
     isBlocked: (Song) -> Boolean,
     onBlockedSongClick: (Song) -> Unit,
+    sourceLabel: (Song) -> String?,
+    recordingId: (Song) -> String?,
 ) {
     when (results) {
         null -> if (addons && query.isEmpty() && addonHistory.isNotEmpty()) {
@@ -469,32 +506,73 @@ private fun LazyListScope.librarySearchResults(
                 )
             }
         } else {
-            val tracks = results.data
+            val groups = if (addons) {
+                results.data.groupBy { song -> recordingId(song)?.let { "recording:$it" } ?: "track:${song.videoId}" }.values.toList()
+            } else results.data.map { listOf(it) }
+            val tracks = groups.map { it.first() }
             val isCurrentRow = playingRowMatcher(tracks, currentSong)
-            itemsIndexed(tracks, key = { index, song -> "${if (addons) "addon" else "library"}_${song.videoId}_$index" }) { index, song ->
+            fun playVariant(song: Song, index: Int) {
+                if (isBlocked(song)) {
+                    onBlockedSongClick(song)
+                    return
+                }
+                if (!addons) {
+                    onSongClick(tracks, index)
+                    return
+                }
+                val queue = groups.mapIndexedNotNull { position, group ->
+                    if (position == index) song else group.firstOrNull { !isBlocked(it) }
+                }
+                onSongClick(queue, queue.indexOfFirst { it.videoId == song.videoId })
+            }
+            itemsIndexed(groups, key = { index, group -> if (addons) group.first().videoId else "${group.first().videoId}:$index" }) { index, group ->
+                val song = tracks[index]
                 val blocked = isBlocked(song)
+                val current = isCurrentRow(song) || group.any { it.videoId == currentSong?.videoId }
+                var versionsOpen by rememberSaveable { mutableStateOf(false) }
                 SongRow(
                     song = song,
-                    // Dimmed rather than hidden, so the listener can see the
-                    // addon has the song and tap to learn why it won't play.
                     modifier = if (blocked) Modifier.alpha(BLOCKED_ROW_ALPHA) else Modifier,
-                    onClick = {
-                        if (blocked) {
-                            onBlockedSongClick(song)
-                        } else {
-                            // The queue skips blocked rows, or playing through
-                            // it would stop at the first one with an error.
-                            val playable = tracks.filterNot(isBlocked)
-                            onSongClick(playable, playable.indexOfFirst { it === song })
-                        }
-                    },
+                    onClick = { playVariant(song, index) },
                     onLongPress = { onSongLongPress(song) },
                     onSwipeToQueue = { if (blocked) onBlockedSongClick(song) else onSongSwipe(song) },
-                    isCurrent = isCurrentRow(song),
-                    isPlaying = isPlaying && isCurrentRow(song),
+                    isCurrent = current,
+                    isPlaying = current && isPlaying,
                     searchPlayingStyle = true,
                     showSourceQuality = addons,
                 )
+                if (addons) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(start = ROW_DIVIDER_INSET, end = PAGE_GUTTER),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            text = sourceLabel(song).orEmpty(),
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.weight(1f).padding(bottom = 7.dp),
+                        )
+                        if (group.size > 1) {
+                            TextButton(onClick = { versionsOpen = !versionsOpen }) {
+                                Text(stringResource(Res.string.addon_recording_versions, group.size))
+                            }
+                        }
+                    }
+                    if (versionsOpen) group.filter { it.videoId != song.videoId }.forEach { version ->
+                        SongRow(
+                            song = version,
+                            onClick = { playVariant(version, index) },
+                            onLongPress = { onSongLongPress(version) },
+                            modifier = Modifier.padding(start = PAGE_GUTTER),
+                            showSourceQuality = true,
+                        )
+                        sourceLabel(version)?.let { provider ->
+                            Text(provider, style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.padding(start = ROW_DIVIDER_INSET + PAGE_GUTTER, bottom = 7.dp))
+                        }
+                    }
+                }
                 if (index < tracks.lastIndex) {
                     HorizontalDivider(
                         modifier = Modifier.padding(start = ROW_DIVIDER_INSET),

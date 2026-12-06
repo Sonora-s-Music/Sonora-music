@@ -911,6 +911,7 @@ fun NowPlayingScreen(
     onToggleShuffle: () -> Unit,
     onCycleRepeat: () -> Unit,
     onToggleAutoplay: () -> Unit,
+    onOpenSongTransitions: (() -> Unit)? = null,
     onJumpTo: (Int) -> Unit,
     onRemoveFromQueue: (Int) -> Unit,
     onMoveInQueue: (Int, Int) -> Unit,
@@ -2299,6 +2300,7 @@ fun NowPlayingScreen(
                                 modifier = Modifier
                                     .align(Alignment.Center)
                                     .padding(horizontal = 8.dp),
+                                onShowAudioDetails = { showAudioPipeline = true },
                             )
                         }
                     },
@@ -2578,6 +2580,7 @@ fun NowPlayingScreen(
                                         modifier = Modifier
                                             .align(Alignment.Center)
                                             .padding(horizontal = 8.dp),
+                                        onShowAudioDetails = { showAudioPipeline = true },
                                     )
                                 }
                             },
@@ -2684,6 +2687,7 @@ fun NowPlayingScreen(
                             queue = queue,
                             currentIndex = queueIndex,
                             autoplayEnabled = autoplayEnabled,
+                            onOpenSongTransitions = onOpenSongTransitions,
                             controlsLocked = controlsLocked,
                             hazeState = queueHaze,
                             onJumpTo = onJumpTo,
@@ -4485,6 +4489,7 @@ fun NowPlayingScreen(
                                     queue = queue,
                                     currentIndex = queueIndex,
                                     autoplayEnabled = autoplayEnabled,
+                                    onOpenSongTransitions = onOpenSongTransitions,
                                     controlsLocked = controlsLocked,
                                     hazeState = queueHaze,
                                     onJumpTo = onJumpTo,
@@ -4633,6 +4638,7 @@ fun NowPlayingScreen(
                             modifier = Modifier
                                 .align(Alignment.Center)
                                 .padding(horizontal = 8.dp),
+                            onShowAudioDetails = { showAudioPipeline = true },
                         )
                     }
 
