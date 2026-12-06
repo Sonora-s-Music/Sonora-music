@@ -84,7 +84,8 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
@@ -326,16 +327,31 @@ private fun ColumnScope.WelcomePage(
             modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(vertical = 18.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-            BoxWithConstraints(contentAlignment = Alignment.Center) {
-                StampBanner(minOf(220.dp, maxWidth), skipIntro, onStampPlayed)
-            }
-            Spacer(Modifier.height(16.dp))
+            Text(
+                text = stringResource(R.string.onboarding_welcome_title),
+                modifier = Modifier.semantics { heading() },
+                style = MaterialTheme.typography.headlineLarge,
+                color = Color.White,
+                textAlign = TextAlign.Center,
+            )
+            Spacer(Modifier.height(10.dp))
             Text(
                 text = stringResource(R.string.onboarding_welcome_greeting, name),
                 style = MaterialTheme.typography.titleLarge,
                 color = Color.White,
                 textAlign = TextAlign.Center,
             )
+            Text(
+                text = stringResource(R.string.onboarding_welcome_intro, stringResource(R.string.developer_name)),
+                modifier = Modifier.padding(top = 4.dp),
+                style = MaterialTheme.typography.bodyMedium,
+                color = Color.White.copy(alpha = 0.82f),
+                textAlign = TextAlign.Center,
+            )
+            Spacer(Modifier.height(24.dp))
+            BoxWithConstraints(contentAlignment = Alignment.Center) {
+                StampBanner(minOf(220.dp, maxWidth), skipIntro, onStampPlayed)
+            }
         }
     }
     PillButton(label = stringResource(R.string.onboarding_next), onClick = onNext, primary = true)
@@ -374,7 +390,6 @@ private fun StampBanner(
     onPunched: () -> Unit,
 ) {
     val k = (diameter.value / 220f).coerceAtLeast(0.1f)
-    val welcomeTitle = stringResource(R.string.onboarding_welcome_title)
     val scale = remember { Animatable(3.6f) }
     val alpha = remember { Animatable(0f) }
     val tilt = remember { Animatable(-24f) }
@@ -554,8 +569,10 @@ private fun StampBanner(
                 .clickable(
                     interactionSource = remember { MutableInteractionSource() },
                     indication = null,
+                    enabled = !reduceMotion,
+                    role = Role.Button,
+                    onClickLabel = stringResource(R.string.onboarding_replay_stamp),
                 ) { round++ }
-                .semantics { contentDescription = welcomeTitle }
                 .graphicsLayer {
                     scaleX = scale.value * (1f + 0.14f * squash.value)
                     scaleY = scale.value * (1f - 0.16f * squash.value)
@@ -595,44 +612,17 @@ private fun StampBanner(
                 .border(1.5.dp, Color.White.copy(alpha = 0.6f), CircleShape),
             contentAlignment = Alignment.Center,
         ) {
-            Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                Text(
-                    text = "★  ★  ★",
-                    fontSize = (11 * k).sp,
-                    color = Color.White.copy(alpha = 0.7f),
-                )
-                Spacer(Modifier.height((6 * k).dp))
-                Text(
-                    text = stringResource(R.string.onboarding_stamp_welcome_to),
-                    fontSize = (14 * k).sp,
-                    fontWeight = FontWeight.W800,
-                    letterSpacing = (4 * k).sp,
-                    color = Color.White.copy(alpha = 0.88f),
-                    maxLines = 1,
-                )
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(
-                        text = stringResource(R.string.onboarding_stamp_name),
-                        style = MaterialTheme.typography.displayLarge.copy(
-                            fontSize = (31 * k).sp,
-                            lineHeight = (35 * k).sp,
-                            letterSpacing = (-0.6).sp,
-                        ),
-                        color = Color.White,
-                        maxLines = 1,
-                    )
-                    Spacer(Modifier.width((6 * k).dp))
-                    Text(
-                        text = "🎶",
-                        fontSize = (26 * k).sp,
-                        modifier = Modifier.graphicsLayer {
-                            scaleX = pop.value
-                            scaleY = pop.value
-                            this.alpha = pop.value.coerceIn(0f, 1f)
-                        },
-                    )
-                }
-            }
+            Image(
+                painter = painterResource(Res.drawable.ic_logo),
+                contentDescription = null,
+                modifier = Modifier
+                    .size((112 * k).dp)
+                    .graphicsLayer {
+                        scaleX = pop.value
+                        scaleY = pop.value
+                        this.alpha = pop.value.coerceIn(0f, 1f)
+                    },
+            )
         }
     }
 }
