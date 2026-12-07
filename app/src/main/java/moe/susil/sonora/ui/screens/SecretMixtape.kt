@@ -74,64 +74,141 @@ import moe.susil.sonora.ui.icons.SfIcons
 import moe.susil.sonora.ui.theme.AccentRed
 import moe.susil.sonora.ui.theme.DarkColors
 import java.util.concurrent.ConcurrentHashMap
+import kotlin.random.Random
 
 internal data class SecretMixtapeTrack(
     val title: String,
-    val artist: String,
+    val artist: String? = null,
     val videoId: String,
     val url: String,
-    val note: String,
+    val note: String? = null,
+    val lyricsBy: String? = null,
+    val introPosition: Int? = null,
 )
 
 internal val SecretMixtapeTracks: List<SecretMixtapeTrack> = listOf(
     SecretMixtapeTrack(
         title = "Munbe Vaa",
-        artist = "A.R. Rahman",
+        artist = "A.R. Rahman, Shreya Ghoshal, Naresh Iyer",
         videoId = "_Z6wxp-WPjw",
         url = "https://music.youtube.com/watch?v=_Z6wxp-WPjw",
         note = "He has a soft spot. I've got the receipts. \uD83E\uDD2D",
+        lyricsBy = "Vaali",
+        introPosition = 1,
     ),
     SecretMixtapeTrack(
         title = "Naan Un",
-        artist = "A.R. Rahman",
+        artist = "A.R. Rahman, Arijit Singh, Chinmayi Sripada",
         videoId = "lkMHudxfO0M",
         url = "https://music.youtube.com/watch?v=lkMHudxfO0M",
         note = "He picked this one himself. I\u2019m choosing to read into it. \uD83D\uDE09",
+        lyricsBy = "Madhan Karky",
+    ),
+    SecretMixtapeTrack(
+        title = "Enna Oru Enna Oru",
+        artist = "Thaman S, Karthik",
+        videoId = "3rxR3EFBczQ",
+        url = "https://music.youtube.com/watch?v=3rxR3EFBczQ",
+        lyricsBy = "Na. Muthukumar",
+    ),
+    SecretMixtapeTrack(
+        title = "Putaapu Gang",
+        artist = "Anirudh Ravichander, Thamizh Aadhavan",
+        videoId = "t8Udy3Qm7LI",
+        url = "https://music.youtube.com/watch?v=t8Udy3Qm7LI",
+        lyricsBy = "Thamizh Aadhavan",
+    ),
+    SecretMixtapeTrack(
+        title = "Oru Paarvaiyil",
+        artist = "Yuvan Shankar Raja, Ranjith Govind",
+        videoId = "dEppEN9N11E",
+        url = "https://music.youtube.com/watch?v=dEppEN9N11E",
+        lyricsBy = "Na. Muthukumar",
+    ),
+    SecretMixtapeTrack(
+        title = "Putham Puthu",
+        videoId = "xYnPknPmz_A",
+        url = "https://music.youtube.com/watch?v=xYnPknPmz_A",
+    ),
+    SecretMixtapeTrack(
+        title = "Ennamo Yeadho",
+        artist = "Harris Jayaraj, Aalap Raju, Prashanthini, Emcee Jesz, Sricharan",
+        videoId = "CTQvEx3ajJA",
+        url = "https://music.youtube.com/watch?v=CTQvEx3ajJA",
+        lyricsBy = "Madhan Karky",
+        introPosition = 2,
+    ),
+    SecretMixtapeTrack(
+        title = "Hosanna",
+        artist = "A.R. Rahman, Vijay Prakash, Suzanne D'Mello, Blaaze",
+        videoId = "VuhgLQUE0aQ",
+        url = "https://music.youtube.com/watch?v=VuhgLQUE0aQ",
+        lyricsBy = "Thamarai, Blaaze",
+        introPosition = 3,
     ),
 )
+
+private val mixtapeIntroIndices = SecretMixtapeTracks.indices
+    .filter { SecretMixtapeTracks[it].introPosition != null }
+    .sortedBy { SecretMixtapeTracks[it].introPosition }
+private val mixtapeShuffleIndices = SecretMixtapeTracks.indices - mixtapeIntroIndices.toSet()
 
 internal data class SecretMixtapeState(
     val isOpen: Boolean = false,
     val activeTrackIndex: Int = 0,
-    val nextTrackIndex: Int = 0,
+    // Null during the ordered intro. An empty list starts a new shuffle cycle.
+    val remainingTrackIndices: List<Int>? = null,
 ) {
     val activeTrack: SecretMixtapeTrack
         get() = SecretMixtapeTracks[activeTrackIndex.mod(SecretMixtapeTracks.size)]
 }
 
 internal val SecretMixtapeStateSaver: Saver<SecretMixtapeState, Any> = listSaver(
-    save = { listOf(it.isOpen, it.activeTrackIndex, it.nextTrackIndex) },
+    save = { listOf(it.isOpen, it.activeTrackIndex, it.remainingTrackIndices?.toIntArray() ?: false) },
     restore = {
+        val savedOrder = it[2]
         SecretMixtapeState(
             isOpen = it[0] as Boolean,
-            activeTrackIndex = it[1] as Int,
-            nextTrackIndex = it[2] as Int,
+            activeTrackIndex = if (savedOrder is Int) 0 else it[1] as Int,
+            remainingTrackIndices = (savedOrder as? IntArray)
+                ?.filter { index -> index in mixtapeShuffleIndices },
         )
     },
 )
 
-internal fun openSecretMixtape(state: SecretMixtapeState): SecretMixtapeState {
+internal fun openSecretMixtape(state: SecretMixtapeState): SecretMixtapeState =
+    openSecretMixtape(state, Random.Default)
+
+internal fun openSecretMixtape(state: SecretMixtapeState, random: Random): SecretMixtapeState {
     if (state.isOpen) return state
-    val chosen = state.nextTrackIndex.mod(SecretMixtapeTracks.size)
-    return SecretMixtapeState(
+    val remaining = state.remainingTrackIndices ?: return state.copy(isOpen = true)
+    val order = remaining.ifEmpty {
+        val shuffled = mixtapeShuffleIndices.shuffled(random)
+        if (shuffled.first() == state.activeTrackIndex) shuffled.drop(1) + shuffled.first() else shuffled
+    }
+    return state.copy(
         isOpen = true,
-        activeTrackIndex = chosen,
-        nextTrackIndex = (chosen + 1).mod(SecretMixtapeTracks.size),
+        activeTrackIndex = order.first(),
+        remainingTrackIndices = order.drop(1),
     )
 }
 
 internal fun closeSecretMixtape(state: SecretMixtapeState): SecretMixtapeState =
     state.copy(isOpen = false)
+
+internal fun closePlayedSecretMixtape(
+    state: SecretMixtapeState,
+    random: Random = Random.Default,
+): SecretMixtapeState {
+    if (state.remainingTrackIndices != null) return closeSecretMixtape(state)
+
+    val nextIntroIndex = mixtapeIntroIndices.getOrNull(mixtapeIntroIndices.indexOf(state.activeTrackIndex) + 1)
+    return if (nextIntroIndex != null) {
+        state.copy(isOpen = false, activeTrackIndex = nextIntroIndex)
+    } else {
+        state.copy(isOpen = false, remainingTrackIndices = mixtapeShuffleIndices.shuffled(random))
+    }
+}
 
 /**
  * Resolves the exact track metadata and verifies that a stream is playable
@@ -190,17 +267,18 @@ internal fun SecretMixtapeHost(
     var isLoading by remember(track.videoId) { mutableStateOf(false) }
     var errorMessage by remember(track.videoId) { mutableStateOf<String?>(null) }
 
-    val dismissMixtape = {
+    val dismissMixtape: (SecretMixtapeState) -> Unit = { closedState ->
         isLoading = false
         errorMessage = null
-        currentOnStateChange(closeSecretMixtape(currentState))
+        currentOnStateChange(closedState)
     }
 
     SecretMixtapeModalSheet(
         track = track,
         isLoading = isLoading,
         errorMessage = errorMessage,
-        onPlayFavourite = { onPlayStarted ->
+        onPlayFavourite = play@{ onPlayStarted ->
+            if (isLoading) return@play
             errorMessage = null
             isLoading = true
             scope.launch {
@@ -225,10 +303,11 @@ internal fun SecretMixtapeHost(
             }
         },
         onKeepSecret = {
-            dismissMixtape()
+            dismissMixtape(closeSecretMixtape(currentState))
             onKeptNotice(keptMessage)
         },
-        onDismiss = dismissMixtape,
+        onPlayed = { dismissMixtape(closePlayedSecretMixtape(currentState)) },
+        onDismiss = { dismissMixtape(closeSecretMixtape(currentState)) },
     )
 }
 
@@ -240,6 +319,7 @@ internal fun SecretMixtapeModalSheet(
     errorMessage: String?,
     onPlayFavourite: (onPlayStarted: () -> Unit) -> Unit,
     onKeepSecret: () -> Unit,
+    onPlayed: () -> Unit,
     onDismiss: () -> Unit,
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
@@ -248,6 +328,7 @@ internal fun SecretMixtapeModalSheet(
     var closing by remember(track.videoId) { mutableStateOf(false) }
     val currentOnDismiss by rememberUpdatedState(onDismiss)
     val currentOnKeepSecret by rememberUpdatedState(onKeepSecret)
+    val currentOnPlayed by rememberUpdatedState(onPlayed)
 
     val dismissWithAnimation: (() -> Unit) -> Unit = { onHidden ->
         if (!closing) {
@@ -286,7 +367,7 @@ internal fun SecretMixtapeModalSheet(
                 onPlayFavourite = {
                     if (!closing && !isLoading) {
                         onPlayFavourite {
-                            dismissWithAnimation { currentOnDismiss() }
+                            dismissWithAnimation { currentOnPlayed() }
                         }
                     }
                 },
@@ -408,7 +489,17 @@ internal fun SecretMixtapeSheet(
                 Icon(SfIcons.Play, contentDescription = null, modifier = Modifier.size(ButtonDefaults.IconSize))
             }
             Spacer(Modifier.width(ButtonDefaults.IconSpacing))
-            Text(stringResource(R.string.secret_mixtape_play), textAlign = TextAlign.Center)
+            Text(
+                text = stringResource(
+                    when {
+                        isLoading -> R.string.secret_mixtape_finding_track
+                        errorMessage != null -> R.string.try_again
+                        else -> R.string.secret_mixtape_play
+                    },
+                ),
+                textAlign = TextAlign.Center,
+                modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+            )
         }
 
         TextButton(
@@ -469,19 +560,31 @@ private fun SecretMixtapeTrackCard(track: SecretMixtapeTrack, song: Song?) {
                     verticalArrangement = Arrangement.spacedBy(2.dp),
                 ) {
                     Text(track.title, style = MaterialTheme.typography.titleMedium)
-                    Text(
-                        text = song?.artist?.takeIf { it.isNotBlank() } ?: track.artist,
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = colors.onSurfaceVariant,
-                    )
+                    val artist = track.artist ?: song?.artist?.takeIf { it.isNotBlank() }
+                    if (artist != null) {
+                        Text(
+                            text = artist,
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = colors.onSurfaceVariant,
+                        )
+                    }
                 }
             }
 
-            Text(
-                text = track.note,
-                style = MaterialTheme.typography.bodyMedium,
-                color = colors.onSurfaceVariant,
-            )
+            if (track.note != null) {
+                Text(
+                    text = track.note,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = colors.onSurfaceVariant,
+                )
+            }
+            if (track.lyricsBy != null) {
+                Text(
+                    text = stringResource(R.string.secret_mixtape_lyrics_by, track.lyricsBy),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = colors.onSurfaceVariant,
+                )
+            }
         }
     }
 }

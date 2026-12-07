@@ -1587,6 +1587,8 @@
     <string name="secret_mixtape_subtitle">Psst... looking for the person behind Sonora? 👀</string>
     <string name="secret_mixtape_intro">Sorry, my developer likes to keep a few things private.\n\nBut his music taste? That\'s no secret.\n\nI might have uncovered a little something from his personal playlist. 🤭</string>
     <string name="secret_mixtape_play">Play His Favourite 🎵</string>
+    <string name="secret_mixtape_finding_track">Finding the track…</string>
+    <string name="secret_mixtape_lyrics_by">Lyrics by %1$s</string>
     <string name="secret_mixtape_keep">Keep the Secret</string>
     <string name="secret_mixtape_unavailable">Looks like this one’s taking a day off.</string>
     <string name="secret_mixtape_kept">Your secret’s safe with me. 🤫</string>
