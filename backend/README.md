@@ -338,6 +338,7 @@ Every one of these is optional — `config/config.go` carries the same defaults.
 | `JAM_ALLOWED_ORIGINS` | *(none)* | Comma-separated browser Origin allowlist. Native clients send no Origin and remain supported. |
 | `JAM_TRUST_PROXY` | `false` | Read `X-Forwarded-For` for rate limiting only when a trusted proxy terminates requests. |
 | `JAM_PUBLIC_ORIGIN` | *(none)* | Public origin emitted verbatim in invite deep links, e.g. `https://party.example.com`. Set it when TLS terminates upstream and `X-Forwarded-Proto` may be rewritten or dropped along the way. |
+| `JAM_ANDROID_CERT_SHA256` | Sonora release signing certificate | Override with comma-separated SHA-256 fingerprints if distributing an APK signed with a different certificate. Use 32 colon-separated hex bytes per certificate. The server serves them at `/.well-known/assetlinks.json` for `moe.susil.sonora`. |
 | `PORT` | `8000` | Port the server listens on. |
 
 ## Layout
