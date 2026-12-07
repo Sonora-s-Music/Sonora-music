@@ -1,6 +1,7 @@
 package main
 
 import (
+	_ "embed"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -27,6 +28,9 @@ import (
 	"github.com/susil0311/Sonora-music/backend/protocol"
 )
 
+//go:embed assets/sonora-logo.png
+var sonoraLogoPNG []byte
+
 var (
 	store    = party.NewPartyStore()
 	hubInst  = hub.NewHub()
@@ -39,7 +43,7 @@ var (
 	upgrader = websocket.Upgrader{
 		// Answered only to a browser that offered it with its token (see
 		// parseSocketToken); a native client offers no subprotocol and gets none.
-		Subprotocols: []string{socketProtocol, legacySocketProtocol},
+		Subprotocols: []string{socketProtocol},
 		CheckOrigin: func(r *http.Request) bool {
 			origin := r.Header.Get("Origin")
 			return origin == "" || config.IsAllowedOrigin(origin)
@@ -71,6 +75,7 @@ func main() {
 
 	// Web invite endpoint
 	mux.HandleFunc("GET /invite/{code}", handleInviteLanding)
+	mux.HandleFunc("GET /assets/sonora-logo.png", handleSonoraLogo)
 	mux.HandleFunc("GET /.well-known/assetlinks.json", handleAndroidAssetLinks)
 
 	// WebSocket endpoint
@@ -254,10 +259,8 @@ func parseBearerToken(r *http.Request) string {
 // offers its token as a subprotocol. The server acknowledges a version
 // subprotocol and never echoes the token.
 const (
-	socketProtocol          = "sonora.v1"
-	socketTokenPrefix       = "sonora.token."
-	legacySocketProtocol    = "bitchord.v1"
-	legacySocketTokenPrefix = "bitchord.token."
+	socketProtocol    = "sonora.v1"
+	socketTokenPrefix = "sonora.token."
 )
 
 // parseSocketToken reads the party token from the Authorization header (the
@@ -269,9 +272,6 @@ func parseSocketToken(r *http.Request) string {
 	for _, protocol := range websocket.Subprotocols(r) {
 		if strings.HasPrefix(protocol, socketTokenPrefix) {
 			return strings.TrimPrefix(protocol, socketTokenPrefix)
-		}
-		if strings.HasPrefix(protocol, legacySocketTokenPrefix) {
-			return strings.TrimPrefix(protocol, legacySocketTokenPrefix)
 		}
 	}
 	return ""
@@ -653,6 +653,7 @@ var inviteTemplate = template.Must(template.New("invite").Parse(`<!DOCTYPE html>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <meta name="theme-color" content="#000000">
+    <link rel="icon" type="image/png" href="/assets/sonora-logo.png">
     <title>Join a Sonora Jam - {{.Code}}</title>
     <style>
         *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
@@ -718,11 +719,12 @@ var inviteTemplate = template.Must(template.New("invite").Parse(`<!DOCTYPE html>
             letter-spacing: -0.02em;
             text-decoration: none;
         }
-        .brand svg {
-            width: 22px;
-            height: 22px;
+        .brand img {
+            width: 24px;
+            height: 24px;
             display: block;
             flex-shrink: 0;
+            object-fit: contain;
         }
         .center {
             flex: 1;
@@ -913,9 +915,7 @@ var inviteTemplate = template.Must(template.New("invite").Parse(`<!DOCTYPE html>
     <div class="page">
         <header class="topbar">
             <span class="brand">
-                <svg viewBox="0 0 1024 1024" fill="none" aria-hidden="true">
-                    <path d="M142.673 587.458C156.137 564.68 185.634 557.171 208.339 570.696H208.363C373.538 668.803 646.056 677.824 803.759 629.96C829.083 622.28 855.863 636.576 863.537 661.9C871.211 687.236 856.927 713.999 831.585 721.698C650.553 776.654 349.61 766.036 159.441 653.143C136.614 639.624 129.148 610.206 142.673 587.458ZM213.749 425.386C225.316 406.567 249.917 400.631 268.705 412.198C406.463 496.89 616.454 521.412 779.396 471.951C800.527 465.569 822.846 477.478 829.26 498.574C835.624 519.705 823.709 541.982 802.614 548.408C616.491 604.882 385.105 577.526 226.906 480.312C208.118 468.745 202.183 444.15 213.749 425.386ZM276.478 285.823C285.657 270.768 305.363 265.994 320.418 275.235C440.747 348.734 592.225 365.381 770.619 324.622C787.81 320.706 804.946 331.476 808.862 348.673C812.797 365.87 802.069 383.005 784.836 386.922C589.612 431.542 422.154 412.32 287.064 329.763C272.01 320.522 267.237 300.877 276.478 285.823Z" fill="currentColor"/>
-                </svg>
+                <img src="/assets/sonora-logo.png" alt="" width="24" height="24">
                 <span>Sonora</span>
             </span>
         </header>
@@ -1078,6 +1078,13 @@ func requestOrigin(r *http.Request) string {
 		host = "localhost"
 	}
 	return fmt.Sprintf("%s://%s", proto, host)
+}
+
+func handleSonoraLogo(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Content-Type", "image/png")
+	w.Header().Set("Cache-Control", "public, max-age=86400")
+	w.WriteHeader(http.StatusOK)
+	_, _ = w.Write(sonoraLogoPNG)
 }
 
 func handleInviteLanding(w http.ResponseWriter, r *http.Request) {

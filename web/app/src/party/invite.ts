@@ -31,7 +31,7 @@ export function parseInvite(value: string): { code: string; serverUrl: string | 
     return null;
   }
   const server = sanitizeServerUrl(url.searchParams.get('server'));
-  if ((url.protocol === 'sonora:' || url.protocol === 'bitchord:') && url.host === 'party') {
+  if (url.protocol === 'sonora:' && url.host === 'party') {
     const code = cleanCode(url.pathname.replace(/^\/+|\/+$/g, '') || url.searchParams.get('code') || '');
     return code ? { code, serverUrl: server } : null;
   }

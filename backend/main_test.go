@@ -35,6 +35,7 @@ func setupTestServer() *httptest.Server {
 	mux.HandleFunc("GET /api/stats/live", handleLiveStats)
 	mux.HandleFunc("GET /api/stats/live/badge.svg", handleLiveBadge)
 	mux.HandleFunc("GET /invite/{code}", handleInviteLanding)
+	mux.HandleFunc("GET /assets/sonora-logo.png", handleSonoraLogo)
 	mux.HandleFunc("GET /.well-known/assetlinks.json", handleAndroidAssetLinks)
 	mux.HandleFunc("GET /ws/parties/{code}", handleWebSocket)
 
@@ -526,6 +527,17 @@ func TestInviteLanding(t *testing.T) {
 	if !strings.Contains(content, code) {
 		t.Errorf("Expected HTML content to contain party code %s", code)
 	}
+	if !strings.Contains(content, "/assets/sonora-logo.png") {
+		t.Error("Expected invite page to reference Sonora monochrome logo")
+	}
+
+	resLogo, err := http.Get(ts.URL + "/assets/sonora-logo.png")
+	if err != nil || resLogo.StatusCode != http.StatusOK {
+		t.Fatalf("GET /assets/sonora-logo.png failed: status %v, err %v", resLogo.StatusCode, err)
+	}
+	if ct := resLogo.Header.Get("Content-Type"); ct != "image/png" {
+		t.Errorf("Expected image/png content type for logo, got %s", ct)
+	}
 }
 
 // A browser offers the token as a subprotocol (it cannot set Authorization on
@@ -558,16 +570,6 @@ func TestWebSocketTokenAsSubprotocol(t *testing.T) {
 	_ = ws.SetReadDeadline(time.Now().Add(2 * time.Second))
 	if err := ws.ReadJSON(&welcome); err != nil || welcome["type"] != protocol.FrameWelcome {
 		t.Fatalf("expected a welcome frame, got %v (%v)", welcome["type"], err)
-	}
-
-	legacy := websocket.Dialer{Subprotocols: []string{legacySocketProtocol, legacySocketTokenPrefix + token}}
-	legacyWS, legacyResponse, err := legacy.Dial(u.String(), nil)
-	if err != nil {
-		t.Fatalf("legacy browser handshake failed: %v", err)
-	}
-	defer legacyWS.Close()
-	if got := legacyResponse.Header.Get("Sec-WebSocket-Protocol"); got != legacySocketProtocol {
-		t.Fatalf("expected legacy protocol %q, got %q", legacySocketProtocol, got)
 	}
 
 	bad := websocket.Dialer{Subprotocols: []string{socketProtocol, socketTokenPrefix + "nottherighttoken"}}

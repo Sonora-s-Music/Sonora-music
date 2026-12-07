@@ -264,14 +264,14 @@ Caddy in front for HTTPS and WebSockets. Files are in `deploy/`.
    sudo DOMAIN=jam.example.com bash deploy/setup.sh
    ```
 
-   It installs Go, builds the server into `/opt/bitchord-jam`, runs it as the
-   `bitchord-jam` systemd service on `:8000`, installs Caddy for the domain, and
+   It installs Go, builds the server into `/opt/sonora-jam`, runs it as the
+   `sonora-jam` systemd service on `:8000`, installs Caddy for the domain, and
    opens 80/443 in the VM's own iptables. Oracle's Ubuntu images carry a REJECT
    rule besides the security list, so both have to be opened. Re-run the same
    command to deploy a new build.
 
 Check it with `curl https://<domain>/healthz`. Logs are in
-`journalctl -u bitchord-jam` and `journalctl -u caddy`.
+`journalctl -u sonora-jam` and `journalctl -u caddy`.
 
 ## Deploying to Render
 

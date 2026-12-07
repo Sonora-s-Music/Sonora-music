@@ -104,8 +104,8 @@ We welcome contributions to Sonora! Please review our [Contributing Guide](CONTR
 
 ### Thanks to all contributors ❤
 
-<a href="https://github.com/kushagrasinghx/BitChord/graphs/contributors">
-  <img src="https://raw.githubusercontent.com/kushagrasinghx/BitChord/contributors/contributors.svg" />
+<a href="https://github.com/susil0311/Sonora-music/graphs/contributors">
+  <img src="https://raw.githubusercontent.com/susil0311/Sonora-music/contributors/contributors.svg" />
 </a>
 
 </div>
