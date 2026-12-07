@@ -23,7 +23,7 @@ import moe.susil.sonora.data.settings.AppFont
 // spots (Replay's rank badge) that want that specific red regardless of theme.
 val AccentRed = Color(0xFFFA2D48)
 
-private val DarkColors = darkColorScheme(
+internal val DarkColors = darkColorScheme(
     primary = Color.White,
     onPrimary = Color.Black,
     background = Color.Black,

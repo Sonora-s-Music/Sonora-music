@@ -4,36 +4,22 @@ import android.provider.Settings
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
-import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.snap
-import androidx.compose.animation.core.spring
-import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
-import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -45,9 +31,9 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -62,27 +48,18 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil3.compose.AsyncImage
-import coil3.compose.AsyncImagePainter
+import kotlinx.coroutines.launch
 import moe.susil.sonora.R
 import moe.susil.sonora.data.YtMusicRepository
 import moe.susil.sonora.data.innertube.StreamResolver
@@ -90,11 +67,12 @@ import moe.susil.sonora.data.model.CARD_ART_PX
 import moe.susil.sonora.data.model.Song
 import moe.susil.sonora.data.model.artworkAt
 import moe.susil.sonora.data.settings.AppSettings
+import moe.susil.sonora.ui.components.PAGE_GUTTER
 import moe.susil.sonora.ui.haptics.Haptic
 import moe.susil.sonora.ui.haptics.rememberHaptics
 import moe.susil.sonora.ui.icons.SfIcons
 import moe.susil.sonora.ui.theme.AccentRed
-import kotlinx.coroutines.launch
+import moe.susil.sonora.ui.theme.DarkColors
 import java.util.concurrent.ConcurrentHashMap
 
 internal data class SecretMixtapeTrack(
@@ -175,9 +153,6 @@ internal suspend fun resolveExactMixtapeSong(
 private val mixtapeMetadataCache = ConcurrentHashMap<String, Song>()
 
 private val SheetCornerShape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
-private val SongCardShape = RoundedCornerShape(20.dp)
-private val ArtworkShape = RoundedCornerShape(12.dp)
-private val ErrorBannerShape = RoundedCornerShape(14.dp)
 
 @Composable
 internal fun rememberMixtapeReduceMotion(): Boolean {
@@ -267,7 +242,6 @@ internal fun SecretMixtapeModalSheet(
     onKeepSecret: () -> Unit,
     onDismiss: () -> Unit,
 ) {
-    val colors = MaterialTheme.colorScheme
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val scope = rememberCoroutineScope()
     val reduceMotion = rememberMixtapeReduceMotion()
@@ -290,52 +264,37 @@ internal fun SecretMixtapeModalSheet(
         }
     }
 
-    ModalBottomSheet(
-        onDismissRequest = {
-            if (!closing) {
-                closing = true
-                currentOnDismiss()
-            }
-        },
-        sheetState = sheetState,
-        shape = SheetCornerShape,
-        containerColor = colors.surface,
-        scrimColor = Color.Black.copy(alpha = 0.64f),
-        dragHandle = { SecretMixtapeDragHandle() },
-    ) {
-        SecretMixtapeSheet(
-            track = track,
-            isLoading = isLoading,
-            errorMessage = errorMessage,
-            reduceMotion = reduceMotion,
-            onPlayFavourite = {
-                if (!closing && !isLoading) {
-                    onPlayFavourite {
-                        dismissWithAnimation { currentOnDismiss() }
-                    }
+    MaterialTheme(colorScheme = DarkColors) {
+        ModalBottomSheet(
+            onDismissRequest = {
+                if (!closing) {
+                    closing = true
+                    currentOnDismiss()
                 }
             },
-            onKeepSecret = {
-                dismissWithAnimation { currentOnKeepSecret() }
-            },
-        )
-    }
-}
-
-@Composable
-private fun SecretMixtapeDragHandle() {
-    Box(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(top = 12.dp, bottom = 6.dp),
-        contentAlignment = Alignment.Center,
-    ) {
-        Box(
-            modifier = Modifier
-                .size(width = 36.dp, height = 4.dp)
-                .clip(CircleShape)
-                .background(MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.36f)),
-        )
+            sheetState = sheetState,
+            shape = SheetCornerShape,
+            containerColor = MaterialTheme.colorScheme.surface,
+            contentColor = MaterialTheme.colorScheme.onSurface,
+            tonalElevation = 0.dp,
+        ) {
+            SecretMixtapeSheet(
+                track = track,
+                isLoading = isLoading,
+                errorMessage = errorMessage,
+                reduceMotion = reduceMotion,
+                onPlayFavourite = {
+                    if (!closing && !isLoading) {
+                        onPlayFavourite {
+                            dismissWithAnimation { currentOnDismiss() }
+                        }
+                    }
+                },
+                onKeepSecret = {
+                    dismissWithAnimation { currentOnKeepSecret() }
+                },
+            )
+        }
     }
 }
 
@@ -354,7 +313,6 @@ internal fun SecretMixtapeSheet(
 ) {
     val colors = MaterialTheme.colorScheme
     val haptics = rememberHaptics()
-    val density = LocalDensity.current
 
     var resolvedSong by remember(track.videoId) {
         mutableStateOf(mixtapeMetadataCache[track.videoId])
@@ -369,375 +327,161 @@ internal fun SecretMixtapeSheet(
         }
     }
 
-    val cardReveal = remember(track.videoId) {
-        Animatable(if (reduceMotion) 1f else 0f)
-    }
-    LaunchedEffect(track.videoId, reduceMotion) {
-        if (reduceMotion) {
-            cardReveal.snapTo(1f)
-        } else {
-            cardReveal.animateTo(
-                targetValue = 1f,
-                animationSpec = tween(
-                    durationMillis = 360,
-                    delayMillis = 70,
-                    easing = FastOutSlowInEasing,
-                ),
-            )
-        }
-    }
-
-    BoxWithConstraints(
+    Column(
         modifier = modifier
             .fillMaxWidth()
-            .drawBehind {
-                // Subtle top accent wash tied to Sonora's developer card palette.
-                drawRect(
-                    brush = Brush.verticalGradient(
-                        0f to AccentRed.copy(alpha = 0.11f),
-                        0.45f to AccentRed.copy(alpha = 0.03f),
-                        1f to Color.Transparent,
-                        startY = 0f,
-                        endY = size.height * 0.58f,
-                    ),
-                )
-            },
-        contentAlignment = Alignment.TopCenter,
-    ) {
-        val compact = maxWidth < 360.dp
-        val horizontalInset = if (compact) 20.dp else 24.dp
-        val artworkSize = if (compact) 62.dp else 70.dp
-        val cardOffsetPx = with(density) { 12.dp.toPx() }
-
-        Column(
-            modifier = Modifier
-                .widthIn(max = 520.dp)
-                .fillMaxWidth()
-                .verticalScroll(rememberScrollState())
-                .navigationBarsPadding()
-                .padding(horizontal = horizontalInset)
-                .padding(top = 8.dp, bottom = 24.dp),
-        ) {
-            Text(
-                text = stringResource(R.string.secret_mixtape_title),
-                style = MaterialTheme.typography.headlineMedium,
-                fontWeight = FontWeight.Bold,
-                color = colors.onSurface,
-                modifier = Modifier.semantics { heading() },
-            )
-
-            Spacer(Modifier.height(12.dp))
-
-            Text(
-                text = stringResource(R.string.secret_mixtape_intro),
-                style = MaterialTheme.typography.bodyMedium.copy(
-                    fontSize = 15.sp,
-                    lineHeight = 22.sp,
-                ),
-                color = colors.onSurface.copy(alpha = 0.78f),
-            )
-
-            Spacer(Modifier.height(22.dp))
-
-            SecretMixtapeSongCard(
-                track = track,
-                resolvedSong = resolvedSong,
-                artworkSize = artworkSize,
-                reduceMotion = reduceMotion,
-                modifier = Modifier.graphicsLayer {
-                    val p = cardReveal.value
-                    alpha = p
-                    translationY = cardOffsetPx * (1f - p)
-                    val s = 0.975f + 0.025f * p
-                    scaleX = s
-                    scaleY = s
-                },
-            )
-
-            AnimatedVisibility(
-                visible = errorMessage != null,
-                enter = if (reduceMotion) EnterTransition.None else fadeIn() + expandVertically(),
-                exit = if (reduceMotion) ExitTransition.None else fadeOut() + shrinkVertically(),
-            ) {
-                errorMessage?.let { msg ->
-                    Surface(
-                        shape = ErrorBannerShape,
-                        color = colors.errorContainer.copy(alpha = 0.78f),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(top = 12.dp)
-                            .semantics { liveRegion = LiveRegionMode.Polite },
-                    ) {
-                        Text(
-                            text = msg,
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = colors.onErrorContainer,
-                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
-                        )
-                    }
-                }
-            }
-
-            Spacer(Modifier.height(24.dp))
-
-            SecretMixtapePrimaryButton(
-                label = stringResource(R.string.secret_mixtape_play),
-                isLoading = isLoading,
-                reduceMotion = reduceMotion,
-                onClick = {
-                    haptics.play(Haptic.Tap)
-                    onPlayFavourite()
-                },
-            )
-
-            Spacer(Modifier.height(10.dp))
-
-            SecretMixtapeSecondaryButton(
-                label = stringResource(R.string.secret_mixtape_keep),
-                enabled = !isLoading,
-                reduceMotion = reduceMotion,
-                onClick = {
-                    haptics.play(Haptic.Tap)
-                    onKeepSecret()
-                },
-            )
-        }
-    }
-}
-
-@Composable
-private fun SecretMixtapeSongCard(
-    track: SecretMixtapeTrack,
-    resolvedSong: Song?,
-    artworkSize: Dp,
-    reduceMotion: Boolean,
-    modifier: Modifier = Modifier,
-) {
-    val colors = MaterialTheme.colorScheme
-    val displayArtist = resolvedSong?.artist?.takeIf { it.isNotBlank() } ?: track.artist
-    val artworkUrl = resolvedSong?.artworkAt(CARD_ART_PX)
-    var artworkLoaded by remember(track.videoId, artworkUrl) { mutableStateOf(false) }
-
-    val glowAlpha by animateFloatAsState(
-        targetValue = if (artworkLoaded) 0.34f else 0.16f,
-        animationSpec = if (reduceMotion) snap() else tween(durationMillis = 420),
-        label = "mixtapeArtworkGlow",
-    )
-    val artworkAlpha by animateFloatAsState(
-        targetValue = if (artworkLoaded) 1f else 0f,
-        animationSpec = if (reduceMotion) snap() else tween(durationMillis = 280),
-        label = "mixtapeArtworkAlpha",
-    )
-
-    Surface(
-        shape = SongCardShape,
-        color = colors.surfaceVariant.copy(alpha = 0.62f),
-        border = BorderStroke(1.dp, colors.outline.copy(alpha = 0.7f)),
-        modifier = modifier.fillMaxWidth(),
+            .verticalScroll(rememberScrollState())
+            .padding(horizontal = PAGE_GUTTER)
+            .padding(top = 4.dp, bottom = 12.dp),
     ) {
         Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .drawBehind {
-                    // Subtle warm accent wash anchoring the artwork inside the card.
-                    val center = Offset(x = size.height * 0.5f, y = size.height * 0.5f)
-                    val radius = size.height * 1.15f
-                    drawCircle(
-                        brush = Brush.radialGradient(
-                            colors = listOf(
-                                AccentRed.copy(alpha = glowAlpha * 0.35f),
-                                Color.Transparent,
-                            ),
-                            center = center,
-                            radius = radius,
-                        ),
-                        radius = radius,
-                        center = center,
-                    )
-                }
-                .padding(16.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(16.dp),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             Box(
                 modifier = Modifier
-                    .size(artworkSize)
-                    .drawBehind {
-                        val radius = size.maxDimension * 0.85f
-                        drawCircle(
-                            brush = Brush.radialGradient(
-                                colors = listOf(
-                                    AccentRed.copy(alpha = glowAlpha),
-                                    Color.Transparent,
-                                ),
-                                center = center,
-                                radius = radius,
-                            ),
-                            radius = radius,
-                            center = center,
-                        )
-                    }
-                    .clip(ArtworkShape)
-                    .border(1.dp, colors.onSurface.copy(alpha = 0.14f), ArtworkShape)
-                    .background(
-                        Brush.linearGradient(
-                            colors = listOf(
-                                AccentRed.copy(alpha = 0.18f),
-                                colors.surface,
-                            ),
-                        ),
-                    ),
+                    .size(36.dp)
+                    .clip(CircleShape)
+                    .background(colors.surfaceVariant),
                 contentAlignment = Alignment.Center,
             ) {
                 Icon(
                     imageVector = SfIcons.MusicNote,
                     contentDescription = null,
-                    tint = colors.onSurface.copy(alpha = 0.72f),
-                    modifier = Modifier.size(26.dp),
+                    tint = AccentRed,
+                    modifier = Modifier.size(18.dp),
                 )
-                if (artworkUrl != null) {
-                    AsyncImage(
-                        model = artworkUrl,
+            }
+            Text(
+                text = stringResource(R.string.secret_mixtape_title),
+                style = MaterialTheme.typography.headlineMedium,
+                modifier = Modifier.weight(1f).semantics { heading() },
+            )
+        }
+
+        Spacer(Modifier.height(16.dp))
+        Text(
+            text = stringResource(R.string.secret_mixtape_subtitle),
+            style = MaterialTheme.typography.titleMedium,
+        )
+        Spacer(Modifier.height(8.dp))
+        Text(
+            text = stringResource(R.string.secret_mixtape_intro),
+            style = MaterialTheme.typography.bodyMedium,
+            color = colors.onSurfaceVariant,
+        )
+
+        Spacer(Modifier.height(16.dp))
+        SecretMixtapeTrackCard(track, resolvedSong)
+
+        AnimatedVisibility(
+            visible = errorMessage != null,
+            enter = if (reduceMotion) EnterTransition.None else fadeIn() + expandVertically(),
+            exit = if (reduceMotion) ExitTransition.None else fadeOut() + shrinkVertically(),
+        ) {
+            errorMessage?.let { message ->
+                Text(
+                    text = message,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = colors.error,
+                    modifier = Modifier.padding(top = 12.dp).semantics { liveRegion = LiveRegionMode.Polite },
+                )
+            }
+        }
+
+        Spacer(Modifier.height(16.dp))
+        Button(
+            onClick = {
+                haptics.play(Haptic.Tap)
+                onPlayFavourite()
+            },
+            enabled = !isLoading,
+            modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
+        ) {
+            if (isLoading) {
+                CircularProgressIndicator(
+                    color = colors.onSurfaceVariant,
+                    strokeWidth = 2.dp,
+                    modifier = Modifier.size(ButtonDefaults.IconSize),
+                )
+            } else {
+                Icon(SfIcons.Play, contentDescription = null, modifier = Modifier.size(ButtonDefaults.IconSize))
+            }
+            Spacer(Modifier.width(ButtonDefaults.IconSpacing))
+            Text(stringResource(R.string.secret_mixtape_play), textAlign = TextAlign.Center)
+        }
+
+        TextButton(
+            onClick = {
+                haptics.play(Haptic.Tap)
+                onKeepSecret()
+            },
+            enabled = !isLoading,
+            colors = ButtonDefaults.textButtonColors(contentColor = colors.onSurfaceVariant),
+            modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
+        ) {
+            Text(stringResource(R.string.secret_mixtape_keep), textAlign = TextAlign.Center)
+        }
+    }
+}
+
+@Composable
+private fun SecretMixtapeTrackCard(track: SecretMixtapeTrack, song: Song?) {
+    val colors = MaterialTheme.colorScheme
+    val artworkUrl = song?.artworkAt(CARD_ART_PX)
+    Surface(
+        shape = GroupShape,
+        color = colors.surfaceVariant,
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Column(
+            modifier = Modifier.padding(12.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(56.dp)
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(colors.surface),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        imageVector = SfIcons.MusicNote,
                         contentDescription = null,
-                        contentScale = ContentScale.Crop,
-                        onState = { state ->
-                            artworkLoaded = state is AsyncImagePainter.State.Success
-                        },
-                        modifier = Modifier
-                            .matchParentSize()
-                            .graphicsLayer { alpha = artworkAlpha },
+                        tint = colors.onSurfaceVariant,
+                        modifier = Modifier.size(22.dp),
+                    )
+                    if (artworkUrl != null) {
+                        AsyncImage(
+                            model = artworkUrl,
+                            contentDescription = null,
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier.matchParentSize(),
+                        )
+                    }
+                }
+                Column(
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(2.dp),
+                ) {
+                    Text(track.title, style = MaterialTheme.typography.titleMedium)
+                    Text(
+                        text = song?.artist?.takeIf { it.isNotBlank() } ?: track.artist,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = colors.onSurfaceVariant,
                     )
                 }
             }
 
-            Column(
-                modifier = Modifier.weight(1f),
-                verticalArrangement = Arrangement.spacedBy(3.dp),
-            ) {
-                Text(
-                    text = track.title,
-                    style = MaterialTheme.typography.titleMedium.copy(
-                        fontSize = 17.sp,
-                        lineHeight = 22.sp,
-                    ),
-                    fontWeight = FontWeight.Bold,
-                    color = colors.onSurface,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                Text(
-                    text = displayArtist,
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = colors.onSurfaceVariant,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                Spacer(Modifier.height(3.dp))
-                Text(
-                    text = track.note,
-                    style = MaterialTheme.typography.bodySmall.copy(
-                        fontSize = 13.5.sp,
-                        lineHeight = 18.sp,
-                    ),
-                    color = colors.onSurface.copy(alpha = 0.82f),
-                )
-            }
-        }
-    }
-}
-
-@Composable
-private fun SecretMixtapePrimaryButton(
-    label: String,
-    isLoading: Boolean,
-    reduceMotion: Boolean,
-    onClick: () -> Unit,
-) {
-    val colors = MaterialTheme.colorScheme
-    val interaction = remember { MutableInteractionSource() }
-    val pressed by interaction.collectIsPressedAsState()
-    val scale by animateFloatAsState(
-        targetValue = if (pressed && !isLoading && !reduceMotion) 0.97f else 1f,
-        animationSpec = if (reduceMotion) snap() else spring(stiffness = 900f),
-        label = "mixtapePlayScale",
-    )
-
-    Button(
-        onClick = onClick,
-        enabled = !isLoading,
-        interactionSource = interaction,
-        shape = CircleShape,
-        colors = ButtonDefaults.buttonColors(
-            containerColor = colors.primary,
-            contentColor = colors.onPrimary,
-            disabledContainerColor = colors.primary.copy(alpha = 0.72f),
-            disabledContentColor = colors.onPrimary.copy(alpha = 0.85f),
-        ),
-        contentPadding = PaddingValues(horizontal = 24.dp, vertical = 14.dp),
-        modifier = Modifier
-            .fillMaxWidth()
-            .heightIn(min = 54.dp)
-            .graphicsLayer {
-                scaleX = scale
-                scaleY = scale
-            },
-    ) {
-        if (isLoading) {
-            CircularProgressIndicator(
-                strokeWidth = 2.dp,
-                color = colors.onPrimary,
-                modifier = Modifier.size(18.dp),
+            Text(
+                text = track.note,
+                style = MaterialTheme.typography.bodyMedium,
+                color = colors.onSurfaceVariant,
             )
-            Spacer(Modifier.width(10.dp))
         }
-        Text(
-            text = label,
-            style = MaterialTheme.typography.titleMedium,
-            fontWeight = FontWeight.Bold,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-        )
-    }
-}
-
-@Composable
-private fun SecretMixtapeSecondaryButton(
-    label: String,
-    enabled: Boolean,
-    reduceMotion: Boolean,
-    onClick: () -> Unit,
-) {
-    val colors = MaterialTheme.colorScheme
-    val interaction = remember { MutableInteractionSource() }
-    val pressed by interaction.collectIsPressedAsState()
-    val scale by animateFloatAsState(
-        targetValue = if (pressed && enabled && !reduceMotion) 0.97f else 1f,
-        animationSpec = if (reduceMotion) snap() else spring(stiffness = 900f),
-        label = "mixtapeKeepScale",
-    )
-
-    OutlinedButton(
-        onClick = onClick,
-        enabled = enabled,
-        interactionSource = interaction,
-        shape = CircleShape,
-        border = BorderStroke(1.dp, colors.outline),
-        contentPadding = PaddingValues(horizontal = 24.dp, vertical = 13.dp),
-        modifier = Modifier
-            .fillMaxWidth()
-            .heightIn(min = 50.dp)
-            .graphicsLayer {
-                scaleX = scale
-                scaleY = scale
-            },
-    ) {
-        Text(
-            text = label,
-            style = MaterialTheme.typography.titleMedium,
-            fontWeight = FontWeight.SemiBold,
-            color = colors.onSurface,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-        )
     }
 }

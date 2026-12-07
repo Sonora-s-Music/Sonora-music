@@ -2761,10 +2761,12 @@ internal fun SettingsRow(
     iconPainter: Painter? = null,
     iconContent: (@Composable () -> Unit)? = null,
     onClick: (() -> Unit)? = null,
+    modifier: Modifier = Modifier,
+    titleMaxLines: Int = 1,
     trailing: (@Composable () -> Unit)? = null,
 ) {
     Row(
-        modifier = Modifier
+        modifier = modifier
             .fillMaxWidth()
             .then(if (onClick != null && enabled) Modifier.clickable(onClick = onClick) else Modifier)
             .alpha(if (enabled) 1f else 0.45f)
@@ -2796,7 +2798,7 @@ internal fun SettingsRow(
                     text = title,
                     style = MaterialTheme.typography.bodyLarge,
                     color = MaterialTheme.colorScheme.onBackground,
-                    maxLines = 1,
+                    maxLines = titleMaxLines,
                     overflow = TextOverflow.Ellipsis,
                 )
                 if (badge != null) {
