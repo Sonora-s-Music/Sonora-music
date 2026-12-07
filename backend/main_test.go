@@ -25,6 +25,7 @@ func setupTestServer() *httptest.Server {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /{$}", handleRoot)
 	mux.HandleFunc("GET /healthz", handleHealthz)
+	mux.HandleFunc("GET /api/health", handleApiHealth)
 	mux.HandleFunc("GET /api/time", handleTime)
 	mux.HandleFunc("POST /api/parties", handleCreateParty)
 	mux.HandleFunc("POST /api/parties/{code}/join", handleJoinParty)
@@ -53,6 +54,16 @@ func TestRESTEndpoints(t *testing.T) {
 	_ = json.NewDecoder(res.Body).Decode(&health)
 	if health["ok"] != true {
 		t.Fatalf("Expected ok: true in healthz")
+	}
+
+	resApiHealth, err := http.Get(ts.URL + "/api/health")
+	if err != nil || resApiHealth.StatusCode != http.StatusOK {
+		t.Fatalf("GET /api/health failed: status %v, err %v", resApiHealth.StatusCode, err)
+	}
+	var apiHealth map[string]string
+	_ = json.NewDecoder(resApiHealth.Body).Decode(&apiHealth)
+	if apiHealth["status"] != "OK" || apiHealth["message"] != "Server is awake!" {
+		t.Fatalf("Unexpected /api/health response: %#v", apiHealth)
 	}
 
 	// 1b. Non-existent subpaths must return 404, not root 200

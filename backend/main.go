@@ -56,6 +56,7 @@ func main() {
 	// REST endpoints
 	mux.HandleFunc("GET /{$}", handleRoot)
 	mux.HandleFunc("GET /healthz", handleHealthz)
+	mux.HandleFunc("GET /api/health", handleApiHealth)
 	mux.HandleFunc("GET /api/time", handleTime)
 	mux.HandleFunc("POST /api/parties", handleCreateParty)
 	mux.HandleFunc("POST /api/parties/{code}/join", handleJoinParty)
@@ -295,6 +296,13 @@ func handleHealthz(w http.ResponseWriter, r *http.Request) {
 	jsonResponse(w, http.StatusOK, map[string]interface{}{
 		"ok":       true,
 		"serverMs": clock.NowMs(),
+	})
+}
+
+func handleApiHealth(w http.ResponseWriter, r *http.Request) {
+	jsonResponse(w, http.StatusOK, map[string]string{
+		"status":  "OK",
+		"message": "Server is awake!",
 	})
 }
 
@@ -644,181 +652,410 @@ var inviteTemplate = template.Must(template.New("invite").Parse(`<!DOCTYPE html>
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Sonora Listen Together - Party {{.Code}}</title>
+    <meta name="theme-color" content="#000000">
+    <title>Join a Sonora Jam - {{.Code}}</title>
     <style>
-        * { box-sizing: border-box; margin: 0; padding: 0; }
+        *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+        :root {
+            --bg: #000000;
+            --card-bg: rgba(12, 12, 14, 0.92);
+            --card-border: rgba(255, 255, 255, 0.10);
+            --inner-bg: rgba(255, 255, 255, 0.035);
+            --inner-border: rgba(255, 255, 255, 0.08);
+            --text: #ffffff;
+            --muted: #8e8e93;
+            --pill-bg: rgba(255, 255, 255, 0.06);
+            --pill-border: rgba(255, 255, 255, 0.15);
+        }
+        html, body {
+            min-height: 100%;
+            background-color: var(--bg);
+            color: var(--text);
+            font-family: -apple-system, BlinkMacSystemFont, "Inter", "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+            -webkit-font-smoothing: antialiased;
+        }
         body {
-            background-color: #0b0b0e;
-            color: #f3f3f7;
-            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+            position: relative;
             min-height: 100vh;
+            min-height: 100dvh;
+            display: flex;
+            flex-direction: column;
+            background-image:
+                linear-gradient(to right, rgba(255, 255, 255, 0.04) 1px, transparent 1px),
+                linear-gradient(to bottom, rgba(255, 255, 255, 0.04) 1px, transparent 1px);
+            background-size: 56px 56px;
+            background-position: center top;
+        }
+        body::before {
+            content: "";
+            position: fixed;
+            inset: 0;
+            pointer-events: none;
+            background: radial-gradient(circle at 50% 42%, rgba(255, 255, 255, 0.035) 0%, rgba(0, 0, 0, 0.45) 55%, rgba(0, 0, 0, 0.94) 100%);
+        }
+        .page {
+            position: relative;
+            z-index: 1;
+            flex: 1;
+            width: 100%;
+            max-width: 1120px;
+            margin: 0 auto;
+            padding: 24px 20px 32px;
+            display: flex;
+            flex-direction: column;
+        }
+        .topbar {
             display: flex;
             align-items: center;
-            justify-content: center;
-            padding: 24px;
         }
-        .container {
-            background: rgba(22, 22, 30, 0.85);
-            backdrop-filter: blur(24px);
-            -webkit-backdrop-filter: blur(24px);
-            border: 1px solid rgba(255, 255, 255, 0.08);
-            border-radius: 28px;
-            max-width: 440px;
-            width: 100%;
-            padding: 36px 28px;
-            text-align: center;
-            box-shadow: 0 20px 50px rgba(0, 0, 0, 0.5), 0 0 40px rgba(124, 77, 255, 0.1);
-        }
-        .badge {
+        .brand {
             display: inline-flex;
             align-items: center;
-            gap: 6px;
-            background: rgba(124, 77, 255, 0.15);
-            color: #b388ff;
-            font-size: 13px;
+            gap: 10px;
+            color: var(--text);
+            font-size: 18px;
+            font-weight: 700;
+            letter-spacing: -0.02em;
+            text-decoration: none;
+        }
+        .brand svg {
+            width: 22px;
+            height: 22px;
+            display: block;
+            flex-shrink: 0;
+        }
+        .center {
+            flex: 1;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            padding: 36px 0 24px;
+            text-align: center;
+        }
+        .icon-tile {
+            width: 52px;
+            height: 52px;
+            border-radius: 14px;
+            background: rgba(255, 255, 255, 0.03);
+            border: 1px solid rgba(255, 255, 255, 0.12);
+            display: grid;
+            place-items: center;
+            margin-bottom: 24px;
+            box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45);
+        }
+        .icon-tile svg {
+            width: 22px;
+            height: 22px;
+            color: #e4e4e7;
+        }
+        .eyebrow {
+            font-size: 11px;
             font-weight: 600;
-            padding: 6px 14px;
-            border-radius: 9999px;
-            margin-bottom: 20px;
-            letter-spacing: 0.5px;
-        }
-        .badge-dot {
-            width: 8px;
-            height: 8px;
-            background: #00e676;
-            border-radius: 50%;
-            box-shadow: 0 0 8px #00e676;
-        }
-        .badge-dot.offline {
-            background: #ff5252;
-            box-shadow: 0 0 8px #ff5252;
+            letter-spacing: 0.22em;
+            text-transform: uppercase;
+            color: var(--muted);
+            margin-bottom: 14px;
         }
         h1 {
-            font-size: 24px;
+            max-width: 440px;
+            font-size: clamp(29px, 5vw, 38px);
             font-weight: 700;
-            margin-bottom: 8px;
-            letter-spacing: -0.5px;
+            line-height: 1.12;
+            letter-spacing: -0.03em;
+            color: var(--text);
+            margin-bottom: 12px;
         }
         .subtitle {
-            color: #9e9ea7;
-            font-size: 15px;
+            max-width: 410px;
+            font-size: 14.5px;
             line-height: 1.5;
-            margin-bottom: 28px;
+            color: var(--muted);
+            margin-bottom: 32px;
+        }
+        .card {
+            width: 100%;
+            max-width: 440px;
+            background: var(--card-bg);
+            border: 1px solid var(--card-border);
+            border-radius: 24px;
+            padding: 18px;
+            box-shadow: 0 24px 60px rgba(0, 0, 0, 0.65);
         }
         .code-box {
-            background: rgba(255, 255, 255, 0.04);
-            border: 1px solid rgba(255, 255, 255, 0.1);
-            border-radius: 18px;
-            padding: 16px 20px;
-            margin-bottom: 28px;
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 12px;
+            background: var(--inner-bg);
+            border: 1px solid var(--inner-border);
+            border-radius: 16px;
+            padding: 16px 18px;
+            text-align: left;
+        }
+        .code-meta {
+            min-width: 0;
         }
         .code-label {
-            font-size: 12px;
-            color: #71717a;
+            font-size: 10.5px;
+            font-weight: 600;
+            letter-spacing: 0.16em;
             text-transform: uppercase;
-            letter-spacing: 1.5px;
+            color: var(--muted);
             margin-bottom: 6px;
         }
         .code-val {
             font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
-            font-size: 32px;
-            font-weight: 800;
-            letter-spacing: 6px;
-            color: #ffffff;
-        }
-        .now-playing {
-            font-size: 14px;
-            color: #d1d1d6;
-            margin-top: 10px;
-            overflow: hidden;
-            text-overflow: ellipsis;
+            font-size: clamp(20px, 4.5vw, 24px);
+            font-weight: 700;
+            letter-spacing: 0.28em;
+            color: var(--text);
+            line-height: 1.2;
             white-space: nowrap;
         }
-        .btn {
-            display: block;
+        .code-val.inactive {
+            color: var(--muted);
+        }
+        .copy-btn {
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            gap: 7px;
+            padding: 9px 14px;
+            border-radius: 9999px;
+            background: var(--pill-bg);
+            border: 1px solid var(--pill-border);
+            color: var(--text);
+            font-family: inherit;
+            font-size: 13px;
+            font-weight: 600;
+            cursor: pointer;
+            white-space: nowrap;
+            flex-shrink: 0;
+            transition: background-color 0.15s ease, transform 0.12s ease;
+        }
+        .copy-btn:hover {
+            background: rgba(255, 255, 255, 0.11);
+        }
+        .copy-btn:active {
+            transform: scale(0.97);
+        }
+        .copy-btn svg {
+            width: 15px;
+            height: 15px;
+            flex-shrink: 0;
+        }
+        .status-note {
+            margin: 18px 4px 14px;
+            font-size: 13px;
+            line-height: 1.45;
+            color: var(--muted);
+            text-align: center;
+        }
+        .btn-primary {
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            gap: 8px;
             width: 100%;
-            padding: 16px 24px;
-            background: linear-gradient(135deg, #7c4dff 0%, #3d5afe 100%);
-            color: #ffffff;
-            font-size: 16px;
+            min-height: 48px;
+            padding: 12px 22px;
+            border-radius: 9999px;
+            background: #ffffff;
+            color: #000000;
+            font-size: 14.5px;
             font-weight: 600;
             text-decoration: none;
-            border-radius: 16px;
             border: none;
             cursor: pointer;
-            transition: transform 0.15s ease, opacity 0.15s ease;
-            box-shadow: 0 8px 24px rgba(124, 77, 255, 0.35);
+            transition: opacity 0.15s ease, transform 0.12s ease;
         }
-        .btn:hover {
-            transform: translateY(-1px);
-            opacity: 0.95;
+        .btn-primary:hover {
+            opacity: 0.92;
         }
-        .btn:active {
-            transform: scale(0.98);
+        .btn-primary:active {
+            transform: scale(0.985);
         }
-        .footer-note {
-            margin-top: 24px;
-            font-size: 13px;
-            color: #71717a;
-            line-height: 1.5;
+        .btn-primary svg {
+            width: 16px;
+            height: 16px;
+            flex-shrink: 0;
         }
-        .footer-note a {
-            color: #b388ff;
+        .secondary-link {
+            display: inline-block;
+            margin-top: 12px;
+            font-size: 12.5px;
+            color: var(--muted);
             text-decoration: none;
         }
-        .footer-note a:hover {
+        .secondary-link:hover {
+            color: var(--text);
             text-decoration: underline;
+        }
+        .copy-btn:focus-visible,
+        .btn-primary:focus-visible,
+        .secondary-link:focus-visible {
+            outline: 2px solid rgba(255, 255, 255, 0.75);
+            outline-offset: 2px;
+        }
+        @media (max-width: 480px) {
+            .page { padding: 18px 16px 24px; }
+            .center { padding: 24px 0 16px; }
+            .card { padding: 16px; border-radius: 22px; }
+            .code-box { padding: 14px 15px; }
+        }
+        @media (prefers-reduced-motion: reduce) {
+            .copy-btn, .btn-primary { transition: none; }
         }
     </style>
 </head>
 <body>
-    <div class="container">
-        {{if .IsActive}}
-            <div class="badge">
-                <span class="badge-dot"></span>
-                <span>Listen Together • {{.MemberCount}} in party</span>
+    <div class="page">
+        <header class="topbar">
+            <span class="brand">
+                <svg viewBox="0 0 1024 1024" fill="none" aria-hidden="true">
+                    <path d="M142.673 587.458C156.137 564.68 185.634 557.171 208.339 570.696H208.363C373.538 668.803 646.056 677.824 803.759 629.96C829.083 622.28 855.863 636.576 863.537 661.9C871.211 687.236 856.927 713.999 831.585 721.698C650.553 776.654 349.61 766.036 159.441 653.143C136.614 639.624 129.148 610.206 142.673 587.458ZM213.749 425.386C225.316 406.567 249.917 400.631 268.705 412.198C406.463 496.89 616.454 521.412 779.396 471.951C800.527 465.569 822.846 477.478 829.26 498.574C835.624 519.705 823.709 541.982 802.614 548.408C616.491 604.882 385.105 577.526 226.906 480.312C208.118 468.745 202.183 444.15 213.749 425.386ZM276.478 285.823C285.657 270.768 305.363 265.994 320.418 275.235C440.747 348.734 592.225 365.381 770.619 324.622C787.81 320.706 804.946 331.476 808.862 348.673C812.797 365.87 802.069 383.005 784.836 386.922C589.612 431.542 422.154 412.32 287.064 329.763C272.01 320.522 267.237 300.877 276.478 285.823Z" fill="currentColor"/>
+                </svg>
+                <span>Sonora</span>
+            </span>
+        </header>
+
+        <main class="center">
+            <div class="icon-tile" aria-hidden="true">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                    <path d="M9 18V5l10-2v11"/>
+                    <circle cx="6.5" cy="18" r="2.5"/>
+                    <circle cx="16.5" cy="14" r="2.5"/>
+                </svg>
             </div>
-            <h1>Join the Music Party</h1>
-            <p class="subtitle">Open Sonora to sync playback in real time.</p>
-            <div class="code-box">
-                <div class="code-label">Party Code</div>
-                <div class="code-val">{{.Code}}</div>
-                {{if .CurrentSongTitle}}
-                    <div class="now-playing">🎵 {{.CurrentSongTitle}} - {{.CurrentSongArtist}}</div>
-                {{end}}
-            </div>
-            <a id="joinBtn" href="{{.IntentURI}}" class="btn">Open in Sonora</a>
-            <p class="footer-note">
-                Didn’t open automatically? Tap the button above.<br>
-                Need the app? <a href="https://github.com/susil0311/Sonora-music/actions" target="_blank" rel="noopener">Find a Sonora build</a>.
-            </p>
-            <script>
-                var intentUri = {{.IntentURI}};
-                var deepLink = {{.SafeDeepLink}};
-                function launch() {
-                    if (/Android/i.test(navigator.userAgent)) {
-                        window.location.href = intentUri;
-                    } else {
-                        window.location.href = deepLink;
-                    }
-                }
-                setTimeout(launch, 100);
-            </script>
-        {{else}}
-            <div class="badge">
-                <span class="badge-dot offline"></span>
-                <span>Party Inactive</span>
-            </div>
-            <h1>Party Not Found</h1>
-            <p class="subtitle">This party code has expired or does not exist on this server.</p>
-            <div class="code-box">
-                <div class="code-label">Party Code</div>
-                <div class="code-val" style="color: #a1a1aa;">{{.Code}}</div>
-            </div>
-            <p class="footer-note">
-                Please ask the host for a new invite link or check your server configuration.
-            </p>
-        {{end}}
+
+            {{if .IsActive}}
+                <p class="eyebrow">Sonora Jam Invite</p>
+                <h1>You’re invited to listen together.</h1>
+                <p class="subtitle">Open Sonora and enter this invite code to join the Jam.</p>
+
+                <section class="card" aria-label="Jam invite">
+                    <div class="code-box">
+                        <div class="code-meta">
+                            <div class="code-label">Invite Code</div>
+                            <div class="code-val" id="inviteCode">{{.Code}}</div>
+                        </div>
+                        <button type="button" id="copyBtn" class="copy-btn" aria-label="Copy invite code">
+                            <svg id="copyIcon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                                <rect x="9" y="9" width="13" height="13" rx="2"/>
+                                <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/>
+                            </svg>
+                            <span id="copyLabel">Copy Code</span>
+                        </button>
+                    </div>
+
+                    <p id="statusNote" class="status-note" aria-live="polite">Opening Sonora…</p>
+
+                    <a id="joinBtn" href="{{.IntentURI}}" class="btn-primary">
+                        <span>Open in Sonora</span>
+                    </a>
+                    <a id="fallbackOpen" href="{{.SafeDeepLink}}" class="secondary-link" style="display: none;">Open in Sonora</a>
+                </section>
+
+                <script>
+                    (function () {
+                        var code = {{.Code}};
+                        var intentUri = {{.IntentURI}};
+                        var deepLink = {{.SafeDeepLink}};
+                        var installUrl = "https://github.com/susil0311/Sonora-music/releases/latest";
+                        var isAndroid = /Android/i.test(navigator.userAgent);
+
+                        var copyBtn = document.getElementById("copyBtn");
+                        var copyLabel = document.getElementById("copyLabel");
+                        var copyIcon = document.getElementById("copyIcon");
+                        var statusNote = document.getElementById("statusNote");
+                        var joinBtn = document.getElementById("joinBtn");
+                        var fallbackOpen = document.getElementById("fallbackOpen");
+
+                        var copySvg = '<rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/>';
+                        var checkSvg = '<polyline points="20 6 9 17 4 12"/>';
+                        var extSvg = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/><polyline points="15 3 21 3 21 9"/><line x1="10" y1="14" x2="21" y2="3"/></svg>';
+
+                        function copyCode() {
+                            if (navigator.clipboard && navigator.clipboard.writeText) {
+                                navigator.clipboard.writeText(code).then(showCopied, fallbackCopy);
+                            } else {
+                                fallbackCopy();
+                            }
+                        }
+
+                        function fallbackCopy() {
+                            var ta = document.createElement("textarea");
+                            ta.value = code;
+                            ta.setAttribute("readonly", "");
+                            ta.style.position = "fixed";
+                            ta.style.opacity = "0";
+                            document.body.appendChild(ta);
+                            ta.select();
+                            try { document.execCommand("copy"); showCopied(); } catch (e) {}
+                            document.body.removeChild(ta);
+                        }
+
+                        var copyTimer = null;
+                        function showCopied() {
+                            copyLabel.textContent = "Copied";
+                            copyIcon.innerHTML = checkSvg;
+                            clearTimeout(copyTimer);
+                            copyTimer = setTimeout(function () {
+                                copyLabel.textContent = "Copy Code";
+                                copyIcon.innerHTML = copySvg;
+                            }, 1800);
+                        }
+
+                        if (copyBtn) copyBtn.addEventListener("click", copyCode);
+
+                        function showInstallState() {
+                            statusNote.textContent = "Looks like Sonora is not installed on your device.";
+                            joinBtn.href = installUrl;
+                            joinBtn.target = "_blank";
+                            joinBtn.rel = "noopener";
+                            joinBtn.innerHTML = "<span>Install Sonora</span>" + extSvg;
+                            if (fallbackOpen) fallbackOpen.style.display = "inline-block";
+                        }
+
+                        if (!isAndroid) {
+                            showInstallState();
+                        } else {
+                            setTimeout(function () {
+                                window.location.href = intentUri;
+                            }, 120);
+                            setTimeout(function () {
+                                if (!document.hidden) showInstallState();
+                            }, 1600);
+                        }
+                    })();
+                </script>
+            {{else}}
+                <p class="eyebrow">Party Inactive</p>
+                <h1>This invite is no longer active.</h1>
+                <p class="subtitle">This party code has expired or does not exist on this server.</p>
+
+                <section class="card" aria-label="Inactive party">
+                    <div class="code-box">
+                        <div class="code-meta">
+                            <div class="code-label">Invite Code</div>
+                            <div class="code-val inactive">{{.Code}}</div>
+                        </div>
+                    </div>
+
+                    <p class="status-note">Ask the host for a new invite link to join the Jam.</p>
+
+                    <a href="https://github.com/susil0311/Sonora-music/releases/latest" target="_blank" rel="noopener" class="btn-primary">
+                        <span>Install Sonora</span>
+                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                            <path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/>
+                            <polyline points="15 3 21 3 21 9"/>
+                            <line x1="10" y1="14" x2="21" y2="3"/>
+                        </svg>
+                    </a>
+                </section>
+            {{end}}
+        </main>
     </div>
 </body>
 </html>`))
