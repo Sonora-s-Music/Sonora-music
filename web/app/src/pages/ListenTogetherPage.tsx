@@ -200,8 +200,7 @@ function InParty() {
   const [copied, setCopied] = useState(false);
   const isHost = state.you?.isHost === true;
   const locked = controlsLocked(state);
-  const custom = partyServer() && partyServer() !== DEFAULT_SERVER ? partyServer() : null;
-  const link = inviteUrl(state.code!, custom);
+  const link = inviteUrl(state.code!, partyServer());
   useEffect(() => {
     if (!copied) return;
     const t = setTimeout(() => setCopied(false), 1500);

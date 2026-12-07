@@ -353,3 +353,20 @@ main.go               REST routes, the socket loop, the heartbeat ticker
 main_test.go          REST endpoints and WebSocket integration tests
 party/party_test.go   Capacity limits, queue limits, delta moves, step
 ```
+
+## Android App Links
+
+The Sonora Render hostname uses the certificate fingerprint from the verified
+production `moe.susil.sonora` APK. Set
+`JAM_ANDROID_APP_SHA256_CERT_FINGERPRINTS` to override it when distributing a
+release signed with a different certificate. Separate octets with colons and
+multiple fingerprints with commas. Inspect a signed APK with
+`apksigner verify --print-certs`, or look up the **app signing** certificate
+in Play Console for installs from Google Play.
+
+After deploying, check that
+`https://sonora-listen-together.onrender.com/.well-known/assetlinks.json`
+returns HTTP 200 with `application/json`. Other deployments return 404 unless they
+configure a certificate explicitly. On a device with the matching Sonora
+release, run `adb shell pm verify-app-links --re-verify moe.susil.sonora`
+and check `adb shell pm get-app-links moe.susil.sonora`.

@@ -23,8 +23,18 @@ class JamInviteLinkTest {
     fun `parses and normalizes a public invite`() {
         assertEquals(
             "A1B2C3",
-            JamInviteLink.parse("https://bitchord.kushagrasingh.in/invite/a1b2c3"),
+            JamInviteLink.parse("https://sonora-listen-together.onrender.com/invite/a1b2c3"),
         )
+    }
+
+    @Test
+    fun sonoraInviteUsesItsOwnServer() {
+        val invite = JamInviteLink.parseInvite(
+            "https://sonora-listen-together.onrender.com/invite/ABC123?server=https%3A%2F%2Fother.example",
+        )
+        assertEquals(JamInviteLink.ORIGIN, invite?.serverUrl)
+        val legacy = JamInviteLink.parseInvite("https://bitchord.kushagrasingh.in/invite/ABC123")
+        assertEquals("https://bitchord-listen-together.onrender.com", legacy?.serverUrl)
     }
 
     @Test
@@ -49,7 +59,7 @@ class JamInviteLinkTest {
     @Test
     fun `builds the canonical share URL`() {
         assertEquals(
-            "https://bitchord.kushagrasingh.in/invite/ABC123",
+            "https://sonora-listen-together.onrender.com/invite/ABC123",
             JamInviteLink.url("abc123"),
         )
     }
@@ -65,11 +75,11 @@ class JamInviteLinkTest {
             JamInviteLink.url("abc123", "https://my-party.onrender.com/"),
         )
         assertEquals(
-            "https://bitchord.kushagrasingh.in/invite/ABC123",
+            "https://sonora-listen-together.onrender.com/invite/ABC123",
             JamInviteLink.url("abc123", ""),
         )
         assertEquals(
-            "https://bitchord.kushagrasingh.in/invite/ABC123",
+            "https://sonora-listen-together.onrender.com/invite/ABC123",
             JamInviteLink.url("abc123", null),
         )
     }
@@ -135,7 +145,7 @@ class JamInviteLinkTest {
         } else {
             JamInviteLink.url(code, activePartyHost)
         }
-        assertEquals("https://bitchord.kushagrasingh.in/invite/JAM001", link)
+        assertEquals("https://sonora-listen-together.onrender.com/invite/JAM001", link)
     }
 
     @Test
@@ -148,7 +158,7 @@ class JamInviteLinkTest {
             JamInviteLink.url(code, customHost)
         }
         assertEquals("https://custom.jam.example.com/invite/JAM002", link)
-        assertNotEquals("https://bitchord.kushagrasingh.in/invite/JAM002", link)
+        assertNotEquals("https://sonora-listen-together.onrender.com/invite/JAM002", link)
     }
 
     @Test
