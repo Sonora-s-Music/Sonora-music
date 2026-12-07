@@ -139,6 +139,10 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     private val _home = MutableStateFlow<UiState<List<HomeShelf>>>(UiState.Loading)
     val home: StateFlow<UiState<List<HomeShelf>>> = _home.asStateFlow()
 
+    // loadHome resets this during ViewModel construction.
+    private val _homeRefreshFailed = MutableStateFlow(false)
+    val homeRefreshFailed = _homeRefreshFailed.asStateFlow()
+
     /**
      * Token for the next page of Home shelves; null once there's nothing
      * more. Declared here rather than by [loadMoreHome] because [init] calls
@@ -1895,9 +1899,6 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         if (_detailStack.value.isNotEmpty()) _detailStack.value = emptyList()
         navigator.onDetailStackShrunk(0)
     }
-
-    private val _homeRefreshFailed = MutableStateFlow(false)
-    val homeRefreshFailed = _homeRefreshFailed.asStateFlow()
 
     fun loadHome() {
         _homeRefreshFailed.value = false
