@@ -1209,16 +1209,9 @@ object InnertubeParser {
     }
 
     /**
-     * The editorial blurb YouTube Music writes for a release or an artist —
-     * "About the album" / "About the artist" on the web player.
-     *
-     * It arrives as its own shelf (`musicDescriptionShelfRenderer`) on a
-     * current-layout page, but the field also turns up directly on the
-     * header itself on some responses, so both are tried. Absent from a
-     * playlist page — YouTube writes these for its own catalogue, not for
-     * something a user put together — which is why callers only surface it
-     * for [com.music.bitchord.data.model.BrowseType.ALBUM] and
-     * [com.music.bitchord.data.model.BrowseType.ARTIST].
+     * The blurb YouTube Music carries for an album, artist, or playlist —
+     * either in its own `musicDescriptionShelfRenderer`, directly on the header,
+     * or inside `musicPlaylistEditHeaderRenderer` for an editable playlist.
      */
     fun parseDescription(root: JsonElement): String? {
         val shelf = collectRenderers(root, "musicDescriptionShelfRenderer")
@@ -1229,7 +1222,13 @@ object InnertubeParser {
                 collectRenderers(root, name).firstOrNull()
                     ?.o("description").runs().takeIf { it.isNotBlank() }
             }
-        return onHeader
+        if (onHeader != null) return onHeader
+        return collectRenderers(root, "musicPlaylistEditHeaderRenderer")
+            .firstOrNull()
+            ?.let { edit ->
+                edit.o("editDescription").runs().ifBlank { edit.o("description").runs() }
+            }
+            ?.takeIf { it.isNotBlank() }
     }
 
     /**
@@ -1733,6 +1732,11 @@ object InnertubeParser {
      * song joins it by being liked), `SE` is Episodes for Later, `RD` is a
      * generated radio mix, and `OLAK`/`MPRE` are albums wearing a playlist id.
      */
+    fun isEditablePlaylistId(playlistId: String): Boolean {
+        val raw = playlistId.removePrefix("VL")
+        return NOT_EDITABLE.none { raw.startsWith(it) }
+    }
+
     private val NOT_EDITABLE = listOf("LM", "SE", "RD", "OLAK", "MPRE")
 
     /** YouTube nests this badge differently across search, album and queue renderers. */

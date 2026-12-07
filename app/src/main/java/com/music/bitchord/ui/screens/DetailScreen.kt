@@ -30,6 +30,9 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -47,9 +50,12 @@ import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Check
@@ -63,16 +69,23 @@ import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.Folder
 import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material.icons.rounded.StarBorder
+import androidx.compose.material3.Button
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -104,6 +117,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.LineHeightStyle
@@ -122,6 +136,7 @@ import coil3.request.ImageRequest
 import coil3.request.transformations
 import androidx.compose.runtime.mutableIntStateOf
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.material.icons.automirrored.rounded.QueueMusic
@@ -132,6 +147,7 @@ import com.music.bitchord.data.matchesSearch
 import com.music.bitchord.data.sortedForLibrary
 import com.music.bitchord.data.useTrackTags
 import com.music.bitchord.ui.components.CoverPlaceholder
+import com.music.bitchord.ui.icons.SfIcons
 import com.music.bitchord.data.canvas.AppleArtistArt
 import com.music.bitchord.data.DebugLog as Log
 import com.music.bitchord.data.canvas.AppleArtistArtRepository
@@ -357,6 +373,8 @@ fun DetailScreen(
      * photo, not in this header.
      */
     songSort: SongSort = SongSort.DEFAULT,
+    canEditDescription: Boolean = false,
+    onSaveDescription: ((String, (Boolean) -> Unit) -> Unit)? = null,
     /**
      * Set when this page is a device folder — Downloads, Local Music and the
      * like. The header is the same as any playlist's; under it, instead of one
@@ -453,6 +471,7 @@ fun DetailScreen(
     // is disposed, and a field that asks for focus every time it is composed
     // would throw the keyboard back up each time it scrolled into view.
     var focusSearch by remember(page.browseId) { mutableStateOf(false) }
+    var editingDescription by rememberSaveable(page.browseId) { mutableStateOf(false) }
     val closeSearch = { onSearchingChange(false) }
     // Back closes the search first — this handler is registered after the one
     // that pops the page, so it is the one that answers while it's enabled.
@@ -600,6 +619,8 @@ fun DetailScreen(
                         fullBleed = fullBleedSleeve,
                         canvas = visibleCanvas,
                         songs = songs,
+                        canEditDescription = canEditDescription && onSaveDescription != null,
+                        onEditDescription = { editingDescription = true },
                         onPlay = { onPlay(songs) },
                         onShuffle = { onShuffle(songs) },
                         // A folder's credit says where its tracks live, not who made them.
@@ -905,6 +926,13 @@ fun DetailScreen(
     )
 }
 }
+    if (editingDescription && canEditDescription && onSaveDescription != null) {
+        EditPlaylistDescriptionSheet(
+            initialDescription = page.description.orEmpty(),
+            onDismiss = { editingDescription = false },
+            onSave = onSaveDescription,
+        )
+    }
 }
 
 /**
@@ -934,6 +962,8 @@ private fun ReleaseHeader(
     onShuffle: () -> Unit,
     onArtistClick: ((String, String) -> Unit)?,
     onToggleLibrary: (() -> Unit)?,
+    canEditDescription: Boolean = false,
+    onEditDescription: (() -> Unit)? = null,
     /** The Cached songs folder's: saves every track on it to Downloads. Null hides it. */
     onDownloadAll: (() -> Unit)? = null,
 ) {
@@ -1101,6 +1131,17 @@ private fun ReleaseHeader(
             )
         }
 
+        if (page.type == BrowseType.PLAYLIST &&
+            (!page.description.isNullOrBlank() || (canEditDescription && onEditDescription != null))
+        ) {
+            PlaylistDescriptionBlock(
+                description = page.description?.takeIf { it.isNotBlank() },
+                palette = palette,
+                canEdit = canEditDescription && onEditDescription != null,
+                onEdit = { onEditDescription?.invoke() },
+            )
+        }
+
         if (songs.isNotEmpty()) {
             // Only where YouTube said the release can be saved and the caller
             // is willing to take the write — see [onToggleLibrary].
@@ -1188,6 +1229,294 @@ private fun ReleaseHeader(
                     )
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun PlaylistDescriptionBlock(
+    description: String?,
+    palette: ArtworkPalette,
+    canEdit: Boolean,
+    onEdit: () -> Unit,
+) {
+    val haptics = rememberHaptics()
+    var expanded by remember(description) { mutableStateOf(false) }
+    var clipped by remember(description) { mutableStateOf(false) }
+
+    Spacer(Modifier.height(10.dp))
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = HEADER_GUTTER),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        if (description != null) {
+            Text(
+                text = description,
+                style = MaterialTheme.typography.bodyMedium.copy(
+                    fontSize = 14.5.sp,
+                    lineHeight = 20.sp,
+                ),
+                color = palette.onBackgroundVariant,
+                textAlign = TextAlign.Center,
+                maxLines = if (expanded) Int.MAX_VALUE else 2,
+                overflow = TextOverflow.Ellipsis,
+                onTextLayout = { result -> if (!expanded) clipped = result.hasVisualOverflow },
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .animateContentSize()
+                    .let { base ->
+                        when {
+                            clipped || expanded -> base
+                                .clip(RoundedCornerShape(8.dp))
+                                .clickable { expanded = !expanded }
+                            canEdit -> base
+                                .clip(RoundedCornerShape(8.dp))
+                                .clickable {
+                                    haptics.play(Haptic.Tap)
+                                    onEdit()
+                                }
+                            else -> base
+                        }
+                    },
+            )
+            if (clipped || expanded || canEdit) {
+                Spacer(Modifier.height(6.dp))
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    if (clipped || expanded) {
+                        Text(
+                            text = stringResource(if (expanded) R.string.less else R.string.more),
+                            style = MaterialTheme.typography.labelLarge,
+                            color = palette.accent,
+                            modifier = Modifier
+                                .clip(CircleShape)
+                                .clickable { expanded = !expanded }
+                                .padding(horizontal = 8.dp, vertical = 4.dp),
+                        )
+                    }
+                    if (canEdit) {
+                        Row(
+                            modifier = Modifier
+                                .clip(CircleShape)
+                                .background(palette.onBackground.copy(alpha = 0.08f))
+                                .clickable {
+                                    haptics.play(Haptic.Tap)
+                                    onEdit()
+                                }
+                                .padding(horizontal = 10.dp, vertical = 5.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(5.dp),
+                        ) {
+                            Icon(
+                                imageVector = SfIcons.Pencil,
+                                contentDescription = null,
+                                tint = palette.onBackgroundVariant,
+                                modifier = Modifier.size(13.dp),
+                            )
+                            Text(
+                                text = stringResource(R.string.edit_description),
+                                style = MaterialTheme.typography.labelMedium,
+                                color = palette.onBackgroundVariant,
+                            )
+                        }
+                    }
+                }
+            }
+        } else if (canEdit) {
+            Row(
+                modifier = Modifier
+                    .clip(CircleShape)
+                    .background(palette.onBackground.copy(alpha = 0.08f))
+                    .clickable {
+                        haptics.play(Haptic.Tap)
+                        onEdit()
+                    }
+                    .padding(horizontal = 12.dp, vertical = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                Icon(
+                    imageVector = SfIcons.Pencil,
+                    contentDescription = null,
+                    tint = palette.onBackgroundVariant,
+                    modifier = Modifier.size(13.dp),
+                )
+                Text(
+                    text = stringResource(R.string.add_description),
+                    style = MaterialTheme.typography.labelMedium,
+                    color = palette.onBackgroundVariant,
+                )
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun EditPlaylistDescriptionSheet(
+    initialDescription: String,
+    onDismiss: () -> Unit,
+    onSave: (String, (Boolean) -> Unit) -> Unit,
+) {
+    val colors = MaterialTheme.colorScheme
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val scope = rememberCoroutineScope()
+    val haptics = rememberHaptics()
+    val currentOnDismiss by rememberUpdatedState(onDismiss)
+    val focusRequester = remember { FocusRequester() }
+
+    var draft by rememberSaveable(initialDescription) { mutableStateOf(initialDescription) }
+    var saving by remember { mutableStateOf(false) }
+    var closing by remember { mutableStateOf(false) }
+    var failed by remember { mutableStateOf(false) }
+
+    val dismissSmoothly: () -> Unit = {
+        if (!closing) {
+            closing = true
+            scope.launch {
+                runCatching { sheetState.hide() }
+            }.invokeOnCompletion {
+                currentOnDismiss()
+            }
+        }
+    }
+
+    LaunchedEffect(Unit) { focusRequester.requestFocus() }
+
+    ModalBottomSheet(
+        onDismissRequest = {
+            if (!saving && !closing) {
+                closing = true
+                currentOnDismiss()
+            }
+        },
+        sheetState = sheetState,
+        shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
+        containerColor = colors.surface,
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .navigationBarsPadding()
+                .imePadding()
+                .verticalScroll(rememberScrollState()),
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(start = 8.dp, end = 22.dp, bottom = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                IconButton(
+                    enabled = !saving,
+                    onClick = dismissSmoothly,
+                ) {
+                    Icon(
+                        imageVector = SfIcons.Close,
+                        contentDescription = stringResource(R.string.close),
+                        tint = colors.onSurface,
+                    )
+                }
+                Text(
+                    text = stringResource(
+                        if (initialDescription.isBlank()) R.string.add_description else R.string.edit_description,
+                    ),
+                    style = MaterialTheme.typography.titleLarge,
+                    color = colors.onSurface,
+                    modifier = Modifier.weight(1f),
+                )
+            }
+            HorizontalDivider(thickness = 0.5.dp, color = colors.outline)
+
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 22.dp, vertical = 16.dp)
+                    .heightIn(min = 96.dp)
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(colors.surfaceVariant)
+                    .padding(horizontal = 14.dp, vertical = 12.dp),
+            ) {
+                if (draft.isEmpty()) {
+                    Text(
+                        text = stringResource(R.string.playlist_description_hint),
+                        style = MaterialTheme.typography.bodyLarge,
+                        color = colors.onSurfaceVariant,
+                    )
+                }
+                BasicTextField(
+                    value = draft,
+                    onValueChange = {
+                        draft = it
+                        if (failed) failed = false
+                    },
+                    enabled = !saving,
+                    maxLines = 6,
+                    textStyle = MaterialTheme.typography.bodyLarge.copy(
+                        color = colors.onSurface,
+                    ),
+                    cursorBrush = SolidColor(colors.primary),
+                    keyboardOptions = KeyboardOptions(
+                        capitalization = KeyboardCapitalization.Sentences,
+                    ),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .focusRequester(focusRequester),
+                )
+            }
+
+            if (failed) {
+                Text(
+                    text = stringResource(R.string.failed),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = colors.error,
+                    modifier = Modifier
+                        .padding(horizontal = 24.dp)
+                        .padding(bottom = 10.dp),
+                )
+            }
+
+            Button(
+                enabled = !saving && !closing && draft.trim() != initialDescription.trim(),
+                shape = CircleShape,
+                onClick = {
+                    if (saving || closing) return@Button
+                    haptics.play(Haptic.Tap)
+                    saving = true
+                    failed = false
+                    onSave(draft.trim()) { ok ->
+                        saving = false
+                        if (ok) {
+                            dismissSmoothly()
+                        } else {
+                            failed = true
+                        }
+                    }
+                },
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 22.dp)
+                    .heightIn(min = 50.dp),
+            ) {
+                if (saving) {
+                    CircularProgressIndicator(
+                        strokeWidth = 2.dp,
+                        color = colors.onPrimary,
+                        modifier = Modifier.size(18.dp),
+                    )
+                    Spacer(Modifier.width(10.dp))
+                }
+                Text(
+                    text = stringResource(R.string.save),
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.SemiBold,
+                )
+            }
+            Spacer(Modifier.height(24.dp))
         }
     }
 }

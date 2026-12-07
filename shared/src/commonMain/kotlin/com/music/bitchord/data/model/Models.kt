@@ -667,11 +667,12 @@ data class DetailPage(
      */
     val library: LibraryState? = null,
     /**
-     * The editorial blurb YouTube Music writes for a release or an artist —
-     * absent for most playlists, which is also why the "About" section only
-     * ever shows for an album or an artist page.
+     * The editorial or user-written blurb YouTube Music carries for an album,
+     * artist, or playlist.
      */
     val description: String? = null,
+    /** Whether the current user can edit [description] on this page. */
+    val descriptionEditable: Boolean = false,
     /** "1.2M subscribers" off an artist page's header — see [ArtistPage.subscriberCountText]. */
     val subscriberCountText: String? = null,
     /** "3.4M monthly listeners" off an artist page's header. */

@@ -76,15 +76,16 @@ object AppUpdateChecker {
     @Volatile
     private var downloadCancelled = false
 
-    suspend fun check() = withContext(Dispatchers.IO) {
+    suspend fun check(): Result<Unit> = withContext(Dispatchers.IO) {
         runCatching {
             val request = Request.Builder().url(LATEST_RELEASE_URL).build()
             val body = Http.client.newCall(request).execute().use { response ->
-                if (!response.isSuccessful) null else response.body?.string()
-            } ?: return@runCatching
-            val release = json.parseToJsonElement(body) as? JsonObject ?: return@runCatching
-            val tag = release["tag_name"]?.jsonPrimitive?.contentOrNull ?: return@runCatching
-            val url = release["html_url"]?.jsonPrimitive?.contentOrNull ?: return@runCatching
+                check(response.isSuccessful) { "Update check failed: HTTP ${response.code}" }
+                response.body?.string() ?: error("Empty update response")
+            }
+            val release = json.parseToJsonElement(body) as? JsonObject ?: error("Invalid release metadata")
+            val tag = release["tag_name"]?.jsonPrimitive?.contentOrNull ?: error("Missing release tag")
+            val url = release["html_url"]?.jsonPrimitive?.contentOrNull ?: error("Missing release URL")
             val asset = selectUpdateApk(release, Build.SUPPORTED_ABIS.toList(), BuildConfig.UPDATE_APK_PREFIX)
             val notes = release["body"]?.jsonPrimitive?.contentOrNull
             val latest = tag.removePrefix("v")

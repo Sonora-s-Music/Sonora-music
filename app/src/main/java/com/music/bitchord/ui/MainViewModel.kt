@@ -41,6 +41,7 @@ import com.music.bitchord.data.lyrics.LyricsSource
 import com.music.bitchord.data.settings.AppSettings
 import com.music.bitchord.ui.navigation.AppNavigator
 import com.music.bitchord.data.innertube.Innertube
+import com.music.bitchord.data.innertube.InnertubeParser
 import com.music.bitchord.data.innertube.PlaybackTracker
 import com.music.bitchord.data.innertube.StreamResolver
 import com.music.bitchord.auth.CapturedSession
@@ -1426,6 +1427,49 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 },
                 onFailure = {},
             )
+        }
+    }
+
+    fun updatePlaylistDescription(
+        browseId: String,
+        description: String,
+        onResult: (Boolean) -> Unit = {},
+    ) {
+        val normalized = description.trim()
+        val localPlaylist = com.music.bitchord.data.spotify.LocalPlaylistStore.getPlaylist(browseId)
+        if (localPlaylist != null) {
+            com.music.bitchord.data.spotify.LocalPlaylistStore.updateDescription(
+                browseId,
+                normalized.ifBlank { null },
+            )
+            updateDetailDescription(browseId, normalized.ifBlank { null })
+            onResult(true)
+            return
+        }
+        if (!requireSignIn() ||
+            _playlistOwned.value[browseId] != true ||
+            !browseId.startsWith("VL") ||
+            !InnertubeParser.isEditablePlaylistId(browseId)
+        ) {
+            onResult(false)
+            return
+        }
+        val playlistId = browseId.removePrefix("VL")
+        viewModelScope.launch {
+            YtMusicRepository.setPlaylistDescription(playlistId, normalized).fold(
+                onSuccess = {
+                    updateDetailDescription(browseId, normalized.ifBlank { null })
+                    libraryStale = true
+                    onResult(true)
+                },
+                onFailure = { onResult(false) },
+            )
+        }
+    }
+
+    private fun updateDetailDescription(browseId: String, description: String?) {
+        _detailStack.value = _detailStack.value.map {
+            if (it.browseId == browseId) it.copy(description = description) else it
         }
     }
 
@@ -2941,6 +2985,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             var library: LibraryState? = null
             /** YouTube's own "About" blurb — see [DetailPage.description]. */
             var description: String? = null
+            var descriptionEditable = false
             /** Artist header stats — see [DetailPage.subscriberCountText]. */
             var subscriberCountText: String? = null
             var monthlyListenerCount: String? = null
@@ -2967,6 +3012,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 name = localPlaylist.title
                 credit = getApplication<Application>().getString(R.string.local_playlist_subtitle, localPlaylist.songs.size)
                 artwork = localPlaylist.songs.firstOrNull { !it.thumbnailUrl.isNullOrBlank() }?.thumbnailUrl
+                description = localPlaylist.description
+                descriptionEditable = true
             }
             // Named by the store rather than by whatever opened it, which
             // may be a "Playing from" label from before a rename.
@@ -3028,6 +3075,9 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                                 if (thumbnailUrl == null) artwork = header.thumbnailUrl
                             }
                             description = page.description
+                            descriptionEditable = page.owned == true &&
+                                browseId.startsWith("VL") &&
+                                InnertubeParser.isEditablePlaylistId(browseId)
                             if (page.songs.isEmpty()) {
                                 UiState.Error(text(R.string.no_tracks_here))
                             } else {
@@ -3058,6 +3108,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                         continuation = more,
                         library = library,
                         description = description,
+                        descriptionEditable = descriptionEditable,
                         subscriberCountText = subscriberCountText,
                         monthlyListenerCount = monthlyListenerCount,
                         subscription = subscription,

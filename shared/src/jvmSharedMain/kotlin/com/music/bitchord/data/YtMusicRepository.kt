@@ -851,7 +851,14 @@ object YtMusicRepository {
         // parsePlaylistShelf. Anything else (album, library, history,
         // podcast) has no such shelf, and falls back to the layout-agnostic walk.
         InnertubeParser.parsePlaylistShelf(response)?.let { shelf ->
-            return SongPage(shelf.songs, shelf.continuation, shelf.suggested, library, header = header)
+            return SongPage(
+                songs = shelf.songs,
+                continuation = shelf.continuation,
+                suggested = shelf.suggested,
+                library = library,
+                header = header,
+                description = InnertubeParser.parseDescription(response),
+            )
         }
         val podcast = InnertubeParser.podcastShow(response) ?: show
         val continuation = InnertubeParser.continuationToken(response)
@@ -1122,6 +1129,9 @@ object YtMusicRepository {
 
     suspend fun renamePlaylist(playlistId: String, title: String): Result<Unit> =
         call("playlist:rename") { Innertube.renamePlaylist(playlistId, title) }
+
+    suspend fun setPlaylistDescription(playlistId: String, description: String): Result<Unit> =
+        call("playlist:description") { Innertube.setPlaylistDescription(playlistId, description) }
 
     suspend fun deletePlaylist(playlistId: String): Result<Unit> =
         call("playlist:delete") { Innertube.deletePlaylist(playlistId) }

@@ -17,12 +17,14 @@ class SecretMixtapeTest {
 
         val first = SecretMixtapeTracks[0]
         assertEquals("Munbe Vaa", first.title)
+        assertEquals("A.R. Rahman", first.artist)
         assertEquals("_Z6wxp-WPjw", first.videoId)
         assertEquals("https://music.youtube.com/watch?v=_Z6wxp-WPjw", first.url)
-        assertEquals("He has a soft spot. I have receipts. \uD83E\uDD2D", first.note)
+        assertEquals("He has a soft spot. I've got the receipts. \uD83E\uDD2D", first.note)
 
         val second = SecretMixtapeTracks[1]
         assertEquals("Naan Un", second.title)
+        assertEquals("A.R. Rahman", second.artist)
         assertEquals("lkMHudxfO0M", second.videoId)
         assertEquals("https://music.youtube.com/watch?v=lkMHudxfO0M", second.url)
         assertEquals("He picked this one himself. I\u2019m choosing to read into it. \uD83D\uDE09", second.note)

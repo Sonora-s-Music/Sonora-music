@@ -371,13 +371,11 @@ import com.music.bitchord.data.settings.LibraryViewType
 import com.music.bitchord.data.settings.LocalMusicSort
 import com.music.bitchord.ui.screens.AboutScreen
 import com.music.bitchord.ui.screens.DeveloperProfileScreen
-import com.music.bitchord.ui.screens.SecretMixtapeSheet
+import com.music.bitchord.ui.screens.SecretMixtapeHost
 import com.music.bitchord.ui.screens.SecretMixtapeState
 import com.music.bitchord.ui.screens.SecretMixtapeStateSaver
 import com.music.bitchord.ui.screens.SupportScreen
-import com.music.bitchord.ui.screens.closeSecretMixtape
 import com.music.bitchord.ui.screens.openSecretMixtape
-import com.music.bitchord.ui.screens.resolveExactMixtapeSong
 import com.music.bitchord.ui.screens.HomeScreen
 import com.music.bitchord.ui.screens.MixesScreen
 import com.music.bitchord.ui.screens.LibraryGridPage
@@ -924,8 +922,6 @@ private fun BitChordApp(
     var secretMixtape by rememberSaveable(stateSaver = SecretMixtapeStateSaver) {
         mutableStateOf(SecretMixtapeState())
     }
-    var secretMixtapeLoading by remember { mutableStateOf(false) }
-    var secretMixtapeError by remember { mutableStateOf<String?>(null) }
     val updateAvailable by viewModel.updateAvailable.collectAsStateWithLifecycle()
 
     /**
@@ -3285,9 +3281,8 @@ private fun BitChordApp(
                         } else if (pageRoute == AppRoute.DeveloperProfile) {
                             DeveloperProfileScreen(
                                 contentPadding = listPadding,
+                                isMixtapeOpen = secretMixtape.isOpen,
                                 onOpenMixtape = {
-                                    secretMixtapeError = null
-                                    secretMixtapeLoading = false
                                     secretMixtape = openSecretMixtape(secretMixtape)
                                 },
                             )
@@ -3588,6 +3583,10 @@ private fun BitChordApp(
                                     null
                                 },
                                 songSort = songSort,
+                                canEditDescription = page.descriptionEditable && (signedIn || page.browseId.startsWith("local:")),
+                                onSaveDescription = { description, onDone ->
+                                    viewModel.updatePlaylistDescription(page.browseId, description, onDone)
+                                },
                                 folder = folder,
                                 contentPadding = listPadding,
                                 reorder = if (reordering != null) {
@@ -5223,60 +5222,18 @@ private fun BitChordApp(
         }
 
         // ---- Susil's secret mixtape ----
-        if (secretMixtape.isOpen) {
-            val track = secretMixtape.activeTrack
-            val unavailableMessage = stringResource(R.string.secret_mixtape_unavailable)
-            val keptMessage = stringResource(R.string.secret_mixtape_kept)
-            ModalBottomSheet(
-                onDismissRequest = {
-                    secretMixtapeLoading = false
-                    secretMixtapeError = null
-                    secretMixtape = closeSecretMixtape(secretMixtape)
-                },
-                sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-                containerColor = MaterialTheme.colorScheme.background,
-            ) {
-                SecretMixtapeSheet(
-                    track = track,
-                    isLoading = secretMixtapeLoading,
-                    errorMessage = secretMixtapeError,
-                    onPlayFavourite = play@{
-                        if (secretMixtapeLoading) return@play
-                        secretMixtapeError = null
-                        secretMixtapeLoading = true
-                        scope.launch {
-                            try {
-                                val song = if (controller == null) {
-                                    null
-                                } else {
-                                    resolveExactMixtapeSong(track.videoId)
-                                }
-                                if (song == null) {
-                                    if (secretMixtape.isOpen && secretMixtape.activeTrack.videoId == track.videoId) {
-                                        secretMixtapeError = unavailableMessage
-                                    }
-                                } else {
-                                    playRadio(
-                                        song,
-                                        QueueSource(song.title, PlaybackSourceType.SHARED_LINK, song.videoId),
-                                    )
-                                    secretMixtapeError = null
-                                    secretMixtape = closeSecretMixtape(secretMixtape)
-                                }
-                            } finally {
-                                secretMixtapeLoading = false
-                            }
-                        }
-                    },
-                    onKeepSecret = {
-                        secretMixtapeLoading = false
-                        secretMixtapeError = null
-                        secretMixtape = closeSecretMixtape(secretMixtape)
-                        showQueueNotice(keptMessage)
-                    },
+        SecretMixtapeHost(
+            state = secretMixtape,
+            onStateChange = { secretMixtape = it },
+            hasController = controller != null,
+            onPlayRadio = { song ->
+                playRadio(
+                    song,
+                    QueueSource(song.title, PlaybackSourceType.SHARED_LINK, song.videoId),
                 )
-            }
-        }
+            },
+            onKeptNotice = showQueueNotice,
+        )
 
         // ---- Replay year story ----
         // Mounted over the window like the Replay story, for the same reason.

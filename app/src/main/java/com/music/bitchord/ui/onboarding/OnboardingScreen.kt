@@ -175,6 +175,9 @@ fun OnboardingScreen(
     var stampPlayed by rememberSaveable { mutableStateOf(false) }
     var cuePlayedInSession by rememberSaveable { mutableStateOf(false) }
     val persistedCuePlayed by AppSettings.onboardingWelcomeCuePlayed.collectAsStateWithLifecycle()
+    val isReturningUser = rememberSaveable {
+        persistedCuePlayed || AppSettings.onboardingComplete.value || signedIn
+    }
     val focusManager = LocalFocusManager.current
     val context = LocalContext.current
     val appReduceAnimation by AppSettings.reduceAnimation.collectAsStateWithLifecycle()
@@ -267,6 +270,7 @@ fun OnboardingScreen(
                     PAGE_WELCOME -> WelcomePage(
                         name = name.trim(),
                         signedIn = signedIn,
+                        isReturningUser = isReturningUser,
                         totalSteps = totalSteps,
                         stampPlayed = stampPlayed,
                         cuePlayedInSession = cuePlayedInSession,
@@ -422,10 +426,21 @@ private fun ColumnScope.NamePage(
     Spacer(Modifier.height(16.dp))
 }
 
+internal fun resolveWelcomeGreetingRes(
+    hasName: Boolean,
+    isReturningUser: Boolean,
+): Int = when {
+    isReturningUser && hasName -> R.string.onboarding_welcome_back_greeting
+    isReturningUser -> R.string.onboarding_welcome_back_greeting_fallback
+    hasName -> R.string.onboarding_welcome_greeting
+    else -> R.string.onboarding_welcome_greeting_fallback
+}
+
 @Composable
 private fun ColumnScope.WelcomePage(
     name: String,
     signedIn: Boolean,
+    isReturningUser: Boolean,
     totalSteps: Int,
     stampPlayed: Boolean,
     cuePlayedInSession: Boolean,
@@ -536,10 +551,14 @@ private fun ColumnScope.WelcomePage(
             }
 
             Column(Modifier.fillMaxWidth()) {
+                val greetingRes = resolveWelcomeGreetingRes(
+                    hasName = name.isNotBlank(),
+                    isReturningUser = isReturningUser,
+                )
                 val greeting = if (name.isNotBlank()) {
-                    stringResource(R.string.onboarding_welcome_greeting, name)
+                    stringResource(greetingRes, name)
                 } else {
-                    stringResource(R.string.onboarding_welcome_greeting_fallback)
+                    stringResource(greetingRes)
                 }
                 RevealText(
                     text = greeting,
@@ -1055,9 +1074,9 @@ private fun StampBanner(
                         Text(
                             text = stringResource(R.string.onboarding_stamp_name),
                             style = MaterialTheme.typography.displayLarge.copy(
-                                fontSize = (28 * k).sp,
-                                lineHeight = (32 * k).sp,
-                                letterSpacing = (-0.6).sp,
+                                fontSize = (20.5f * k).sp,
+                                lineHeight = (24 * k).sp,
+                                letterSpacing = (-0.5).sp,
                             ),
                             color = Color.White,
                             maxLines = 1,
