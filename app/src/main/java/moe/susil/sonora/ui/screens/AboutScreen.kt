@@ -12,6 +12,7 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -32,6 +33,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.rounded.Send
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.DownloadDone
@@ -56,6 +58,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalUriHandler
@@ -79,6 +82,7 @@ import moe.susil.sonora.data.AppUpdateChecker
 import moe.susil.sonora.ui.haptics.Haptic
 import moe.susil.sonora.ui.haptics.rememberHaptics
 import moe.susil.sonora.ui.icons.SfIcons
+import moe.susil.sonora.ui.theme.AccentRed
 
 private const val LICENSE_URL = "https://github.com/susil0311/Sonora-music/blob/main/LICENSE"
 private const val TELEGRAM_URL = "https://t.me/mikey3op"
@@ -101,63 +105,44 @@ fun AboutScreen(
     val haptics = rememberHaptics()
 
     AboutPage(contentPadding, modifier) {
-        SettingsGroup(topSpacing = 0.dp) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = ROW_INSET, vertical = 14.dp),
-                horizontalArrangement = Arrangement.spacedBy(ICON_GAP),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Image(
-                    painter = painterResource(R.drawable.ic_sonora_logo),
-                    contentDescription = null,
-                    modifier = Modifier.size(44.dp),
-                )
-                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    Text(
-                        text = stringResource(R.string.app_name),
-                        style = MaterialTheme.typography.titleLarge,
-                        color = colors.onSurface,
-                    )
-                    Text(
-                        text = stringResource(R.string.about_version, BuildConfig.VERSION_NAME),
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = colors.onSurfaceVariant,
-                    )
-                }
-            }
-            RowDivider()
+        AboutHero()
+        SettingsGroup(topSpacing = 12.dp) {
             AboutUpdateRow(onShowUpdateDialog)
         }
 
-        Column(
-            modifier = Modifier.padding(horizontal = GROUP_INSET + 4.dp).padding(top = 24.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            Text(
-                text = stringResource(R.string.about_listening_heading),
-                style = MaterialTheme.typography.titleLarge,
-                color = colors.onBackground,
-                modifier = Modifier.semantics { heading() },
-            )
-            Text(
-                text = stringResource(R.string.about_description),
-                style = MaterialTheme.typography.bodyLarge,
-                color = colors.onSurfaceVariant,
-            )
-        }
-
-        SettingsGroup(header = stringResource(R.string.about_developer_header)) {
-            SettingsRow(
-                title = stringResource(R.string.about_developer_name),
-                subtitle = stringResource(R.string.about_developer_role),
-                titleMaxLines = Int.MAX_VALUE,
-                iconContent = { DeveloperAvatar(size = 40.dp) },
-                onClick = {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = GROUP_INSET)
+                .padding(top = 20.dp)
+                .clip(GroupShape)
+                .background(colors.surface)
+                .border(1.dp, colors.outline, GroupShape)
+                .clickable(role = Role.Button, onClickLabel = stringResource(R.string.about_developer_profile)) {
                     haptics.play(Haptic.Tap)
                     onOpenDeveloper()
-                },
+                }
+                .padding(16.dp),
+            horizontalArrangement = Arrangement.spacedBy(14.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            DeveloperAvatar(size = 52.dp)
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                Text(
+                    stringResource(R.string.about_person_behind_sonora),
+                    style = MaterialTheme.typography.labelMedium,
+                    color = colors.onSurfaceVariant,
+                )
+                Text(
+                    stringResource(R.string.about_developer_name),
+                    style = MaterialTheme.typography.titleLarge,
+                    color = colors.onSurface,
+                )
+            }
+            Icon(
+                Icons.AutoMirrored.Rounded.KeyboardArrowRight,
+                contentDescription = null,
+                tint = colors.onSurfaceVariant,
             )
         }
 
@@ -193,6 +178,66 @@ fun AboutScreen(
             textAlign = TextAlign.Center,
             modifier = Modifier.fillMaxWidth().padding(horizontal = GROUP_INSET, vertical = 20.dp),
         )
+    }
+}
+
+@Composable
+private fun AboutHero() {
+    val colors = MaterialTheme.colorScheme
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = GROUP_INSET)
+            .clip(MaterialTheme.shapes.extraLarge)
+            .background(Brush.verticalGradient(listOf(colors.surfaceVariant, colors.surface)))
+            .border(1.dp, colors.outline, MaterialTheme.shapes.extraLarge)
+            .recordGrooves(colors.onSurface, AccentRed, intensity = 0.45f),
+    ) {
+        Column(
+            modifier = Modifier.padding(22.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp),
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Image(
+                    painter = painterResource(R.drawable.ic_sonora_logo),
+                    contentDescription = null,
+                    modifier = Modifier.size(40.dp),
+                )
+                Text(
+                    text = stringResource(R.string.app_name),
+                    style = MaterialTheme.typography.titleLarge,
+                    color = colors.onSurface,
+                    modifier = Modifier.weight(1f),
+                )
+                Text(
+                    text = stringResource(R.string.about_version, BuildConfig.VERSION_NAME),
+                    style = MaterialTheme.typography.labelMedium,
+                    color = colors.onSurface,
+                    modifier = Modifier
+                        .clip(CircleShape)
+                        .background(colors.surface)
+                        .padding(horizontal = 10.dp, vertical = 6.dp),
+                )
+            }
+            Text(
+                text = stringResource(R.string.about_listening_heading),
+                style = MaterialTheme.typography.displayLarge,
+                color = colors.onSurface,
+                modifier = Modifier
+                    .widthIn(max = 320.dp)
+                    .semantics { heading() },
+            )
+            Text(
+                text = stringResource(R.string.about_tagline),
+                style = MaterialTheme.typography.bodyMedium,
+                color = colors.onSurfaceVariant,
+                modifier = Modifier.widthIn(max = 290.dp),
+            )
+        }
     }
 }
 
@@ -361,6 +406,12 @@ fun DeveloperProfileScreen(
     AboutPage(contentPadding, modifier) {
         Column(modifier = Modifier.fillMaxWidth().padding(horizontal = GROUP_INSET + 4.dp)) {
             Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(MaterialTheme.shapes.extraLarge)
+                    .background(colors.surfaceVariant)
+                    .recordGrooves(colors.onSurface, AccentRed)
+                    .padding(18.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(16.dp),
             ) {
@@ -385,7 +436,7 @@ fun DeveloperProfileScreen(
                     Text(
                         text = stringResource(R.string.about_developer_name),
                         style = MaterialTheme.typography.headlineMedium,
-                        color = colors.onBackground,
+                        color = colors.onSurface,
                         modifier = Modifier.semantics { heading() },
                     )
                     Text(
@@ -396,7 +447,7 @@ fun DeveloperProfileScreen(
                 }
             }
 
-            Spacer(Modifier.height(16.dp))
+            Spacer(Modifier.height(20.dp))
             Text(
                 text = stringResource(R.string.about_developer_bio),
                 style = MaterialTheme.typography.bodyLarge,
@@ -404,7 +455,10 @@ fun DeveloperProfileScreen(
             )
 
             Spacer(Modifier.height(16.dp))
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
                 OutlinedButton(
                     onClick = {
                         haptics.play(Haptic.Tap)

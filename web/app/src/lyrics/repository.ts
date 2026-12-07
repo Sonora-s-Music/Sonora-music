@@ -136,6 +136,8 @@ export async function lookupLyrics(track: LyricsTrack, { only, onSource }: Looku
         return providers.lyricsPlus(query);
       case 'unison':
         return providers.unison(query);
+      case 'lastwave':
+        return providers.lastwave(query);
       case 'youtube-captions':
         return providers.youtubeCaptions(query);
       case 'youtube-music':

@@ -41,6 +41,58 @@ function json<T>(body: string | null): T | null {
   }
 }
 
+interface LastwaveWord {
+  start: number;
+  end?: number;
+  text: string;
+}
+
+interface LastwaveLine extends LastwaveWord {
+  vocalist?: 'v1' | 'v2';
+  words?: LastwaveWord[];
+}
+
+export async function lastwave(q: LyricsQuery): Promise<Parsed | null> {
+  const url = urlWith('https://clashgram.org/v1/lyrics', {
+    yt_id: /^[A-Za-z0-9_-]{11}$/.test(q.videoId) ? q.videoId : null,
+    title: q.title,
+    artist: q.artist,
+    duration_ms: q.durationMs > 0 ? Math.round(q.durationMs) : null,
+    album: q.album,
+    isrc: q.isrc,
+  });
+  const body = json<{ lines?: LastwaveLine[] }>(
+    await lyricsGet(url, { headers: { 'X-Client-ID': 'Sonora' } }),
+  );
+  if (!Array.isArray(body?.lines)) return null;
+
+  const lines = body.lines
+    .filter((row) => row && Number.isSafeInteger(row.start) && typeof row.text === 'string')
+    .sort((a, b) => a.start - b.start)
+    .map((row) => {
+      const words = Array.isArray(row.words) ? row.words : [];
+      let offset = 0;
+      const runs = words.map((word, index) => {
+        // LastWave can keep spaces between timed spans only in the line text.
+        const text = word.text.trim();
+        const startChar = row.text.indexOf(text, offset);
+        const spaced = startChar > 0 && /\s/.test(row.text.charAt(startChar - 1));
+        if (startChar >= 0) offset = startChar + text.length;
+        return {
+          startMs: word.start,
+          endMs: word.end ?? words[index + 1]?.start ?? row.end ?? word.start,
+          raw: spaced ? ` ${word.text}` : word.text,
+        };
+      });
+      return line(row.start, row.text.trim(), {
+        words: wordsFromRuns(runs),
+        sungUntilMs: row.end ?? null,
+        alignment: row.vocalist === 'v2' ? 'end' : 'start',
+      });
+    });
+  return fromLines(withInstrumentalGaps(lines));
+}
+
 // ---- lrc.red (LrcRed.kt) -----------------------------------------------------------------
 
 const LRC_RED = 'https://lrc.red/';

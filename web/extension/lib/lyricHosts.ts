@@ -21,6 +21,7 @@ export const LYRIC_ORIGINS = [
   'https://lyricsplus-seven.vercel.app',
   'https://lyrics-plus-backend.vercel.app',
   'https://lrclib.net',
+  'https://clashgram.org',
   'https://mobileservice.kugou.com',
   'https://lyrics.kugou.com',
   'https://genius.com',

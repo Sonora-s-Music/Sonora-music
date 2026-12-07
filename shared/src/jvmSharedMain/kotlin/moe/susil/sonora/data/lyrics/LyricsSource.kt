@@ -76,6 +76,11 @@ enum class LyricsSource(
         detail = "Contributed by listeners, so it has what nobody licensed",
         wordSynced = true,
     ),
+    LASTWAVE(
+        label = "LastWave Lyrics",
+        detail = "Line and word timings from clashgram.org",
+        wordSynced = true,
+    ),
     YOUTUBE_TRANSCRIPT(
         label = "YouTube captions",
         detail = "Timed captions matched to the exact playing video",
