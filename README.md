@@ -9,7 +9,6 @@
 
 ### Aesthetic YouTube Music Client
 
-Sonora builds on [BitChord](https://github.com/kushagrasinghx/BitChord).
 
 <br/>
 
