@@ -4338,10 +4338,7 @@ fun NowPlayingScreen(
                                         // still mid-collapse doubled the same movement in
                                         // two places on screen at once, and composing them
                                         // there was what made the collapse stutter.
-                                        .graphicsLayer { alpha = if (lyricsPanelVisible) panelFade.value else 0f }
-                                        // Above the mesh, so the share bar frosts the words
-                                        // under it and not just the backdrop.
-                                        .then(if (!frostOff) Modifier.hazeSource(queueHaze, zIndex = 1f) else Modifier),
+                                        .graphicsLayer { alpha = if (lyricsPanelVisible) panelFade.value else 0f },
                                 ) { particleProgress ->
                                     LyricsPanel(
                                         lines = lyrics.orEmpty(),
@@ -4362,6 +4359,7 @@ fun NowPlayingScreen(
                                         picked = lyricPicker.picks,
                                         onPickLine = lyricPicker.pick,
                                         onTogglePick = lyricPicker.toggle,
+                                        hazeState = queueHaze,
                                         modifier = Modifier.fillMaxSize(),
                                     )
                                 }

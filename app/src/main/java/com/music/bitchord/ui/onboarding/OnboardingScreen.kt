@@ -68,6 +68,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -86,6 +87,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.rotate
@@ -114,6 +116,9 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.music.bitchord.R
 import com.music.bitchord.data.settings.AppSettings
@@ -168,6 +173,8 @@ fun OnboardingScreen(
     // Survives rotation and a trip to the next page and back, so the stamp
     // punches once per first run rather than on every recomposition of the page.
     var stampPlayed by rememberSaveable { mutableStateOf(false) }
+    var cuePlayedInSession by rememberSaveable { mutableStateOf(false) }
+    val persistedCuePlayed by AppSettings.onboardingWelcomeCuePlayed.collectAsStateWithLifecycle()
     val focusManager = LocalFocusManager.current
     val context = LocalContext.current
     val appReduceAnimation by AppSettings.reduceAnimation.collectAsStateWithLifecycle()
@@ -262,8 +269,14 @@ fun OnboardingScreen(
                         signedIn = signedIn,
                         totalSteps = totalSteps,
                         stampPlayed = stampPlayed,
+                        cuePlayedInSession = cuePlayedInSession,
+                        persistedCuePlayed = persistedCuePlayed,
                         reduceMotion = reduceMotion,
                         onStampPlayed = { stampPlayed = true },
+                        onMarkCuePlayed = {
+                            cuePlayedInSession = true
+                            AppSettings.setOnboardingWelcomeCuePlayed()
+                        },
                         onBack = { page = PAGE_NAME },
                         onContinue = {
                             if (signedIn) onFinish() else page = PAGE_CONNECT
@@ -415,22 +428,43 @@ private fun ColumnScope.WelcomePage(
     signedIn: Boolean,
     totalSteps: Int,
     stampPlayed: Boolean,
+    cuePlayedInSession: Boolean,
+    persistedCuePlayed: Boolean,
     reduceMotion: Boolean,
     onStampPlayed: () -> Unit,
+    onMarkCuePlayed: () -> Unit,
     onBack: () -> Unit,
     onContinue: () -> Unit,
 ) {
     val uriHandler = LocalUriHandler.current
     val context = LocalContext.current
     val haptic = LocalHapticFeedback.current
+    val lifecycleOwner = LocalLifecycleOwner.current
     // Read once on entry: a page that has already played shows its settled state.
     val skipIntro = remember { stampPlayed }
     fun d(ms: Int) = if (skipIntro || reduceMotion) 0 else ms
     // Advancing to ConnectPage sends the seal flying toward the top-right corner
     // where it lands as LandedSeal instead of vanishing with the page.
     val scope = rememberCoroutineScope()
+    val cueController = remember(context, scope) {
+        OnboardingWelcomeCueController(context.applicationContext, scope)
+    }
     val exit = remember { Animatable(0f) }
     var upiCopiedNotice by remember { mutableStateOf(false) }
+
+    DisposableEffect(cueController, lifecycleOwner) {
+        cueController.preload(cuePlayedInSession, persistedCuePlayed)
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_PAUSE || event == Lifecycle.Event.ON_STOP) {
+                cueController.stop()
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose {
+            lifecycleOwner.lifecycle.removeObserver(observer)
+            cueController.stop()
+        }
+    }
 
     LaunchedEffect(upiCopiedNotice) {
         if (!upiCopiedNotice) return@LaunchedEffect
@@ -440,7 +474,13 @@ private fun ColumnScope.WelcomePage(
 
     Spacer(Modifier.height(14.dp))
     Box(Modifier.fillMaxWidth()) {
-        BackButton(onBack, modifier = Modifier.align(Alignment.CenterStart))
+        BackButton(
+            onClick = {
+                cueController.stop()
+                onBack()
+            },
+            modifier = Modifier.align(Alignment.CenterStart),
+        )
         StepIndicator(
             currentStep = PAGE_WELCOME,
             totalSteps = totalSteps,
@@ -480,7 +520,17 @@ private fun ColumnScope.WelcomePage(
                     diameter = stampSize,
                     skipIntro = skipIntro,
                     reduceMotion = reduceMotion,
-                    onPunched = onStampPlayed,
+                    awaitWelcomeCue = cueController::awaitReady,
+                    onPunched = {
+                        onStampPlayed()
+                        if (lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) {
+                            cueController.triggerOnce(
+                                alreadyPlayedInSession = cuePlayedInSession,
+                                alreadyPlayedPersisted = persistedCuePlayed,
+                                onMarkPlayed = onMarkCuePlayed,
+                            )
+                        }
+                    },
                     exit = { exit.value },
                 )
             }
@@ -528,25 +578,24 @@ private fun ColumnScope.WelcomePage(
     }
 
     Spacer(Modifier.height(10.dp))
-    RevealBlock(delayMillis = d(1340), reduceMotion = reduceMotion) {
-        PillButton(
-            label = stringResource(
-                if (signedIn) R.string.onboarding_continue_home else R.string.onboarding_start_listening,
-            ),
-            onClick = {
-                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                if (reduceMotion || signedIn) {
+    PillButton(
+        label = stringResource(
+            if (signedIn) R.string.onboarding_continue_home else R.string.onboarding_start_listening,
+        ),
+        onClick = {
+            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+            cueController.stop()
+            if (reduceMotion || signedIn) {
+                onContinue()
+            } else if (!exit.isRunning && exit.value == 0f) {
+                scope.launch {
+                    exit.animateTo(1f, tween(320, easing = FastOutLinearInEasing))
                     onContinue()
-                } else if (!exit.isRunning && exit.value == 0f) {
-                    scope.launch {
-                        exit.animateTo(1f, tween(320, easing = FastOutLinearInEasing))
-                        onContinue()
-                    }
                 }
-            },
-            primary = true,
-        )
-    }
+            }
+        },
+        primary = true,
+    )
     Spacer(Modifier.height(16.dp))
 }
 
@@ -600,21 +649,9 @@ private fun DeveloperWelcomeCard(
         }
         Spacer(Modifier.height(12.dp))
         Text(
-            text = stringResource(R.string.onboarding_welcome_promise),
+            text = stringResource(R.string.onboarding_welcome_intro),
             style = bodyStyle,
             color = Color.White.copy(alpha = 0.86f),
-        )
-        Spacer(Modifier.height(6.dp))
-        Text(
-            text = stringResource(R.string.onboarding_welcome_design),
-            style = bodyStyle,
-            color = Color.White.copy(alpha = 0.80f),
-        )
-        Spacer(Modifier.height(6.dp))
-        Text(
-            text = stringResource(R.string.onboarding_welcome_thanks),
-            style = bodyStyle.copy(fontWeight = FontWeight.W600),
-            color = Color.White.copy(alpha = 0.96f),
         )
         Spacer(Modifier.height(14.dp))
         Row(
@@ -738,6 +775,7 @@ private fun StampBanner(
     diameter: Dp,
     skipIntro: Boolean,
     reduceMotion: Boolean,
+    awaitWelcomeCue: suspend () -> Unit,
     onPunched: () -> Unit,
     exit: () -> Float = { 0f },
 ) {
@@ -786,6 +824,7 @@ private fun StampBanner(
     LaunchedEffect(round, reduceMotion) {
         // Reduced motion, or a page that already played: show the settled seal.
         if (reduceMotion || (skipIntro && round == 0)) {
+            awaitWelcomeCue()
             scale.snapTo(1f); alpha.snapTo(1f); tilt.snapTo(-6f); pop.snapTo(1f)
             onPunched()
             return@LaunchedEffect
@@ -794,6 +833,7 @@ private fun StampBanner(
         shake.snapTo(0f); pop.snapTo(0f); squash.snapTo(0f); burst.snapTo(0f)
         flash.snapTo(0f); kick.snapTo(0f)
         delay(if (round == 0) 260 else 60)
+        if (round == 0) awaitWelcomeCue()
         coroutineScope {
             launch { alpha.animateTo(1f, tween(80)) }
             launch { tilt.animateTo(-8f, tween(140, easing = FastOutLinearInEasing)) }
@@ -1032,14 +1072,13 @@ private fun StampBanner(
                                     scaleY = pop.value
                                     this.alpha = pop.value.coerceIn(0f, 1f)
                                 }
-                                .clip(CircleShape)
-                                .background(Color.White.copy(alpha = 0.94f))
                                 .padding((3 * k).dp),
                             contentAlignment = Alignment.Center,
                         ) {
                             Image(
                                 painter = painterResource(Res.drawable.ic_sonora_logo),
                                 contentDescription = stringResource(R.string.app_name),
+                                colorFilter = ColorFilter.tint(Color.White),
                                 modifier = Modifier.fillMaxSize(),
                             )
                         }

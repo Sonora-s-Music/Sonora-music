@@ -124,7 +124,7 @@ export function savePartySettings(change: Partial<Settings>): void {
   localStorage.setItem(SETTINGS_KEY, JSON.stringify({ ...partySettings(), ...change }));
 }
 
-/** The server parties are made on: the custom one if set, else BitChord's. */
+/** The server parties are made on: the custom one if set, else Sonora's. */
 export function idleServer(): string {
   return sanitizeServerUrl(partySettings().customServer) ?? DEFAULT_SERVER;
 }
@@ -413,7 +413,10 @@ function connect(): void {
     const { code } = useParty.getState();
     if (id !== loopId || !code || !token || !server) return;
     useParty.setState({ connection: 'connecting' });
-    const ws = new WebSocket(`${server.replace(/^http/, 'ws')}/ws/parties/${code}`, ['bitchord.v1', `bitchord.token.${token}`]);
+    const ws = new WebSocket(`${server.replace(/^http/, 'ws')}/ws/parties/${code}`, [
+      'sonora.v1', `sonora.token.${token}`,
+      'bitchord.v1', `bitchord.token.${token}`,
+    ]);
     socket = ws;
     let opened = false;
     ws.onopen = () => {

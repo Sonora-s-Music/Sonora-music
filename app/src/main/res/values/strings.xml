@@ -1318,14 +1318,11 @@
     <string name="onboarding_stamp_welcome_to">WELCOME TO</string>
     <string name="onboarding_stamp_name">SONORA!</string>
     <string name="onboarding_welcome_title">Welcome to Sonora</string>
-    <string name="onboarding_welcome_greeting">Hey %1$s! ❤️\nYou\'ve got amazing taste! 🎧✨</string>
-    <string name="onboarding_welcome_greeting_fallback">Hey there! ❤️\nYou\'ve got amazing taste! 🎧✨</string>
+    <string name="onboarding_welcome_greeting">Welcome to Sonora, %1$s! 🎧</string>
+    <string name="onboarding_welcome_greeting_fallback">Welcome to Sonora! 🎧</string>
     <string name="onboarding_welcome_developer_name">Susil</string>
     <string name="onboarding_welcome_developer_role">Creator of Sonora</string>
-    <string name="onboarding_welcome_intro">I\'m Susil, the developer behind Sonora.</string>
-    <string name="onboarding_welcome_promise">No ads, no tracking — just pure music and good vibes. 🎶</string>
-    <string name="onboarding_welcome_design">Ready to fall in love with music all over again? 😉</string>
-    <string name="onboarding_welcome_thanks">You\'re officially part of the Sonora family! 💖</string>
+    <string name="onboarding_welcome_intro">I\'m Susil. Thanks for listening! ❤️</string>
     <string name="onboarding_welcome_body_named">Glad you’re here, %s. Your music is ready.</string>
     <string name="onboarding_welcome_body">Your music is ready.</string>
     <string name="onboarding_support_developer">☕ Support</string>
@@ -1525,11 +1522,35 @@
     <string name="settings_about">About</string>
     <string name="settings_about_subtitle" translatable="false">Sonora %1$s</string>
     <string name="about_version">Version %1$s</string>
+    <string name="about_section_title">About Sonora</string>
+    <string name="about_description">Sonora is an Android music streaming app. It brings music discovery, playback, playlists, a personal library, YouTube integration and audio customization together in one place.</string>
+    <string name="about_section_app">App</string>
+    <string name="about_in_app_update">In-app Update</string>
+    <string name="about_in_app_update_subtitle">Check for the latest version and update the app.</string>
+    <string name="about_in_app_update_checking">Checking for updates…</string>
+    <string name="about_in_app_update_latest">You\'re on the latest version (v%1$s).</string>
+    <string name="about_in_app_update_available">Version %1$s is available — tap to view.</string>
+    <string name="about_feed_developer">Feed Our Developer (Pizzaa 🍕)</string>
+    <string name="about_feed_developer_subtitle">Feed me or I\'ll Cry 😭</string>
+    <string name="about_section_community">Our Community</string>
+    <string name="about_telegram">Telegram Channel</string>
+    <string name="about_telegram_subtitle">Announcements, updates and news.</string>
+    <string name="about_instagram">Instagram</string>
+    <string name="about_instagram_subtitle">Follow @susil.archive_</string>
+    <string name="about_website">Official Repository</string>
+    <string name="about_website_subtitle">Visit our GitHub project.</string>
+    <string name="about_section_legal">Privacy &amp; Legal</string>
     <string name="about_tagline">Music streaming, lossless playback, and Listen Together.</string>
     <string name="about_developer_header">Developer</string>
     <string name="about_developer_name" translatable="false">Susil Kumar</string>
-    <string name="about_developer_role">Developer</string>
+    <string name="about_developer_role">Lead Developer</string>
     <string name="about_developer_avatar_cd">Photo of Susil Kumar</string>
+    <string name="about_person_behind_sonora">Person behind Sonora</string>
+    <string name="about_developer_profile">Developer profile</string>
+    <string name="about_developer_bio">I\'m Susil, the developer behind Sonora. I work on how the app plays music, displays lyrics, and helps you find something to listen to next.</string>
+    <string name="about_developer_telegram">Telegram</string>
+    <string name="about_open_secret_mixtape">Open secret mixtape</string>
+    <string name="about_made_with_love">Made with love ❤️</string>
     <string name="about_links_header">Project</string>
     <string name="about_source_code">Source code</string>
     <string name="about_source_code_subtitle" translatable="false">GitHub · susil0311/Sonora-music</string>
@@ -1538,4 +1559,17 @@
     <string name="about_license_subtitle" translatable="false">GNU General Public License v3.0 (GPL-3.0)</string>
     <string name="about_libraries_title">Open-source &amp; services</string>
     <string name="about_libraries_subtitle">Powered by Media3, FFmpeg, Oboe, libusb, NewPipeExtractor, Beat This!, Signalsmith Stretch, LRCLIB, Musixmatch, Last.fm, and ListenBrainz.</string>
+    <string name="support_us_title">Support Us</string>
+    <string name="support_sticker_cd">Sonora developer sticker illustration</string>
+    <string name="support_headline">Feed our\nDeveloper\n(Pizzaa 🍕)</string>
+    <string name="support_subtitle">I\'m Hungry but my Pocket is Lonely 😭</string>
+    <string name="support_cta">Buy a Pizzaa for Me! 🍕</string>
+    <string name="support_security_note">Secure Payment with UPI</string>
+    <string name="support_upi_copied">UPI ID copied: %1$s</string>
+    <string name="secret_mixtape_title">Susil’s secret mixtape 💌</string>
+    <string name="secret_mixtape_intro">Psst… looking for Susil? 👀 Sorry, my dev is strict about selfies. He said nothing about the playlist, though.</string>
+    <string name="secret_mixtape_play">Play his favourite 🎵</string>
+    <string name="secret_mixtape_keep">Keep the secret</string>
+    <string name="secret_mixtape_unavailable">Looks like this one’s taking a day off.</string>
+    <string name="secret_mixtape_kept">Your secret’s safe with me. 🤫</string>
 </resources>

@@ -13,10 +13,10 @@ import (
 
 	"github.com/gorilla/websocket"
 
-	"github.com/KabirSinghBhatia/BitChord/backend/clock"
-	"github.com/KabirSinghBhatia/BitChord/backend/config"
-	"github.com/KabirSinghBhatia/BitChord/backend/presence"
-	"github.com/KabirSinghBhatia/BitChord/backend/protocol"
+	"github.com/susil0311/Sonora-music/backend/clock"
+	"github.com/susil0311/Sonora-music/backend/config"
+	"github.com/susil0311/Sonora-music/backend/presence"
+	"github.com/susil0311/Sonora-music/backend/protocol"
 )
 
 func setupTestServer() *httptest.Server {
@@ -34,6 +34,7 @@ func setupTestServer() *httptest.Server {
 	mux.HandleFunc("GET /api/stats/live", handleLiveStats)
 	mux.HandleFunc("GET /api/stats/live/badge.svg", handleLiveBadge)
 	mux.HandleFunc("GET /invite/{code}", handleInviteLanding)
+	mux.HandleFunc("GET /.well-known/assetlinks.json", handleAndroidAssetLinks)
 	mux.HandleFunc("GET /ws/parties/{code}", handleWebSocket)
 
 	return httptest.NewServer(corsMiddleware(mux))
@@ -504,9 +505,12 @@ func TestInviteLanding(t *testing.T) {
 	_, _ = buf.ReadFrom(resActive.Body)
 	content := buf.String()
 
-	expectedDeepLinkPrefix := "bitchord://party/" + code
+	expectedDeepLinkPrefix := "sonora://party/" + code
 	if !strings.Contains(content, expectedDeepLinkPrefix) {
 		t.Errorf("Expected HTML content to contain deep link %s", expectedDeepLinkPrefix)
+	}
+	if !strings.Contains(content, "Open in Sonora") {
+		t.Error("Expected the invite button to use Sonora branding")
 	}
 	if !strings.Contains(content, code) {
 		t.Errorf("Expected HTML content to contain party code %s", code)
@@ -543,6 +547,16 @@ func TestWebSocketTokenAsSubprotocol(t *testing.T) {
 	_ = ws.SetReadDeadline(time.Now().Add(2 * time.Second))
 	if err := ws.ReadJSON(&welcome); err != nil || welcome["type"] != protocol.FrameWelcome {
 		t.Fatalf("expected a welcome frame, got %v (%v)", welcome["type"], err)
+	}
+
+	legacy := websocket.Dialer{Subprotocols: []string{legacySocketProtocol, legacySocketTokenPrefix + token}}
+	legacyWS, legacyResponse, err := legacy.Dial(u.String(), nil)
+	if err != nil {
+		t.Fatalf("legacy browser handshake failed: %v", err)
+	}
+	defer legacyWS.Close()
+	if got := legacyResponse.Header.Get("Sec-WebSocket-Protocol"); got != legacySocketProtocol {
+		t.Fatalf("expected legacy protocol %q, got %q", legacySocketProtocol, got)
 	}
 
 	bad := websocket.Dialer{Subprotocols: []string{socketProtocol, socketTokenPrefix + "nottherighttoken"}}

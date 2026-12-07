@@ -63,6 +63,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.music.bitchord.ui.icons.BitChordIcons
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
@@ -1014,7 +1015,12 @@ private fun RecentSearchEntityRow(
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun BrowseRow(item: BrowseItem, onClick: () -> Unit, onLongPress: (() -> Unit)? = null) {
+internal fun BrowseRow(
+    item: BrowseItem,
+    onClick: () -> Unit,
+    onLongPress: (() -> Unit)? = null,
+    isPinned: Boolean = false,
+) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -1057,6 +1063,15 @@ private fun BrowseRow(item: BrowseItem, onClick: () -> Unit, onLongPress: (() ->
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
+            )
+        }
+        if (isPinned) {
+            Spacer(Modifier.width(8.dp))
+            Icon(
+                imageVector = BitChordIcons.Pin,
+                contentDescription = stringResource(Res.string.pinned),
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.size(16.dp),
             )
         }
     }

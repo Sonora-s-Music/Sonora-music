@@ -54,7 +54,7 @@ import java.util.Locale
  */
 object DownloadStore {
 
-    private const val TAG = "BitChord"
+    private const val TAG = "Sonora"
 
     /** The subfolder of Music that everything lands in. */
     const val FOLDER = "Sonora"

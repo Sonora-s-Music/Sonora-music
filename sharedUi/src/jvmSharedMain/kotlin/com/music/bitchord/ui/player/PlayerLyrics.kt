@@ -1,6 +1,9 @@
 package com.music.bitchord.ui.player
 
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.CubicBezierEasing
@@ -22,6 +25,7 @@ import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.animateScrollBy
@@ -38,6 +42,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
@@ -141,6 +146,8 @@ import com.music.bitchord.ui.haptics.Haptics
 import com.music.bitchord.ui.haptics.rememberHaptics
 import com.music.bitchord.ui.icons.BitChordIcons
 import com.music.bitchord.ui.rememberIsForeground
+import dev.chrisbanes.haze.HazeState
+import dev.chrisbanes.haze.hazeSource
 import java.util.Locale
 import kotlin.math.PI
 import kotlin.math.abs
@@ -1824,6 +1831,7 @@ internal fun LyricsPanel(
      * read from its top edge leaves most of the screen below the words.
      */
     centerFocus: Boolean = false,
+    hazeState: HazeState? = null,
     modifier: Modifier = Modifier,
 ) {
     val panelPlaying = isPlaying && active
@@ -1875,10 +1883,12 @@ internal fun LyricsPanel(
         derivedStateOf { listState.layoutInfo.viewportSize.height }
     }
     val keepScroll = remember(listState) { keepScrollInList(listState) }
-    var browsingByDrag by remember { mutableStateOf(false) }
+    var followState by remember(trackKey) { mutableStateOf(LyricsFollowState(trackKey)) }
+    val browsingByDrag = followState.pausedByUser
     // While picking lines, the panel must not auto-scroll — the reader needs
     // the list to stay put so they can tap the lines they want.
     val browsing = browsingByDrag || picking
+    val haptics = rememberHaptics()
     val onBottomHalfTap: () -> Unit = {
         // A pick has the whole panel to itself: the controls that a tap down
         // there would pull back in are the player's transport, and it must not
@@ -1895,15 +1905,29 @@ internal fun LyricsPanel(
     val glowing = !reduceAnimation && !reduceDynamicBlur && lyricsBlur &&
         renderEffectBlurSupported
 
-    LaunchedEffect(listState) {
+    LaunchedEffect(listState, isSynced, picking) {
         listState.interactionSource.interactions.collect { interaction ->
             if (interaction is DragInteraction.Start) {
-                // Suspends the panel's own following, and nothing more. Which
-                // way the drag is going is what decides the controls now — see
-                // [controlsOnScroll] — and hiding here as well meant a
-                // scroll *up*, the gesture that is supposed to bring them back,
-                // put them away first and then returned them.
-                browsingByDrag = true
+                followState = onLyricsManualScroll(
+                    followState,
+                    isSynced = isSynced,
+                    picking = picking,
+                )
+            }
+        }
+    }
+
+    val manualScrollPause = remember(isSynced, picking) {
+        object : NestedScrollConnection {
+            override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
+                if (source == NestedScrollSource.UserInput && available.y != 0f) {
+                    followState = onLyricsManualScroll(
+                        followState,
+                        isSynced = isSynced,
+                        picking = picking,
+                    )
+                }
+                return Offset.Zero
             }
         }
     }
@@ -1925,28 +1949,6 @@ internal fun LyricsPanel(
         onHide = onHideControls,
     )
 
-    val currentLine by rememberUpdatedState(focusLine)
-    val activeOnScreen by remember(listState) {
-        derivedStateOf {
-            listState.layoutInfo.visibleItemsInfo.any { it.index == currentLine }
-        }
-    }
-    // Paused, there is no song to follow back to, so a hand scroll should sit
-    // wherever it was left rather than snapping back on these timers.
-    LaunchedEffect(browsingByDrag, activeOnScreen, listState.isScrollInProgress, panelPlaying) {
-        if (panelPlaying && browsingByDrag && activeOnScreen && !listState.isScrollInProgress) {
-            delay(600)
-            browsingByDrag = false
-        }
-    }
-
-    LaunchedEffect(browsingByDrag, listState.isScrollInProgress, panelPlaying) {
-        if (panelPlaying && browsingByDrag && !listState.isScrollInProgress) {
-            delay(5_000)
-            browsingByDrag = false
-        }
-    }
-
     // The panel's own journey, published so each row can work out how far
     // behind it should be running. Held as a plain value plus a frame clock
     // rather than an animation per row: sixty rows each with their own
@@ -1965,6 +1967,13 @@ internal fun LyricsPanel(
     // every line while the reader's place in the song is unchanged, and a reset
     // here would snap the panel back to the top mid-read.
     var placed by remember(trackKey) { mutableStateOf(false) }
+    // Reset scroll position when switching to an untimed plain-text track so
+    // it does not inherit the previous song's scroll offset.
+    LaunchedEffect(trackKey, isSynced, lines.isEmpty()) {
+        if (!isSynced && lines.isNotEmpty() && !browsing) {
+            listState.scrollToItem(0)
+        }
+    }
     // Unsynced text has no line to hold anywhere, and centred it would only
     // open with half a screen of nothing above the first verse.
     val centered = centerFocus && isSynced
@@ -1979,18 +1988,17 @@ internal fun LyricsPanel(
             (info.viewportStartOffset + info.viewportEndOffset) / 2 - size / 2
         }
     }
-    // Nothing resets [browsing] off [controlsOpen] any more. It used to, so
-    // that tapping the controls back resumed following — but the controls now
-    // also come back by scrolling up, and clearing the flag there handed the
-    // panel straight back to the song mid-gesture, scrolling the reader away
-    // from the line they had gone looking for. The two timers below end a
-    // browse on their own terms.
-    // A newer line replaces an unfinished automatic scroll. Only a user's
-    // browsing gesture should suspend following, not our own animation.
-    LaunchedEffect(focusLine, browsing, controlsOpen, active) {
-        if (active && isSynced && !browsing &&
-            focusLine >= 0 && focusLine in lines.indices
-        ) {
+    var lastHandledResume by remember(trackKey) { mutableIntStateOf(0) }
+    val resumeGeneration = followState.resumeGeneration
+    val resumeLine = remember(trackKey, resumeGeneration) {
+        if (scrollLine >= 0) scrollLine else focusLine
+    }
+    val resuming = resumeGeneration != lastHandledResume
+    val targetLine = if (resuming) resumeLine else focusLine
+    // Keep the tap's target stable while playback advances. Automatic
+    // following can switch to the next line once the return scroll finishes.
+    LaunchedEffect(trackKey, targetLine, browsing, controlsOpen, active, resumeGeneration) {
+        if (active && isSynced && !browsing && targetLine in lines.indices) {
             // Centred, the top padding is half the viewport, and it only exists
             // a frame after the viewport does. Placing against the frame before
             // it lands would leave the line that whole padding off centre.
@@ -1998,27 +2006,24 @@ internal fun LyricsPanel(
                 it.viewportSize.height > 0 && (!centered || it.beforeContentPadding > 0)
             }
             // Keep the same anchor whether the playback controls are visible or hidden.
-            val visible = listState.layoutInfo.visibleItemsInfo.firstOrNull { it.index == focusLine }
+            val visible = listState.layoutInfo.visibleItemsInfo.firstOrNull { it.index == targetLine }
             when {
-                !placed -> {
-                    listState.scrollToItem(focusLine, scrollOffset = -focusOffset(0))
+                !resuming && (!placed || reduceAnimation) -> {
+                    listState.scrollToItem(targetLine, scrollOffset = -focusOffset(0))
                     // The row's height is only known once it is laid out, and
                     // centring needs half of it.
                     if (centered) {
                         listState.layoutInfo.visibleItemsInfo
-                            .firstOrNull { it.index == focusLine }
+                            .firstOrNull { it.index == targetLine }
                             ?.let { listState.scrollBy((it.offset - focusOffset(it.size)).toFloat()) }
                     }
-                    placed = true
                 }
-                // Already on screen, which is the ordinary case of handing over
-                // to the next line: its distance is known, so the move can be
-                // given the run-up's own duration and curve instead of the
-                // list's default spring.
+                // A visible row has a measured offset, so the list can ease
+                // directly to its reading position.
                 visible != null -> {
-                    val span = scrollLead(lines, clock.longValue).toInt()
+                    val span = if (resuming) LYRIC_SETTLE_MS else scrollLead(lines, clock.longValue).toInt()
                     val distance = (visible.offset - focusOffset(visible.size)).toFloat()
-                    run = ScrollRun(run.id + 1, distance, span)
+                    if (!resuming) run = ScrollRun(run.id + 1, distance, span)
                     // The same curve the rows catch up on. Two different
                     // curves and a row with no delay at all still trails the
                     // list it is sitting in, which is most of the way to
@@ -2028,16 +2033,15 @@ internal fun LyricsPanel(
                         animationSpec = tween(durationMillis = span, easing = LYRIC_EASING),
                     )
                 }
-                // Somewhere off screen — after a seek, or a long instrumental
-                // scrolled past. How far is not known without laying the rows
-                // out, so this hands back to the list's own staged scroll.
+                // Somewhere off screen — after a seek, a manual browse resume,
+                // or a long instrumental scrolled past.
                 else -> {
-                    listState.animateScrollToItem(focusLine, scrollOffset = -focusOffset(0))
+                    listState.animateScrollToItem(targetLine, scrollOffset = -focusOffset(0))
                     // That lands the row's top on the middle; the last half
                     // line is settled once its height is known.
                     if (centered) {
                         listState.layoutInfo.visibleItemsInfo
-                            .firstOrNull { it.index == focusLine }
+                            .firstOrNull { it.index == targetLine }
                             ?.let {
                                 listState.animateScrollBy(
                                     value = (it.offset - focusOffset(it.size)).toFloat(),
@@ -2047,7 +2051,9 @@ internal fun LyricsPanel(
                     }
                 }
             }
+            placed = true
         }
+        if (resuming) lastHandledResume = resumeGeneration
     }
 
     if (lines.isEmpty()) {
@@ -2058,28 +2064,68 @@ internal fun LyricsPanel(
             LyricsSkeleton(empty)
         } else {
             Box(empty, contentAlignment = Alignment.Center) {
-                Text(
-                    text = stringResource(Res.string.no_lyrics_for_track),
-                    style = MaterialTheme.typography.titleMedium,
-                    color = Color.White.copy(alpha = 0.6f),
-                )
+                Column(
+                    modifier = Modifier.padding(horizontal = 32.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Icon(
+                        imageVector = BitChordIcons.Lyrics,
+                        contentDescription = null,
+                        tint = Color.White.copy(alpha = 0.72f),
+                        modifier = Modifier.size(34.dp),
+                    )
+                    Text(
+                        text = stringResource(Res.string.no_lyrics_for_track),
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        color = Color.White.copy(alpha = 0.92f),
+                        textAlign = TextAlign.Center,
+                    )
+                    Text(
+                        text = stringResource(Res.string.no_lyrics_empty_hint),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = Color.White.copy(alpha = 0.68f),
+                        textAlign = TextAlign.Center,
+                    )
+                }
             }
         }
         return
     }
 
-    LazyColumn(
-        state = listState,
-        modifier = modifier
-            .bleedHorizontally(PLAYER_GUTTER)
-            .nestedScroll(controlsOnScroll)
-            .nestedScroll(keepScroll)
-            // Browsing leaves taps to each lyric row's seek action throughout
-            // the list — and picking leaves them nothing at all: the gesture
-            // below takes taps at the initial pass, so while a pick is open it
-            // would swallow every choice before the row ever saw it.
-            .revealLyricsControlsOnTap(!controlsOpen && !picking, onBottomHalfTap)
-            .fadingEdges(),
+    val showBackToCurrentLine = shouldShowBackToCurrentLine(
+        pausedByUser = browsingByDrag,
+        isSynced = isSynced,
+        picking = picking,
+        currentLine = focusLine,
+        lineCount = lines.size,
+    )
+
+    Box(modifier = modifier) {
+        LazyColumn(
+            state = listState,
+            modifier = Modifier
+                .fillMaxSize()
+                .bleedHorizontally(PLAYER_GUTTER)
+                // The return button samples this layer. Keep it outside the
+                // source so Haze never tries to draw the button into itself.
+                .then(
+                    if (hazeState != null && active && !reduceDynamicBlur) {
+                        Modifier.hazeSource(hazeState, zIndex = 1f)
+                    } else {
+                        Modifier
+                    },
+                )
+                .nestedScroll(manualScrollPause)
+                .nestedScroll(controlsOnScroll)
+                .nestedScroll(keepScroll)
+                // Browsing leaves taps to each lyric row's seek action throughout
+                // the list — and picking leaves them nothing at all: the gesture
+                // below takes taps at the initial pass, so while a pick is open it
+                // would swallow every choice before the row ever saw it.
+                .revealLyricsControlsOnTap(!controlsOpen && !picking, onBottomHalfTap)
+                .fadingEdges(),
         // Each row carries GLOW_ROOM of its own inset for the halo, so the
         // list hands that much back — otherwise the lines would sit a glow's
         // width further apart and further in than they used to.
@@ -2150,7 +2196,7 @@ internal fun LyricsPanel(
                     !isSynced || reduceDynamicBlur || !lyricsBlur || browsing || isActive -> 0.dp
                     else -> LINE_FALLOFF_BLUR[step.coerceAtMost(LINE_FALLOFF_BLUR.lastIndex)]
                 },
-                animationSpec = tween(LYRIC_SETTLE_MS, easing = LYRIC_EASING),
+                animationSpec = if (reduceAnimation) snap() else tween(LYRIC_SETTLE_MS, easing = LYRIC_EASING),
                 label = "lyricBlur",
             )
             val lineAlpha by animateFloatAsState(
@@ -2162,7 +2208,7 @@ internal fun LyricsPanel(
                     browsing -> BROWSING_ALPHA
                     else -> falloff[step]
                 },
-                animationSpec = tween(LYRIC_SETTLE_MS, easing = LYRIC_EASING),
+                animationSpec = if (reduceAnimation) snap() else tween(LYRIC_SETTLE_MS, easing = LYRIC_EASING),
                 label = "lyricAlpha",
             )
             if (line.isGap) {
@@ -2292,10 +2338,14 @@ internal fun LyricsPanel(
                         isActive -> 1f
                         else -> INACTIVE_SCALE
                     },
-                    animationSpec = tween(
-                        durationMillis = if (pressed) 120 else LYRIC_SETTLE_MS,
-                        easing = LYRIC_EASING,
-                    ),
+                    animationSpec = if (reduceAnimation) {
+                        snap()
+                    } else {
+                        tween(
+                            durationMillis = if (pressed) 120 else LYRIC_SETTLE_MS,
+                            easing = LYRIC_EASING,
+                        )
+                    },
                     label = "lyricScale",
                 )
                 // Apple's bloom on the line being sung. Fades in and out with
@@ -2303,7 +2353,7 @@ internal fun LyricsPanel(
                 // light going down as the next one's comes up.
                 val glow by animateFloatAsState(
                     targetValue = if (isActive && glowing) GLOW_ALPHA else 0f,
-                    animationSpec = tween(durationMillis = 420),
+                    animationSpec = if (reduceAnimation) snap() else tween(durationMillis = 420),
                     label = "lyricGlow",
                 )
                 // No width held back for the swell any more: nothing draws past
@@ -2564,6 +2614,79 @@ internal fun LyricsPanel(
                 }
             }
         }
+        }
+        AnimatedVisibility(
+            visible = showBackToCurrentLine,
+            enter = if (reduceAnimation) {
+                EnterTransition.None
+            } else {
+                fadeIn(tween(180)) + slideInVertically(tween(200)) { it / 2 }
+            },
+            exit = if (reduceAnimation) {
+                ExitTransition.None
+            } else {
+                fadeOut(tween(140)) + slideOutVertically(tween(140)) { it / 2 }
+            },
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .padding(bottom = 12.dp, start = 52.dp, end = 52.dp),
+        ) {
+            BackToCurrentLineButton(
+                hazeState = hazeState,
+                reduceMotion = reduceAnimation,
+                onClick = {
+                    haptics.play(Haptic.Tap)
+                    followState = onLyricsResumeFollow(followState)
+                },
+            )
+        }
+    }
+}
+
+@Composable
+private fun BackToCurrentLineButton(
+    hazeState: HazeState?,
+    reduceMotion: Boolean,
+    onClick: () -> Unit,
+) {
+    val interaction = remember { MutableInteractionSource() }
+    val pressed by interaction.collectIsPressedAsState()
+    val scale by animateFloatAsState(
+        targetValue = if (pressed && !reduceMotion) 0.96f else 1f,
+        animationSpec = if (reduceMotion) snap() else tween(110),
+        label = "backToCurrentLineScale",
+    )
+    Row(
+        modifier = Modifier
+            .graphicsLayer {
+                scaleX = scale
+                scaleY = scale
+            }
+            .playerBarSurface(CircleShape, hazeState)
+            .border(1.dp, Color.White.copy(alpha = 0.24f), CircleShape)
+            .clickable(
+                interactionSource = interaction,
+                indication = null,
+                onClick = onClick,
+            )
+            .padding(horizontal = 16.dp, vertical = 9.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(7.dp),
+    ) {
+        Icon(
+            imageVector = BitChordIcons.MusicNote,
+            contentDescription = null,
+            tint = Color.White,
+            modifier = Modifier.size(15.dp),
+        )
+        Text(
+            text = stringResource(Res.string.back_to_current_line),
+            style = MaterialTheme.typography.labelLarge,
+            fontWeight = FontWeight.SemiBold,
+            color = Color.White,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
     }
 }
 

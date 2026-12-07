@@ -58,6 +58,11 @@ sealed interface AppRoute {
 
     /** Settings → About: app branding, developer credit, and open-source notices. */
     data object About : AppRoute
+
+    data object DeveloperProfile : AppRoute
+
+    /** Settings → About → Support Us: support the developer. */
+    data object Support : AppRoute
 }
 
 /**

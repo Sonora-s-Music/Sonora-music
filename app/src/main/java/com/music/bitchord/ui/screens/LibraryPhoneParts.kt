@@ -6,7 +6,9 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Cloud
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.Folder
+import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.Lan
+import androidx.compose.material.icons.rounded.LibraryMusic
 import androidx.compose.material.icons.rounded.Storage
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -16,6 +18,8 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.music.bitchord.R
+import com.music.bitchord.data.OfflinePlaylists
+import com.music.bitchord.data.YtMusicRepository
 import com.music.bitchord.sharedui.resources.Res
 import com.music.bitchord.sharedui.resources.spotify_logo
 import com.music.bitchord.data.model.ShelfItem
@@ -32,12 +36,11 @@ import com.music.bitchord.ui.replay.ReplayStoryPage
 // sits on its "On device" shelf, and the way in to Replay at its head.
 
 /**
- * The phone's folders, drawn as a list under the Replay cards: Downloads and
- * Local Music, the song cache when Settings has it shown, and the two remote
- * libraries it can reach.
+ * Quick links under Replay for liked songs, playlists, device folders, and
+ * connected libraries.
  */
 @Composable
-fun libraryLinks(): List<LibraryLink> {
+fun libraryLinks(signedIn: Boolean): List<LibraryLink> {
     val webdavConfigured by AppSettings.webdavUrl.collectAsStateWithLifecycle()
     val smbHost by AppSettings.smbHost.collectAsStateWithLifecycle()
     val smbShare by AppSettings.smbShare.collectAsStateWithLifecycle()
@@ -55,6 +58,18 @@ fun libraryLinks(): List<LibraryLink> {
     )
     return listOfNotNull(
         link(
+            stringResource(R.string.auto_liked),
+            "",
+            if (signedIn) YtMusicRepository.LIKED_MUSIC else OfflinePlaylists.PREFIX + OfflinePlaylists.LIKED_ID,
+            Icons.Rounded.Favorite,
+        ),
+        link(
+            stringResource(R.string.playlists),
+            "",
+            PLAYLISTS_BROWSE_ID,
+            Icons.Rounded.LibraryMusic,
+        ),
+        link(
             stringResource(R.string.downloads),
             stringResource(R.string.downloaded_songs),
             "local:downloads",
@@ -64,7 +79,7 @@ fun libraryLinks(): List<LibraryLink> {
             stringResource(R.string.audio_files_on_device),
             "local:all",
         ),
-        // Opt-in from Settings → Storage: what the song cache is holding from
+        // Can be hidden in Settings → Storage. Shows what the cache holds from
         // YouTube and JioSaavn. See [com.music.bitchord.playback.AudioCache.cachedSongs].
         link(
             stringResource(R.string.cached_songs),
@@ -134,6 +149,9 @@ fun deviceFolderIcon(browseId: String): ImageVector? = when (browseId) {
 
 /** The Library row that opens the connected Spotify account; handled by the app, not a browse page. */
 const val SPOTIFY_BROWSE_ID = "app:spotify"
+
+/** Opens the Playlists collection rather than a release. */
+const val PLAYLISTS_BROWSE_ID = "app:playlists"
 
 /** The Cached songs folder's page id — one of the `local:` device folders. */
 const val CACHE_FOLDER_BROWSE_ID = "local:cache"

@@ -8,6 +8,9 @@ import (
 	"strings"
 )
 
+// Public signing certificate of the Sonora Android release distributed by GitHub Actions.
+const sonoraAndroidReleaseSHA256 = "E9:64:14:7E:05:16:E4:7F:6C:3F:88:FF:CD:42:9F:AB:F2:71:67:51:00:3D:FB:34:9E:A9:39:DD:B0:A0:DE:F7"
+
 func getInt(key string, fallback int) int {
 	val := os.Getenv(key)
 	if val == "" {
@@ -96,6 +99,7 @@ var (
 	AllowedOrigins       = getCSV("JAM_ALLOWED_ORIGINS", "")
 	TrustProxy           = getBool("JAM_TRUST_PROXY", false)
 	PublicOrigin         = getOrigin("JAM_PUBLIC_ORIGIN")
+	AndroidCertificateFingerprints = getCSV("JAM_ANDROID_CERT_SHA256", sonoraAndroidReleaseSHA256)
 	Port                 = getInt("PORT", 8000)
 )
 

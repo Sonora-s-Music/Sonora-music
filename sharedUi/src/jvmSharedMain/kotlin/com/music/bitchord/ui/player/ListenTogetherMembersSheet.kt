@@ -32,9 +32,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import coil3.compose.AsyncImage
 import com.music.bitchord.sharedui.resources.*
 import com.music.bitchord.data.listentogether.PartyMember
+import com.music.bitchord.ui.components.ListenTogetherAvatar
 import com.music.bitchord.ui.haptics.Haptic
 import com.music.bitchord.ui.haptics.rememberHaptics
 import dev.chrisbanes.haze.HazeState
@@ -96,12 +96,9 @@ private fun MemberDrawerRow(member: PartyMember, isYou: Boolean) {
                 .background(Color.White.copy(alpha = 0.08f)),
             contentAlignment = Alignment.Center,
         ) {
-            if (member.avatarUrl != null) {
-                AsyncImage(
-                    model = member.avatarUrl,
-                    contentDescription = null,
-                    modifier = Modifier.size(40.dp).clip(CircleShape),
-                )
+            val avatarUrl = member.avatarUrl
+            if (avatarUrl != null) {
+                ListenTogetherAvatar(avatarUrl, 40.dp)
             } else {
                 Text(
                     text = member.displayName.take(1).uppercase(),

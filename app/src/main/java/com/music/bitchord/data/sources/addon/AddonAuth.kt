@@ -57,7 +57,7 @@ object AddonAuth {
     const val PROOF_HEADER = "X-BitChord-Proof"
     private const val PROOF_CONTEXT = "bitchord-addon-proof/v1"
 
-    private const val TAG = "BitChord"
+    private const val TAG = "Sonora"
     private const val KEYSTORE = "AndroidKeyStore"
     private const val ALIAS_PREFIX = "bitchord_addon_auth_"
 

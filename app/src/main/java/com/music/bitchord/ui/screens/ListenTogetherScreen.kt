@@ -69,7 +69,6 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
@@ -86,8 +85,8 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import coil3.compose.AsyncImage
 import com.music.bitchord.R
+import com.music.bitchord.ui.components.ListenTogetherAvatar
 import com.music.bitchord.data.listentogether.JamInviteLink
 import com.music.bitchord.data.listentogether.ListenTogether
 import com.music.bitchord.data.listentogether.PartyActivity
@@ -189,12 +188,7 @@ fun ListenTogetherScreen(
 
     /** The invite URL for a code, pointing at whichever server holds the party. */
     val inviteLinkFor: (String) -> String = { partyCode ->
-        val host = ListenTogether.activePartyServerBase()
-        if (host == null || host == ListenTogether.defaultServer) {
-            JamInviteLink.url(partyCode, null)
-        } else {
-            JamInviteLink.url(partyCode, host)
-        }
+        JamInviteLink.url(partyCode, ListenTogether.activePartyServerBase() ?: ListenTogether.defaultServer)
     }
 
     /** The system chooser, with the link and the spoken-aloud code together. */
@@ -1001,12 +995,7 @@ private fun connectionLine(state: ListenTogether.State): String = when {
 @Composable
 private fun PartyAvatar(url: String?, size: Dp = ICON_SIZE) {
     if (url != null) {
-        AsyncImage(
-            model = url,
-            contentDescription = null,
-            contentScale = ContentScale.Crop,
-            modifier = Modifier.size(size).clip(CircleShape),
-        )
+        ListenTogetherAvatar(url, size)
     } else {
         Icon(
             SfIcons.Person,
@@ -1033,12 +1022,9 @@ private fun MemberRow(member: PartyMember, isYou: Boolean, canKick: Boolean = fa
                 .background(MaterialTheme.colorScheme.surface),
             contentAlignment = Alignment.Center,
         ) {
-            if (member.avatarUrl != null) {
-                AsyncImage(
-                    model = member.avatarUrl,
-                    contentDescription = null,
-                    modifier = Modifier.size(32.dp).clip(CircleShape),
-                )
+            val avatarUrl = member.avatarUrl
+            if (avatarUrl != null) {
+                ListenTogetherAvatar(avatarUrl, 32.dp)
             } else {
                 Text(
                     text = member.displayName.take(1).uppercase(),

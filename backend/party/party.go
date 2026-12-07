@@ -8,9 +8,9 @@ import (
 	"sort"
 	"sync"
 
-	"github.com/KabirSinghBhatia/BitChord/backend/clock"
-	"github.com/KabirSinghBhatia/BitChord/backend/codes"
-	"github.com/KabirSinghBhatia/BitChord/backend/config"
+	"github.com/susil0311/Sonora-music/backend/clock"
+	"github.com/susil0311/Sonora-music/backend/codes"
+	"github.com/susil0311/Sonora-music/backend/config"
 )
 
 // PartyError represents an error with an HTTP status code and wire error code.

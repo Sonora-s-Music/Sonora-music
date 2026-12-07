@@ -376,6 +376,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
      * different one.
      */
     private var lyricsFor: List<Any>? = null
+    private var lastLyricsVideoId: String? = null
 
     /**
      * Called as the playing track changes; cheap no-op when already loaded.
@@ -403,6 +404,21 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         val key = lyricsLookupKey(
             videoId, sources, AppSettings.lyricsSourceOrder.value, AppSettings.prioritizeSyllableSync.value,
         )
+        if (lastLyricsVideoId != videoId) {
+            lastLyricsVideoId = videoId
+            lyricsFor = null
+            currentLyricsRequest = null
+            selectedLyricsSource = null
+            manualLyricsJobs.values.forEach(Job::cancel)
+            manualLyricsJobs.clear()
+            lyricsProviderResults.clear()
+            _lyricsProviderStates.value =
+                LyricsSource.entries.associateWith { LyricsProviderState.NOT_FETCHED }
+            _lyrics.value = null
+            _lyricsSource.value = null
+            _lyricsChecked.value = sources.isEmpty()
+            lyricsJob?.cancel()
+        }
         if (lyricsFor == key) return
         // The duration lands a beat after the track, and a database match needs
         // it. Turned away here rather than inside the job below: claiming the
@@ -1990,7 +2006,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            Log.w("BitChord", "topPicks failed: ${e.message}")
+            Log.w("Sonora", "topPicks failed: ${e.message}")
             null
         }
     }
@@ -2168,7 +2184,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 onSuccess()
             }.onFailure {
                 // Keep the existing history list untouched — do NOT replace it with an error
-                Log.w("BitChord", "removeFromHistory failed: ${it.message}")
+                Log.w("Sonora", "removeFromHistory failed: ${it.message}")
                 onFailure(it)
             }
         }
@@ -3729,7 +3745,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 authStore.clearTransition()
             } catch (e: Throwable) {
                 // Transition stays recorded; recovery will resume or roll back.
-                android.util.Log.e("BitChord", "account switch to $targetAccountId failed: ${e.message}")
+                android.util.Log.e("Sonora", "account switch to $targetAccountId failed: ${e.message}")
             } finally {
                 _accountSwitching.value = false
             }

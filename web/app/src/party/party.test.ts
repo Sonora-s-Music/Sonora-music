@@ -120,7 +120,7 @@ describe('invites', () => {
   });
 
   it('links to a custom server’s own invite page', () => {
-    expect(inviteUrl('ab12cd', null)).toBe('https://bitchord.kushagrasingh.in/invite/AB12CD');
+    expect(inviteUrl('ab12cd', null)).toBe('https://sonora-listen-together.onrender.com/invite/AB12CD');
     expect(inviteUrl('AB12CD', 'https://jam.example.com/')).toBe('https://jam.example.com/invite/AB12CD');
   });
 });

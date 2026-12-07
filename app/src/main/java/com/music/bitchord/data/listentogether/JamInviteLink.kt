@@ -13,13 +13,14 @@ data class ParsedJamInvite(
     val serverUrl: String? = null,
 )
 
-/** Relays a BitChord web or scheme invite from [com.music.bitchord.MainActivity] to Compose. */
+/** Relays a web or scheme invite from [com.music.bitchord.MainActivity] to Compose. */
 object JamInviteLink {
 
-    const val ORIGIN = "https://bitchord.kushagrasingh.in"
+    private const val HOST = "sonora-listen-together.onrender.com"
+    const val ORIGIN = "https://$HOST"
 
     private const val EXTRA_CONSUMED = "bitchord.jamInviteConsumed"
-    private const val HOST = "bitchord.kushagrasingh.in"
+    private const val LEGACY_HOST = "bitchord.kushagrasingh.in"
     private const val CUSTOM_SCHEME = "sonora"
     private const val LEGACY_CUSTOM_SCHEME = "bitchord"
     private const val CUSTOM_HOST = "party"
@@ -50,8 +51,8 @@ object JamInviteLink {
 
     /**
      * Parses an incoming invite:
-     * 1. bitchord://party/<CODE>?server=<SERVER>
-     * 2. https://bitchord.kushagrasingh.in/invite/<CODE>?server=<SERVER>
+     * Sonora's Render invite names the same server that serves its landing page.
+     * Legacy web invites and custom-scheme invites can carry an explicit server.
      */
     fun parseInvite(value: String?): ParsedJamInvite? {
         val uri = runCatching { URI(value ?: return null) }.getOrNull() ?: return null
@@ -68,23 +69,18 @@ object JamInviteLink {
             return ParsedJamInvite(code = code, serverUrl = server)
         }
 
-        // 2. Official web domain: https://bitchord.kushagrasingh.in/invite/<CODE>
-        if (scheme == "https" && host == HOST) {
+        if (scheme == "https" && (host == HOST || host == LEGACY_HOST)) {
             val match = INVITE_PATH.matchEntire(uri.path.orEmpty()) ?: return null
             val code = match.groupValues[1].uppercase()
-            return ParsedJamInvite(code = code, serverUrl = server)
+            return ParsedJamInvite(code = code, serverUrl = if (host == HOST) ORIGIN else server)
         }
 
         return null
     }
 
     fun url(code: String, customServer: String? = null): String {
-        val base = customServer?.trim()?.trimEnd('/')
-        return if (!base.isNullOrBlank() && !base.equals(ORIGIN, ignoreCase = true)) {
-            "$base/invite/${code.uppercase()}"
-        } else {
-            "$ORIGIN/invite/${code.uppercase()}"
-        }
+        val base = customServer?.trim()?.trimEnd('/').orEmpty().ifBlank { ORIGIN }
+        return "$base/invite/${code.uppercase()}"
     }
 
     fun schemeUrl(code: String, customServer: String? = null): String {

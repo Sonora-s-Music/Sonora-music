@@ -1943,7 +1943,7 @@ fun SettingsScreen(
         val aboutSubtitle = stringResource(R.string.settings_about_subtitle, version)
         if (section == null && searching) {
             SearchableSettingsGroup(search) {
-                row(aboutTitle, "sonora", "version", "developer", "susil kumar", "credits", "license") {
+                row(aboutTitle, "sonora", "version", "developer", "susil kumar", "credits", "license", "support", "telegram", "instagram", "update") {
                     SettingsRow(
                         icon = SfIcons.Info,
                         title = aboutTitle,

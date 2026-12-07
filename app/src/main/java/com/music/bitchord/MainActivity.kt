@@ -195,6 +195,7 @@ import com.music.bitchord.ui.screens.LibraryReplayEntry
 import com.music.bitchord.ui.screens.libraryDeviceItems
 import com.music.bitchord.ui.screens.SPOTIFY_BROWSE_ID
 import com.music.bitchord.ui.screens.libraryLinks
+import com.music.bitchord.ui.screens.PLAYLISTS_BROWSE_ID
 import com.music.bitchord.ui.screens.CACHE_FOLDER_BROWSE_ID
 import com.music.bitchord.ui.screens.ListenTogetherScreen
 import com.music.bitchord.ui.screens.PartyServerEditor
@@ -369,6 +370,14 @@ import com.music.bitchord.data.toGroup
 import com.music.bitchord.data.settings.LibraryViewType
 import com.music.bitchord.data.settings.LocalMusicSort
 import com.music.bitchord.ui.screens.AboutScreen
+import com.music.bitchord.ui.screens.DeveloperProfileScreen
+import com.music.bitchord.ui.screens.SecretMixtapeSheet
+import com.music.bitchord.ui.screens.SecretMixtapeState
+import com.music.bitchord.ui.screens.SecretMixtapeStateSaver
+import com.music.bitchord.ui.screens.SupportScreen
+import com.music.bitchord.ui.screens.closeSecretMixtape
+import com.music.bitchord.ui.screens.openSecretMixtape
+import com.music.bitchord.ui.screens.resolveExactMixtapeSong
 import com.music.bitchord.ui.screens.HomeScreen
 import com.music.bitchord.ui.screens.MixesScreen
 import com.music.bitchord.ui.screens.LibraryGridPage
@@ -912,6 +921,11 @@ private fun BitChordApp(
     // doesn't bring it back — only a fresh launch does.
     var updateDialogShown by rememberSaveable { mutableStateOf(false) }
     var showUpdateDialog by remember { mutableStateOf(false) }
+    var secretMixtape by rememberSaveable(stateSaver = SecretMixtapeStateSaver) {
+        mutableStateOf(SecretMixtapeState())
+    }
+    var secretMixtapeLoading by remember { mutableStateOf(false) }
+    var secretMixtapeError by remember { mutableStateOf<String?>(null) }
     val updateAvailable by viewModel.updateAvailable.collectAsStateWithLifecycle()
 
     /**
@@ -1059,6 +1073,7 @@ private fun BitChordApp(
     val webdavUrl by AppSettings.webdavUrl.collectAsStateWithLifecycle()
     val smbHost by AppSettings.smbHost.collectAsStateWithLifecycle()
     val librarySort by AppSettings.librarySort.collectAsStateWithLifecycle()
+    val playlistsViewType by AppSettings.playlistsViewType.collectAsStateWithLifecycle()
     // The releases those files were asked for as — read here rather than in the
     // page so the Downloads folder recomposes when one is added, the same way it
     // does when a file is.
@@ -1082,6 +1097,25 @@ private fun BitChordApp(
             browseId = playlist.browseId,
         )
     }
+    val offlinePlaylistItems = offlinePlaylists.filterNot { it.isLiked }.map { playlist ->
+        ShelfItem(
+            title = playlist.title,
+            subtitle = stringResource(R.string.local_playlist_subtitle, playlist.songs.size),
+            thumbnailUrl = playlist.songs.firstNotNullOfOrNull { it.thumbnailUrl?.takeIf(String::isNotBlank) },
+            videoId = null,
+            browseId = playlist.browseId,
+        )
+    }
+    val accountPlaylistShelf = if (signedIn) {
+        (libraryState as? UiState.Success)?.data?.shelves
+            ?.firstOrNull { it.title == YtMusicRepository.PLAYLISTS_SHELF }
+    } else {
+        null
+    }
+    val playlistsShelf = HomeShelf(
+        title = YtMusicRepository.PLAYLISTS_SHELF,
+        items = accountPlaylistShelf?.items.orEmpty() + localPlaylistItems + offlinePlaylistItems,
+    )
     // What a browse id is recorded under in Downloads.collections, when it names
     // a release downloaded whole — see BrowseTarget.downloadId. A downloaded
     // playlist's own page and its card both carry the id under the
@@ -1268,7 +1302,6 @@ private fun BitChordApp(
     val moodGenreListState = rememberLazyListState()
     val libraryListState = rememberLazyListState()
     val historyListState = rememberLazyListState()
-    val libraryShowAllGridState = rememberLazyGridState()
     val moodsGridState = rememberLazyGridState()
     val searchListState = rememberLazyListState()
     val mixesListState = rememberLazyListState()
@@ -2302,6 +2335,10 @@ private fun BitChordApp(
                 navigator.push(AppRoute.Spotify)
                 return@let
             }
+            if (id == PLAYLISTS_BROWSE_ID) {
+                navigator.push(AppRoute.LibraryShowAll(playlistsShelf))
+                return@let
+            }
             if ((id == "local:all" || id == "local:downloads") && !LocalMediaRepository.hasStoragePermission(context)) {
                 mediaPermissionLauncher.launch(mediaPermission)
             }
@@ -3127,14 +3164,16 @@ private fun BitChordApp(
                             )
                         } else if (pageRoute is AppRoute.LibraryShowAll) {
                             pageRoute.shelf.let { shelf ->
+                                val isPlaylists = shelf.title == YtMusicRepository.PLAYLISTS_SHELF
                                 LibraryGridPage(
-                                    shelf = shelf,
-                                    gridState = libraryShowAllGridState,
+                                    shelf = if (isPlaylists) playlistsShelf else shelf,
+                                    gridState = rememberLazyGridState(),
+                                    viewType = if (isPlaylists) playlistsViewType else LibraryViewType.GRID,
                                     onItemClick = onLibraryItemClick,
                                     onItemLongPress = onBrowseLongPress,
                                     // Only the Playlists shelf can grow one — see
                                     // [PlaylistShelf].
-                                    onNewPlaylist = if (shelf.title == YtMusicRepository.PLAYLISTS_SHELF) {
+                                    onNewPlaylist = if (isPlaylists) {
                                         { creatingPlaylist = true }
                                     } else {
                                         null
@@ -3237,7 +3276,23 @@ private fun BitChordApp(
                         } else if (pageRoute == AppRoute.WearOs) {
                             WearOsScreen(contentPadding = listPadding)
                         } else if (pageRoute == AppRoute.About) {
-                            AboutScreen(contentPadding = listPadding)
+                            AboutScreen(
+                                contentPadding = listPadding,
+                                onOpenSupport = { navigator.push(AppRoute.Support) },
+                                onShowUpdateDialog = { showUpdateDialog = true },
+                                onOpenDeveloper = { navigator.push(AppRoute.DeveloperProfile) },
+                            )
+                        } else if (pageRoute == AppRoute.DeveloperProfile) {
+                            DeveloperProfileScreen(
+                                contentPadding = listPadding,
+                                onOpenMixtape = {
+                                    secretMixtapeError = null
+                                    secretMixtapeLoading = false
+                                    secretMixtape = openSecretMixtape(secretMixtape)
+                                },
+                            )
+                        } else if (pageRoute == AppRoute.Support) {
+                            SupportScreen(contentPadding = listPadding)
                         } else if (pageRoute == AppRoute.DriveBackup) {
                             DriveBackupScreen(
                                 contentPadding = listPadding,
@@ -3909,7 +3964,7 @@ private fun BitChordApp(
                                 onRefresh = { viewModel.refresh(MainViewModel.Feed.LIBRARY) },
                                 pullState = libraryPull,
                                 contentPadding = listPadding,
-                                links = libraryLinks(),
+                                links = libraryLinks(signedIn),
                                 deviceItems = libraryDeviceItems(downloadedReleases) + localPlaylistItems,
                             )
                         }
@@ -4004,7 +4059,11 @@ private fun BitChordApp(
                         AppRoute.Downloads -> stringResource(R.string.downloads)
                         AppRoute.Discord -> "Discord"
                         AppRoute.History -> stringResource(R.string.history)
-                        is AppRoute.LibraryShowAll -> route.shelf.title
+                        is AppRoute.LibraryShowAll -> if (route.shelf.title == YtMusicRepository.PLAYLISTS_SHELF) {
+                            stringResource(R.string.playlists)
+                        } else {
+                            route.shelf.title
+                        }
                         is AppRoute.ArtistShelf -> route.shelf.title
                         AppRoute.Moods -> stringResource(R.string.find_your_mood)
                         AppRoute.AccountScrobbling -> stringResource(R.string.account_scrobbling)
@@ -4012,6 +4071,8 @@ private fun BitChordApp(
                         AppRoute.ListenTogether -> stringResource(R.string.listen_together)
                         AppRoute.WearOs -> stringResource(R.string.wear_os_page_title)
                         AppRoute.About -> stringResource(R.string.settings_about)
+                        AppRoute.DeveloperProfile -> stringResource(R.string.about_developer_profile)
+                        AppRoute.Support -> stringResource(R.string.support_us_title)
                         AppRoute.DriveBackup -> stringResource(R.string.drive_backup_title)
                         AppRoute.DriveDevices -> stringResource(R.string.drive_devices_title)
                         AppRoute.Equalizer -> stringResource(R.string.equalizer)
@@ -4208,12 +4269,27 @@ private fun BitChordApp(
                                     )
                                 }
                             }
-                            // Left of the account photo, and only on a Library
-                            // "Show all" grid — the same control the Downloads
-                            // folder offers (see `LocalSearchField`), adapted to
-                            // the one thing a playlist or album card carries: a
-                            // title.
+                            // Library collection pages share title sorting.
+                            // Playlists also supports a compact list layout.
                             if (route is AppRoute.LibraryShowAll) {
+                                if (route.shelf.title == YtMusicRepository.PLAYLISTS_SHELF) {
+                                    val grid = playlistsViewType == LibraryViewType.GRID
+                                    IconButton(
+                                        onClick = {
+                                            AppSettings.setPlaylistsViewType(
+                                                if (grid) LibraryViewType.LIST else LibraryViewType.GRID,
+                                            )
+                                        },
+                                    ) {
+                                        Icon(
+                                            if (grid) BitChordIcons.ListView else BitChordIcons.GridView,
+                                            contentDescription = stringResource(
+                                                if (grid) R.string.switch_to_list_view else R.string.switch_to_grid_view,
+                                            ),
+                                            tint = MaterialTheme.colorScheme.onSurface,
+                                        )
+                                    }
+                                }
                                 Box {
                                     IconButton(onClick = { librarySortMenuOpen = true }) {
                                         Icon(
@@ -5143,6 +5219,62 @@ private fun BitChordApp(
                         onDismiss = { showReplayShare = false },
                     )
                 }
+            }
+        }
+
+        // ---- Susil's secret mixtape ----
+        if (secretMixtape.isOpen) {
+            val track = secretMixtape.activeTrack
+            val unavailableMessage = stringResource(R.string.secret_mixtape_unavailable)
+            val keptMessage = stringResource(R.string.secret_mixtape_kept)
+            ModalBottomSheet(
+                onDismissRequest = {
+                    secretMixtapeLoading = false
+                    secretMixtapeError = null
+                    secretMixtape = closeSecretMixtape(secretMixtape)
+                },
+                sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+                containerColor = MaterialTheme.colorScheme.background,
+            ) {
+                SecretMixtapeSheet(
+                    track = track,
+                    isLoading = secretMixtapeLoading,
+                    errorMessage = secretMixtapeError,
+                    onPlayFavourite = play@{
+                        if (secretMixtapeLoading) return@play
+                        secretMixtapeError = null
+                        secretMixtapeLoading = true
+                        scope.launch {
+                            try {
+                                val song = if (controller == null) {
+                                    null
+                                } else {
+                                    resolveExactMixtapeSong(track.videoId)
+                                }
+                                if (song == null) {
+                                    if (secretMixtape.isOpen && secretMixtape.activeTrack.videoId == track.videoId) {
+                                        secretMixtapeError = unavailableMessage
+                                    }
+                                } else {
+                                    playRadio(
+                                        song,
+                                        QueueSource(song.title, PlaybackSourceType.SHARED_LINK, song.videoId),
+                                    )
+                                    secretMixtapeError = null
+                                    secretMixtape = closeSecretMixtape(secretMixtape)
+                                }
+                            } finally {
+                                secretMixtapeLoading = false
+                            }
+                        }
+                    },
+                    onKeepSecret = {
+                        secretMixtapeLoading = false
+                        secretMixtapeError = null
+                        secretMixtape = closeSecretMixtape(secretMixtape)
+                        showQueueNotice(keptMessage)
+                    },
+                )
             }
         }
 

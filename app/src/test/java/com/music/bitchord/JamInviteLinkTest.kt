@@ -28,6 +28,14 @@ class JamInviteLinkTest {
     }
 
     @Test
+    fun `Sonora invite links join the Render server`() {
+        val link = JamInviteLink.url("a1b2c3")
+        assertEquals("https://sonora-listen-together.onrender.com/invite/A1B2C3", link)
+        assertEquals("A1B2C3", JamInviteLink.parseInvite(link)?.code)
+        assertEquals("https://sonora-listen-together.onrender.com", JamInviteLink.parseInvite(link)?.serverUrl)
+    }
+
+    @Test
     fun `accepts query parameters without making them part of the code`() {
         assertEquals(
             "ABC123",
@@ -49,7 +57,7 @@ class JamInviteLinkTest {
     @Test
     fun `builds the canonical share URL`() {
         assertEquals(
-            "https://bitchord.kushagrasingh.in/invite/ABC123",
+            "https://sonora-listen-together.onrender.com/invite/ABC123",
             JamInviteLink.url("abc123"),
         )
     }
@@ -65,11 +73,11 @@ class JamInviteLinkTest {
             JamInviteLink.url("abc123", "https://my-party.onrender.com/"),
         )
         assertEquals(
-            "https://bitchord.kushagrasingh.in/invite/ABC123",
+            "https://sonora-listen-together.onrender.com/invite/ABC123",
             JamInviteLink.url("abc123", ""),
         )
         assertEquals(
-            "https://bitchord.kushagrasingh.in/invite/ABC123",
+            "https://sonora-listen-together.onrender.com/invite/ABC123",
             JamInviteLink.url("abc123", null),
         )
     }
@@ -131,27 +139,17 @@ class JamInviteLinkTest {
 
     @Test
     fun `invariant 1 default server generates canonical invite`() {
-        val code = "JAM001"
-        val activePartyHost = ListenTogether.defaultServer
-        val link = if (activePartyHost == ListenTogether.defaultServer) {
-            JamInviteLink.url(code, null)
-        } else {
-            JamInviteLink.url(code, activePartyHost)
-        }
-        assertEquals("https://bitchord.kushagrasingh.in/invite/JAM001", link)
+        val link = JamInviteLink.url("JAM001", JamInviteLink.ORIGIN)
+        assertEquals("https://sonora-listen-together.onrender.com/invite/JAM001", link)
     }
 
     @Test
     fun `invariant 2 custom server does not masquerade as default`() {
         val code = "JAM002"
         val customHost = "https://custom.jam.example.com"
-        val link = if (customHost == ListenTogether.defaultServer) {
-            JamInviteLink.url(code, null)
-        } else {
-            JamInviteLink.url(code, customHost)
-        }
+        val link = JamInviteLink.url(code, customHost)
         assertEquals("https://custom.jam.example.com/invite/JAM002", link)
-        assertNotEquals("https://bitchord.kushagrasingh.in/invite/JAM002", link)
+        assertNotEquals("https://sonora-listen-together.onrender.com/invite/JAM002", link)
     }
 
     @Test

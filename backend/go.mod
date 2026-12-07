@@ -1,4 +1,4 @@
-module github.com/KabirSinghBhatia/BitChord/backend
+module github.com/susil0311/Sonora-music/backend
 
 go 1.27.0
 

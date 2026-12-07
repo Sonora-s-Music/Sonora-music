@@ -1,4 +1,4 @@
-# BitChord — Listen Together
+# Sonora — Listen Together
 
 The party server behind **Listen together**: create a six-character code, share
 it, and up to five signed-in devices listen to the same thing at the same time.
@@ -127,8 +127,8 @@ handshake. Tokens are intentionally not accepted in the URL, which prevents
 them from being recorded in common HTTP access logs.
 
 A browser cannot set that header on a WebSocket, so the web player offers the
-token as a subprotocol instead: `Sec-WebSocket-Protocol: bitchord.v1,
-bitchord.token.<token>`. The server answers `bitchord.v1` and never echoes the
+token as a subprotocol instead: `Sec-WebSocket-Protocol: sonora.v1,
+sonora.token.<token>`. The server answers `sonora.v1` and never echoes the
 token. The browser's `Origin` must be in `JAM_ALLOWED_ORIGINS`.
 
 Client → server:
@@ -246,7 +246,7 @@ To keep memory, bandwidth, and latency strictly bounded:
 
 ## Deploying to Oracle Cloud (Always Free)
 
-This is what runs `https://api.bitchord.kushagrasingh.in`: one Always Free
+An alternative to Render is one Always Free
 `VM.Standard.E2.1.Micro` (1 OCPU, 1 GB) on Ubuntu 24.04 in ap-mumbai-1, with
 Caddy in front for HTTPS and WebSockets. Files are in `deploy/`.
 
@@ -261,7 +261,7 @@ Caddy in front for HTTPS and WebSockets. Files are in `deploy/`.
 4. **Install** (from a copy of `backend/` on the VM):
 
    ```sh
-   sudo DOMAIN=api.bitchord.kushagrasingh.in bash deploy/setup.sh
+   sudo DOMAIN=jam.example.com bash deploy/setup.sh
    ```
 
    It installs Go, builds the server into `/opt/bitchord-jam`, runs it as the
@@ -338,6 +338,7 @@ Every one of these is optional — `config/config.go` carries the same defaults.
 | `JAM_ALLOWED_ORIGINS` | *(none)* | Comma-separated browser Origin allowlist. Native clients send no Origin and remain supported. |
 | `JAM_TRUST_PROXY` | `false` | Read `X-Forwarded-For` for rate limiting only when a trusted proxy terminates requests. |
 | `JAM_PUBLIC_ORIGIN` | *(none)* | Public origin emitted verbatim in invite deep links, e.g. `https://party.example.com`. Set it when TLS terminates upstream and `X-Forwarded-Proto` may be rewritten or dropped along the way. |
+| `JAM_ANDROID_CERT_SHA256` | Sonora release signing certificate | Override with comma-separated SHA-256 fingerprints if distributing an APK signed with a different certificate. Use 32 colon-separated hex bytes per certificate. The server serves them at `/.well-known/assetlinks.json` for `moe.susil.sonora`. |
 | `PORT` | `8000` | Port the server listens on. |
 
 ## Layout

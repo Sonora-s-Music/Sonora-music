@@ -12,6 +12,8 @@ import android.graphics.PorterDuff
 import android.graphics.PorterDuffXfermode
 import android.graphics.RectF
 import android.graphics.Shader
+import android.icu.lang.UCharacter
+import android.icu.text.BreakIterator
 import com.music.bitchord.data.lyrics.CharGrowth
 import com.music.bitchord.data.lyrics.GrowingWord
 import com.music.bitchord.data.lyrics.LyricLine
@@ -401,8 +403,8 @@ internal class LyricsCardPainter internal constructor(
     }
 
     /**
-     * The row's text with each word at its lift, and a held word letter by
-     * letter at its swell — with, when [bloom], the glow its letters give off.
+     * The row's text with each word at its lift. A held word swells and glows
+     * one complete text cluster at a time.
      */
     private fun drawPieces(
         canvas: Canvas,
@@ -423,24 +425,30 @@ internal class LyricsCardPainter internal constructor(
         val rise = size * RISE_RATIO
         val rowStart = row.start
         val rowEnd = rowStart + text.length
+        val boundaries = row.clusterBoundaries
+        val advances = row.clusterAdvances
         fun run(from: Int, to: Int, dy: Float) {
             if (to <= from) return
-            canvas.drawText(text, from, to, placed.x + paint.measureText(text, 0, from), placed.baseline + dy, paint)
+            canvas.drawText(text, boundaries[from], boundaries[to], placed.x + advances[from], placed.baseline + dy, paint)
         }
         var cursor = 0
         timing.wordSpans.forEachIndexed { index, span ->
-            val from = maxOf(span.first, rowStart) - rowStart
-            val to = minOf(span.last + 1, rowEnd) - rowStart
+            // A cluster belongs to the timed span containing its first code unit.
+            // Both ends round up so a timing split cannot draw the cluster twice.
+            val from = maxOf(cursor, boundaries.boundaryAtOrAfter((span.first - rowStart).coerceAtLeast(0)))
+            val to = boundaries.boundaryAtOrAfter(minOf(span.last + 1, rowEnd) - rowStart)
             if (to <= from) return@forEachIndexed
             run(cursor, from, 0f)
             val grow = timing.growingAt(index)
             if (grow != null && positionMs >= grow.startMs && positionMs <= grow.restsAtMs) {
                 for (k in from until to) {
-                    val letter = rowStart + k - span.first
-                    grow.sampleInto(letter, positionMs, growth)
-                    val left = placed.x + paint.measureText(text, 0, k)
-                    val w = paint.measureText(text, k, k + 1)
-                    val cx = left + w / 2f + growth.shift * size
+                    val clusterStart = boundaries[k]
+                    val clusterEnd = boundaries[k + 1]
+                    grow.sampleInto(rowStart + clusterStart - span.first, positionMs, growth)
+                    val left = placed.x + advances[k]
+                    val w = advances[k + 1] - advances[k]
+                    val x = left + growth.shift * size
+                    val cx = x + w / 2f
                     val y = placed.baseline - growth.rise * rise
                     canvas.save()
                     canvas.scale(growth.scale, growth.scale, cx, y)
@@ -448,9 +456,9 @@ internal class LyricsCardPainter internal constructor(
                         glow.set(paint)
                         glow.alpha = (paint.alpha * growth.bloom.coerceAtMost(1f)).roundToInt()
                         glow.maskFilter = BlurMaskFilter(size * GLOW_RATIO, BlurMaskFilter.Blur.NORMAL)
-                        canvas.drawText(text, k, k + 1, cx - w / 2f, y, glow)
+                        canvas.drawText(text, clusterStart, clusterEnd, x, y, glow)
                     }
-                    canvas.drawText(text, k, k + 1, cx - w / 2f, y, paint)
+                    canvas.drawText(text, clusterStart, clusterEnd, x, y, paint)
                     canvas.restore()
                 }
             } else {
@@ -458,26 +466,20 @@ internal class LyricsCardPainter internal constructor(
             }
             cursor = to
         }
-        run(cursor, text.length, 0f)
+        run(cursor, boundaries.lastIndex, 0f)
     }
 
     /** Where [chars] characters into [row] falls, from the row's left edge. */
     private fun sweepX(row: Row, chars: Float, spans: List<IntRange>): Float {
-        val text = row.text
-        val paint = row.paint
         val at = row.start + chars
         // Within a timed piece the edge crosses its width at a steady pace.
         val piece = spans.firstOrNull { at >= it.first && at < it.last + 1 }
-        if (piece != null && piece.first >= row.start && piece.last + 1 <= row.start + text.length) {
-            val from = paint.measureText(text, 0, piece.first - row.start)
-            val to = paint.measureText(text, 0, piece.last + 1 - row.start)
+        if (piece != null && piece.first >= row.start && piece.last + 1 <= row.start + row.text.length) {
+            val from = row.advanceAt((piece.first - row.start).toFloat())
+            val to = row.advanceAt((piece.last + 1 - row.start).toFloat())
             return from + (to - from) * (at - piece.first) / (piece.last + 1 - piece.first)
         }
-        // A space between words, or a piece broken over a wrap: letter by letter.
-        val k = chars.toInt().coerceIn(0, text.length)
-        val here = paint.measureText(text, 0, k)
-        val next = paint.measureText(text, 0, (k + 1).coerceAtMost(text.length))
-        return here + (next - here) * (chars - k)
+        return row.advanceAt(chars)
     }
 }
 
@@ -531,7 +533,21 @@ internal class Row internal constructor(
     val isSub: Boolean = false,
     /** Right-to-left text, which lights whole rather than sweeping. */
     val rtl: Boolean = false,
-)
+) {
+    val clusterBoundaries by lazy { lyricCardClusterBoundaries(text, paint, rtl) }
+    val clusterAdvances by lazy {
+        FloatArray(clusterBoundaries.size) { paint.measureText(text, 0, clusterBoundaries[it]) }
+    }
+
+    /** Sweep continuously between measured cluster edges. */
+    fun advanceAt(offset: Float): Float {
+        val end = clusterBoundaries.boundaryAtOrAfter(kotlin.math.ceil(offset).toInt())
+        if (end == 0) return 0f
+        val startOffset = clusterBoundaries[end - 1]
+        val fraction = (offset - startOffset) / (clusterBoundaries[end] - startOffset)
+        return clusterAdvances[end - 1] + (clusterAdvances[end] - clusterAdvances[end - 1]) * fraction
+    }
+}
 
 /** The rows at one size, with everything needed to place them. */
 private class Plan(val rows: List<Row>, val ascent: Float) {
@@ -609,7 +625,7 @@ private fun planAt(type: Fonts, lines: List<LyricsShareLine>, size: Float, width
         fun rows(source: String, paint: Paint, height: Float, isSub: Boolean) {
             val rtl = isRtl(source)
             var cursor = 0
-            wrap(source, paint, width).forEach { piece ->
+            wrapLyricsCardText(source, paint, width, rtl).forEach { piece ->
                 val at = source.indexOf(piece, cursor).takeIf { it >= 0 } ?: cursor
                 cursor = at + piece.length
                 add(piece, paint, height, at, isSub, rtl)
@@ -626,40 +642,66 @@ private fun planAt(type: Fonts, lines: List<LyricsShareLine>, size: Float, width
 
 // ── Text ───────────────────────────────────────────────────────────────────
 
-/**
- * Greedy wrap at [width], breaking wherever the line has to.
- *
- * Not a plain word-wrap: Japanese, Chinese and Korean lyrics carry no spaces at
- * all, and a wrapper that only split on spaces would hand the whole verse to
- * `drawText` and let it run off the card. `breakText` finds the character that
- * fits, and only then is the break walked back to a space — so scripts that keep
- * their words apart lose nothing, and scripts that don't still get several lines.
- */
-private fun wrap(text: String, paint: Paint, width: Float): List<String> {
-    val source = text.trim()
-    if (source.isEmpty()) return listOf("")
-
-    val out = mutableListOf<String>()
-    var rest = source
-    while (rest.isNotEmpty()) {
-        val fit = paint.breakText(rest, true, width, null)
-        if (fit <= 0) {
-            out += rest
-            break
+/** Boundaries accepted by both Unicode segmentation and the card's text shaper. */
+internal fun lyricCardClusterBoundaries(text: String, paint: Paint, rtl: Boolean = false): IntArray {
+    val breaks = BreakIterator.getCharacterInstance(java.util.Locale.ROOT).apply { setText(text) }
+    val chars = text.toCharArray()
+    val boundaries = mutableListOf(0)
+    var offset = breaks.next()
+    while (offset in 1 until text.length) {
+        if (paint.getTextRunCursor(chars, 0, chars.size, rtl, offset, Paint.CURSOR_AT) == offset &&
+            !joinsIndicConjunct(text, offset)
+        ) {
+            boundaries += offset
         }
-        // Walk back to the last space inside the fit, but only when something
-        // still has to follow it — otherwise the fit is the whole string and
-        // cutting at the space would drop the final word.
-        val space = rest.lastIndexOf(' ', fit - 1)
-        val take = if (space > 0 && fit < rest.length) space else fit
-        if (take <= 0) {
-            out += rest
-            break
-        }
-        out += rest.substring(0, take).trimEnd()
-        rest = rest.substring(take).trimStart()
+        offset = breaks.next()
     }
-    return out.filter { it.isNotEmpty() }.ifEmpty { listOf("") }
+    if (text.isNotEmpty()) boundaries += text.length
+    return boundaries.toIntArray()
+}
+
+/** Older Android releases may expose a cursor stop after a virama. */
+private fun joinsIndicConjunct(text: String, offset: Int): Boolean {
+    if (!Character.isLetter(text.codePointAt(offset))) return false
+    val previous = text.codePointBefore(offset)
+    val beforeJoiner = offset - Character.charCount(previous)
+    val linker = if (previous == 0x200D && beforeJoiner > 0) text.codePointBefore(beforeJoiner) else previous
+    return UCharacter.getCombiningClass(linker) == 9 // Virama
+}
+
+private fun IntArray.boundaryAtOrAfter(offset: Int): Int {
+    val found = binarySearch(offset)
+    return if (found >= 0) found else (-found - 1).coerceAtMost(lastIndex)
+}
+
+/** Prefer wrapping at spaces. When a word is too wide, wrap between clusters. */
+internal fun wrapLyricsCardText(text: String, paint: Paint, width: Float, rtl: Boolean = false): List<String> {
+    val boundaries = lyricCardClusterBoundaries(text, paint, rtl)
+    val chars = text.toCharArray()
+    val rows = mutableListOf<String>()
+    fun isSpace(index: Int): Boolean =
+        index < boundaries.lastIndex &&
+            boundaries[index + 1] == boundaries[index] + 1 && text[boundaries[index]].isWhitespace()
+
+    var start = 0
+    while (start < boundaries.lastIndex) {
+        while (isSpace(start)) start++
+        if (start == boundaries.lastIndex) break
+        val from = boundaries[start]
+        val fit = from + paint.breakText(chars, from, chars.size - from, width, null)
+        var end = boundaries.boundaryAtOrAfter(fit)
+        if (boundaries[end] > fit) end--
+        end = end.coerceAtLeast(start + 1)
+        if (end < boundaries.lastIndex && !isSpace(end)) {
+            val space = (end - 1 downTo start + 1).firstOrNull(::isSpace)
+            if (space != null) end = space
+        }
+        var contentEnd = end
+        while (isSpace(contentEnd - 1)) contentEnd--
+        rows += text.substring(from, boundaries[contentEnd])
+        start = end
+    }
+    return rows.ifEmpty { listOf("") }
 }
 
 // ── Card geometry ──────────────────────────────────────────────────────────

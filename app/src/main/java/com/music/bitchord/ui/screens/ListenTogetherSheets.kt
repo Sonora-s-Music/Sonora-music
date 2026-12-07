@@ -48,11 +48,11 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import coil3.compose.AsyncImage
 import com.music.bitchord.R
 import com.music.bitchord.data.listentogether.ListenTogether
 import com.music.bitchord.data.listentogether.PartyPreview
 import com.music.bitchord.ui.components.PillTextField
+import com.music.bitchord.ui.components.ListenTogetherAvatar
 import com.music.bitchord.ui.components.QrCode
 
 /**
@@ -154,13 +154,10 @@ internal fun GlowingAvatar(
                 ),
         )
         if (url != null) {
-            AsyncImage(
-                model = url,
-                contentDescription = null,
-                modifier = Modifier
-                    .size(size)
-                    .clip(CircleShape)
-                    .border(2.dp, Color.White.copy(alpha = 0.12f), CircleShape),
+            ListenTogetherAvatar(
+                url = url,
+                size = size,
+                modifier = Modifier.border(2.dp, Color.White.copy(alpha = 0.12f), CircleShape),
             )
         } else {
             Box(
@@ -397,11 +394,7 @@ private fun StepperButton(label: String, enabled: Boolean, onClick: () -> Unit) 
 @Composable
 private fun PartySheetAvatar(url: String?, size: Dp = 40.dp) {
     if (url != null) {
-        AsyncImage(
-            model = url,
-            contentDescription = null,
-            modifier = Modifier.size(size).clip(CircleShape),
-        )
+        ListenTogetherAvatar(url, size)
     } else {
         Box(
             modifier = Modifier
@@ -502,11 +495,7 @@ internal fun MemberAvatarStack(
                 contentAlignment = Alignment.Center,
             ) {
                 if (avatar != null) {
-                    AsyncImage(
-                        model = avatar,
-                        contentDescription = null,
-                        modifier = Modifier.size(faceSize).clip(CircleShape),
-                    )
+                    ListenTogetherAvatar(avatar, faceSize)
                 } else {
                     Text(
                         text = name.take(1).uppercase(),
