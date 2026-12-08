@@ -1588,9 +1588,12 @@
     <string name="secret_mixtape_intro">Sorry, my developer likes to keep a few things private.\n\nBut his music taste? That\'s no secret.\n\nI might have uncovered a little something from his personal playlist. 🤭</string>
     <string name="secret_mixtape_play">Play His Favourite 🎵</string>
     <string name="secret_mixtape_finding_track">Finding the track…</string>
-    <string name="secret_mixtape_caption">A track from the developer\'s personal playlist.</string>
-    <string name="secret_mixtape_track_note">Liner note</string>
     <string name="secret_mixtape_lyrics_by">Lyrics by %1$s</string>
+    <string name="secret_mixtape_side">Side %1$s · No. %2$d</string>
+    <string name="about_chip_lossless">Lossless</string>
+    <string name="about_chip_lyrics">Synced lyrics</string>
+    <string name="about_chip_together">Listen Together</string>
+    <string name="about_chip_automix">AutoMix</string>
     <string name="secret_mixtape_keep">Keep the Secret</string>
     <string name="secret_mixtape_unavailable">Looks like this one’s taking a day off.</string>
     <string name="secret_mixtape_kept">Your secret’s safe with me. 🤫</string>
