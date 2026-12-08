@@ -2986,6 +2986,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             /** YouTube's own "About" blurb — see [DetailPage.description]. */
             var description: String? = null
             var descriptionEditable = false
+            var playlistAuthor: String? = null
+            var playlistTrackCount: Int? = null
             /** Artist header stats — see [DetailPage.subscriberCountText]. */
             var subscriberCountText: String? = null
             var monthlyListenerCount: String? = null
@@ -3062,6 +3064,10 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                             // title is what the user just tapped, and must not
                             // be swapped for the header's wording underneath them.
                             page.header?.let { header ->
+                                if (resolved == BrowseType.PLAYLIST) {
+                                    playlistAuthor = header.playlistAuthor
+                                    playlistTrackCount = header.trackCount
+                                }
                                 if (title.isBlank()) name = header.title
                                 // Album cards often only carry the artist, while
                                 // the page header also carries the release year.
@@ -3109,6 +3115,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                         library = library,
                         description = description,
                         descriptionEditable = descriptionEditable,
+                        playlistAuthor = playlistAuthor,
+                        playlistTrackCount = playlistTrackCount,
                         subscriberCountText = subscriberCountText,
                         monthlyListenerCount = monthlyListenerCount,
                         subscription = subscription,
@@ -3139,6 +3147,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             thumbnailUrl = thumbnailUrl,
             songs = UiState.Loading,
             type = BrowseType.PLAYLIST,
+            playlistAuthor = subtitle.takeIf { it.isNotBlank() && it != text(R.string.spotify) },
         )
         viewModelScope.launch {
             val playlistId = browseId.removePrefix(SPOTIFY_PAGE_PREFIX)
@@ -3151,9 +3160,14 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             // The list only had a thumbnail; the full-size cover replaces it
             // once this page has asked for it.
             launch {
-                val cover = runCatching { SpotifyLibrary.cover(playlistId) }.getOrNull() ?: return@launch
+                val metadata = runCatching { SpotifyLibrary.playlistMetadata(playlistId) }.getOrNull() ?: return@launch
                 _detailStack.value = _detailStack.value.map {
-                    if (it.browseId == browseId) it.copy(thumbnailUrl = cover) else it
+                    if (it.browseId == browseId) it.copy(
+                        thumbnailUrl = metadata.coverUrl ?: it.thumbnailUrl,
+                        playlistAuthor = metadata.author ?: it.playlistAuthor,
+                        description = metadata.description ?: it.description,
+                        playlistTrackCount = metadata.trackCount ?: it.playlistTrackCount,
+                    ) else it
                 }
             }
             val tracks = runCatching {
@@ -3163,6 +3177,11 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             }.getOrElse {
                 setSongs(UiState.Error(it.message ?: text(R.string.failed)))
                 return@launch
+            }
+            _detailStack.value = _detailStack.value.map {
+                if (it.browseId == browseId && it.playlistTrackCount == null) {
+                    it.copy(playlistTrackCount = tracks.size)
+                } else it
             }
             if (tracks.isEmpty()) {
                 setSongs(UiState.Error(text(R.string.spotify_empty_tracks)))

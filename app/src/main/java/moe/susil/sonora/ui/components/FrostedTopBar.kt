@@ -314,36 +314,18 @@ fun FrostedTopBar(
                         )
                     }
                 }
-            } else if (leadingBrand != null && accessory == null) {
-                val brandModifier = Modifier
-                    .align(Alignment.CenterStart)
-                    .padding(start = if (useFloatingChrome) BAR_GUTTER else 12.dp)
-                if (useFloatingChrome) {
-                    ArtworkPageBrandPill(
-                        hazeState = backButtonHazeState,
-                        modifier = brandModifier,
-                        content = leadingBrand,
-                    )
-                } else {
-                    Row(
-                        modifier = brandModifier,
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        CompositionLocalProvider(LocalContentColor provides MaterialTheme.colorScheme.onSurface) {
-                            leadingBrand()
-                        }
-                    }
-                }
             }
-            // No wordmark at the leading end: the root tabs carry it above
-            // their large heading instead (LargePageTitle in :sharedUi).
-            // The accessory takes everything from the leading gutter up to the
-            // actions, which keep their own width at the trailing end.
+            val showBrand = leadingBrand != null && onBack == null && accessory == null
+            // Reserve room for the trailing actions before measuring the brand or search field.
             val edge = if (useFloatingChrome) BAR_GUTTER else 4.dp
             Row(
                 modifier = Modifier
                     .align(Alignment.CenterEnd)
-                    .then(if (accessory != null) Modifier.fillMaxWidth().padding(start = edge) else Modifier)
+                    .then(
+                        if (accessory != null || showBrand) Modifier.fillMaxWidth().padding(
+                            start = if (showBrand && !useFloatingChrome) 12.dp else edge,
+                        ) else Modifier,
+                    )
                     // The page's gutter (the navbar keeps Apple's wider one);
                     // the pill's inset below is internal padding around the
                     // icons, not extra margin.
@@ -353,6 +335,20 @@ fun FrostedTopBar(
                 if (accessory != null) {
                     Box(Modifier.weight(1f)) {
                         AccessoryPill(content = accessory)
+                    }
+                    Spacer(Modifier.width(ACCESSORY_GAP))
+                }
+                if (showBrand && leadingBrand != null) {
+                    Box(Modifier.weight(1f)) {
+                        if (useFloatingChrome) {
+                            ArtworkPageBrandPill(hazeState = backButtonHazeState, content = leadingBrand)
+                        } else {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                CompositionLocalProvider(LocalContentColor provides MaterialTheme.colorScheme.onSurface) {
+                                    leadingBrand()
+                                }
+                            }
+                        }
                     }
                     Spacer(Modifier.width(ACCESSORY_GAP))
                 }

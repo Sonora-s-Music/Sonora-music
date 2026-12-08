@@ -2663,6 +2663,7 @@ internal fun SettingsGroup(
     footer: String? = null,
     /** Room above the card, where there is no [header] to provide it. */
     topSpacing: Dp = 26.dp,
+    headerTopSpacing: Dp = 26.dp,
     content: @Composable () -> Unit,
 ) {
     if (header != null) {
@@ -2673,7 +2674,7 @@ internal fun SettingsGroup(
             modifier = Modifier.padding(
                 start = GROUP_INSET + 4.dp,
                 end = GROUP_INSET,
-                top = 26.dp,
+                top = headerTopSpacing,
                 bottom = 8.dp,
             ),
         )

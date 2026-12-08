@@ -1132,6 +1132,8 @@ object InnertubeParser {
         /** The line under it — "Album • Artist • 2024", or a playlist's blurb. */
         val subtitle: String,
         val thumbnailUrl: String?,
+        val playlistAuthor: String? = null,
+        val trackCount: Int? = null,
     )
 
     /**
@@ -1159,6 +1161,18 @@ object InnertubeParser {
             .filter { it.isNotBlank() }
             .distinct()
             .joinToString(" • ")
+        val creditParts = HEADER_CREDIT_LINES.flatMap { field ->
+            header.o(field).runs().split('•', '·').map(String::trim)
+        }
+        val playlistAuthor = creditParts.firstOrNull {
+            it.isNotBlank() && it.lowercase(Locale.ROOT) !in TYPE_WORDS &&
+                !it.matches(TALLY) && !it.matches(YEAR) && !it.matches(DURATION)
+        }
+        val trackCount = (listOf(header.o("secondSubtitle").runs()) + creditParts)
+            .firstNotNullOfOrNull { part ->
+                PLAYLIST_TRACK_TALLY.find(part)?.groupValues?.get(1)
+                    ?.filter { it.isDigit() }?.toIntOrNull()
+            }
         return BrowseHeader(
             title = title,
             subtitle = subtitle,
@@ -1166,6 +1180,8 @@ object InnertubeParser {
             // there — so the first image under the header is the cover.
             thumbnailUrl = collectRenderers(header, "musicThumbnailRenderer").firstOrNull()
                 .o("thumbnail").a("thumbnails").best(),
+            playlistAuthor = playlistAuthor,
+            trackCount = trackCount,
         )
     }
 
@@ -1763,6 +1779,10 @@ object InnertubeParser {
     private val TALLY = Regex(
         """[\d.,]+\s*[KMB]?\s+(plays|views|likes|songs|tracks|subscribers|""" +
             """hours?|minutes?|seconds?)\b.*""",
+        RegexOption.IGNORE_CASE,
+    )
+    private val PLAYLIST_TRACK_TALLY = Regex(
+        """(?<![\p{L}\p{N}.,])([\p{Nd}]+(?:[,.'’\u00A0\u202F ][\p{Nd}]{3})*)\s+(?:songs?|tracks?)\b""",
         RegexOption.IGNORE_CASE,
     )
     /** Header words that mark a page as a release, whose rows share its credit. */

@@ -685,6 +685,9 @@ data class DetailPage(
      * fetched with a session; see [SubscriptionState].
      */
     val subscription: SubscriptionState? = null,
+    val playlistAuthor: String? = null,
+    /** The catalogue's total, which can be known before all pages arrive. */
+    val playlistTrackCount: Int? = null,
 )
 
 /**

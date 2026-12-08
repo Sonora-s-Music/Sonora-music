@@ -131,6 +131,9 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.ProcessLifecycleOwner
+import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import moe.susil.sonora.auth.DiscordLoginScreen
@@ -370,11 +373,7 @@ import moe.susil.sonora.data.toGroup
 import moe.susil.sonora.data.settings.LibraryViewType
 import moe.susil.sonora.data.settings.LocalMusicSort
 import moe.susil.sonora.ui.screens.AboutScreen
-import moe.susil.sonora.ui.screens.SecretMixtapeHost
-import moe.susil.sonora.ui.screens.SecretMixtapeState
-import moe.susil.sonora.ui.screens.SecretMixtapeStateSaver
 import moe.susil.sonora.ui.screens.SupportScreen
-import moe.susil.sonora.ui.screens.openSecretMixtape
 import moe.susil.sonora.ui.screens.HomeScreen
 import moe.susil.sonora.ui.screens.MixesScreen
 import moe.susil.sonora.ui.screens.LibraryGridPage
@@ -807,6 +806,7 @@ private fun SonoraApp(
     // three tabs, the search rows, the artist page's carousels, the release
     // page's own overflow — because only one of them can be held at a time.
     var browseActions by remember { mutableStateOf<BrowseTarget?>(null) }
+    var playlistShareId by rememberSaveable { mutableStateOf<String?>(null) }
     /** The card held to open [browseActions] — see [songMenuOrigin]. */
     var browseMenuOrigin by remember { mutableStateOf<HeldItem?>(null) }
     /** The ⋯ [browseActions] was opened from — see [songMenuAnchor]. */
@@ -918,9 +918,6 @@ private fun SonoraApp(
     // doesn't bring it back — only a fresh launch does.
     var updateDialogShown by rememberSaveable { mutableStateOf(false) }
     var showUpdateDialog by remember { mutableStateOf(false) }
-    var secretMixtape by rememberSaveable(stateSaver = SecretMixtapeStateSaver) {
-        mutableStateOf(SecretMixtapeState())
-    }
     val updateAvailable by viewModel.updateAvailable.collectAsStateWithLifecycle()
 
     /**
@@ -1905,36 +1902,61 @@ private fun SonoraApp(
             }
         }
     }
+    fun enqueueNext(c: MediaController, songs: List<Song>): Int? {
+        if (ListenTogether.state.value.inParty) {
+            val upcoming = (c.mediaItemCount - (c.currentMediaItemIndex + 1)).coerceAtLeast(0)
+            if (upcoming + songs.size > 25) {
+                showQueueNotice(context.getString(R.string.party_queue_full, 25))
+                return null
+            }
+        }
+        val current = c.currentMediaItem?.toSong()
+        val timeline = player.queue.takeIf { q -> q.size == c.mediaItemCount }
+            ?: (0 until c.mediaItemCount).map { index -> c.getMediaItemAt(index).toSong() }
+        val at = QueueCoordinator.findUserQueueInsertionIndex(
+            timeline = timeline,
+            currentIndex = c.currentMediaItemIndex,
+            isNext = true,
+        )
+        val queued = songs.map { song ->
+            song.copy(
+                radioName = current?.radioName,
+                playbackSource = current?.playbackSource ?: queueLabel,
+                playbackSourceType = current?.playbackSourceType ?: PlaybackSourceType.QUEUE,
+                playbackSourceId = current?.playbackSourceId,
+            ).asQueueEntry(QueueTier.USER_QUEUE).toMediaItem()
+        }
+        c.addMediaItems(at, queued)
+        return at
+    }
+
     val playNext: (Song) -> Unit = { song ->
         scope.launch {
             if (refusedByHost()) return@launch
-            controller?.let {
-                if (ListenTogether.state.value.inParty) {
-                    val upcoming = (it.mediaItemCount - (it.currentMediaItemIndex + 1)).coerceAtLeast(0)
-                    if (upcoming >= 25) {
-                        showQueueNotice(context.getString(R.string.party_queue_full, 25))
-                        return@launch
-                    }
-                }
-                val current = it.currentMediaItem?.toSong()
-                val timeline = player.queue.takeIf { q -> q.size == it.mediaItemCount }
-                    ?: (0 until it.mediaItemCount).map { idx -> it.getMediaItemAt(idx).toSong() }
-                val at = QueueCoordinator.findUserQueueInsertionIndex(
-                    timeline = timeline,
-                    currentIndex = it.currentMediaItemIndex,
-                    isNext = true,
-                )
-                val queued = song.copy(
-                    radioName = current?.radioName,
-                    playbackSource = current?.playbackSource ?: queueLabel,
-                    playbackSourceType = current?.playbackSourceType ?: PlaybackSourceType.QUEUE,
-                    playbackSourceId = current?.playbackSourceId,
-                ).asQueueEntry(QueueTier.USER_QUEUE)
-                it.addMediaItem(at, queued.toMediaItem())
+            val c = controller ?: return@launch
+            if (enqueueNext(c, listOf(song)) != null) {
                 showQueueNotice(context.getString(R.string.song_will_play_next))
             }
         }
     }
+
+    val playSecretMixtape: (List<Song>) -> Boolean = play@{ songs ->
+        val c = controller ?: return@play false
+        if (refusedByHost()) return@play false
+        if (!c.isCommandAvailable(Player.COMMAND_CHANGE_MEDIA_ITEMS) ||
+            !c.isCommandAvailable(Player.COMMAND_SEEK_TO_MEDIA_ITEM) ||
+            !c.isCommandAvailable(Player.COMMAND_PLAY_PAUSE) ||
+            (c.playbackState == Player.STATE_IDLE && !c.isCommandAvailable(Player.COMMAND_PREPARE))
+        ) return@play false
+
+        // Insert at the playhead boundary so the previous track and upcoming queue are kept.
+        val index = enqueueNext(c, songs) ?: return@play false
+        c.seekToDefaultPosition(index)
+        if (c.playbackState == Player.STATE_IDLE) c.prepare()
+        c.play()
+        true
+    }
+
     val onSongSwipe: (Song) -> Unit = { song ->
         if (AppSettings.swipeToPlayNext.value) playNext(song) else addToQueue(song)
     }
@@ -2606,6 +2628,10 @@ private fun SonoraApp(
             )
         }
     }
+    var homeGreetingSeed by rememberSaveable { mutableIntStateOf(kotlin.random.Random.nextInt()) }
+    LifecycleEventEffect(Lifecycle.Event.ON_START, lifecycleOwner = ProcessLifecycleOwner.get()) {
+        homeGreetingSeed++
+    }
     // The story has its own soundtrack: whatever was playing stops for it, and
     // stays stopped after, rather than coming back in under the last card.
     LaunchedEffect(yearStoryOpen) { if (yearStoryOpen) controller?.pause() }
@@ -3275,9 +3301,7 @@ private fun SonoraApp(
                                 contentPadding = listPadding,
                                 onOpenSupport = { navigator.push(AppRoute.Support) },
                                 onShowUpdateDialog = { showUpdateDialog = true },
-                                onOpenMixtape = {
-                                    secretMixtape = openSecretMixtape(secretMixtape)
-                                },
+                                onPlayMixtape = playSecretMixtape,
                             )
                         } else if (pageRoute == AppRoute.Support) {
                             SupportScreen(contentPadding = listPadding)
@@ -3658,8 +3682,8 @@ private fun SonoraApp(
                                 onMoodsShowAll = { navigator.push(AppRoute.Moods) },
                                 // Nothing on Home is seen while the greeting covers it.
                                 artworkMotion = artworkMotion,
-                                replayYear = replayYearBadge,
                                 greetingName = savedNickname.ifBlank { account?.name.orEmpty() },
+                                greetingSeed = homeGreetingSeed,
                                 onTopPickLongPress = { pick ->
                                     pick.browseId?.let { browseId ->
                                         onShelfLongPress(
@@ -4110,24 +4134,32 @@ private fun SonoraApp(
                         else -> null
                     },
                     modifier = Modifier.align(Alignment.TopCenter),
-                    // Only on the Search tab itself, not on anything pushed over it.
+                    // The Sonora wordmark and Recap belong to the Home root.
                     leadingBrand = if (
                         selectedTab == TAB_HOME && route == null && detail == null && selectedMoodGenre == null
                     ) {
                         {
-                            Image(
-                                painter = painterResource(R.drawable.ic_sonora_logo),
-                                contentDescription = null,
-                                modifier = Modifier.size(22.dp),
-                            )
-                            Spacer(Modifier.width(8.dp))
-                            Text(
-                                text = stringResource(R.string.app_name),
-                                style = MaterialTheme.typography.titleMedium,
-                                fontWeight = FontWeight.Bold,
-                                color = LocalContentColor.current,
-                                maxLines = 1,
-                            )
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Image(
+                                    painter = painterResource(R.drawable.ic_sonora_logo),
+                                    contentDescription = null,
+                                    modifier = Modifier.size(22.dp),
+                                )
+                                Spacer(Modifier.width(8.dp))
+                                Text(
+                                    text = stringResource(R.string.app_name),
+                                    style = MaterialTheme.typography.titleMedium,
+                                    fontWeight = FontWeight.Bold,
+                                    color = LocalContentColor.current,
+                                    maxLines = 1,
+                                    overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f, fill = false),
+                                )
+                                replayYearBadge?.let {
+                                    Spacer(Modifier.width(8.dp))
+                                    moe.susil.sonora.ui.screens.ReplayYearButton(it, height = 22.dp)
+                                }
+                            }
                         }
                     } else null,
                     accessory = if (
@@ -5190,6 +5222,31 @@ private fun SonoraApp(
             }
         }
 
+        playlistShareId?.let { id ->
+            val page = detailStack.lastOrNull { it.browseId == id && it.type == BrowseType.PLAYLIST }
+            val songs = (page?.songs as? UiState.Success)?.data
+            if (page != null && songs != null) {
+                val total = page.playlistTrackCount
+                moe.susil.sonora.ui.replay.PlaylistShareSheet(
+                    data = moe.susil.sonora.ui.replay.PlaylistPosterData(
+                        title = page.title,
+                        author = page.playlistAuthor ?: account?.name?.takeIf {
+                            page.descriptionEditable && !id.startsWith("local:")
+                        },
+                        description = page.description,
+                        coverUrl = page.thumbnailUrl ?: songs.firstNotNullOfOrNull { it.thumbnailUrl },
+                        trackCount = maxOf(songs.size, total ?: 0),
+                        countIsComplete = total != null ||
+                            (page.continuation == null && !id.startsWith(SPOTIFY_PAGE_PREFIX)),
+                        tracks = songs.take(moe.susil.sonora.ui.replay.PLAYLIST_PREVIEW_TRACKS),
+                    ),
+                    onDismiss = { playlistShareId = null },
+                )
+            } else {
+                LaunchedEffect(id) { playlistShareId = null }
+            }
+        }
+
         // ---- Share the Replay ----
         if (showReplayShare) {
             replay.summary?.takeUnless { it.isEmpty }?.let { summary ->
@@ -5212,20 +5269,6 @@ private fun SonoraApp(
                 }
             }
         }
-
-        // ---- Susil's secret mixtape ----
-        SecretMixtapeHost(
-            state = secretMixtape,
-            onStateChange = { secretMixtape = it },
-            hasController = controller != null,
-            onPlayRadio = { song ->
-                playRadio(
-                    song,
-                    QueueSource(song.title, PlaybackSourceType.SHARED_LINK, song.videoId),
-                )
-            },
-            onKeptNotice = showQueueNotice,
-        )
 
         // ---- Replay year story ----
         // Mounted over the window like the Replay story, for the same reason.
@@ -5616,6 +5659,17 @@ private fun SonoraApp(
                             }
                             context.startActivity(Intent.createChooser(sendIntent, target.title))
                             browseActions = null
+                        }
+                    },
+                onShareImage = target.browseId
+                    ?.takeIf { id ->
+                        !target.fromCard && target.type == BrowseType.PLAYLIST &&
+                            detailStack.any { it.browseId == id && it.songs is UiState.Success }
+                    }
+                    ?.let { id ->
+                        {
+                            browseActions = null
+                            playlistShareId = id
                         }
                     },
                 isPinned = pinnableId != null && pinnableId in pinnedPlaylists,

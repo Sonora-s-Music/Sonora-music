@@ -607,6 +607,16 @@ class SourcesTest {
     }
 
     @Test
+    fun `bundled extensions appear on upgrades and retain their opt-in settings`() {
+        val qobuz = SourceConfig(kind = SourceKind.QOBUZ_EXTENSION, enabled = true)
+        val sources = SourceRegistry.sourcesForInit(listOf(qobuz), forceJioSaavnOff = false)
+
+        assertEquals(qobuz, sources.single { it.kind == SourceKind.QOBUZ_EXTENSION })
+        assertFalse(sources.single { it.kind == SourceKind.LOSSLESS_FLAC_EXTENSION }.enabled)
+        assertFalse(sources.single { it.kind == SourceKind.MORNYE_JIOSAAVN }.enabled)
+    }
+
+    @Test
     fun `the opt-in migration disables JioSaavn once for existing installs`() {
         val previouslyEnabled = SourceConfig(kind = SourceKind.JIOSAAVN, enabled = true)
 

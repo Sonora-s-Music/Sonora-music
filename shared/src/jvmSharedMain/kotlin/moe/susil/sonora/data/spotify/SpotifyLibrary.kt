@@ -31,6 +31,13 @@ data class SpotifyPlaylist(
     val imageUrl: String?,
 )
 
+data class SpotifyPlaylistMetadata(
+    val coverUrl: String?,
+    val author: String? = null,
+    val description: String? = null,
+    val trackCount: Int? = null,
+)
+
 data class SpotifyTrack(
     val id: String,
     val title: String,
@@ -149,12 +156,12 @@ object SpotifyLibrary {
     }
 
     /**
-     * The playlist's cover at its largest. The library list only carries a
+     * The playlist's metadata and its largest cover. The library list only carries a
      * thumbnail, which looks soft once it fills a playlist page's header, so
      * the page asks for the real image after it opens.
      */
-    suspend fun cover(playlistId: String): String? = withContext(Dispatchers.IO) {
-        if (playlistId == LIKED_ID) return@withContext LIKED_COVER
+    suspend fun playlistMetadata(playlistId: String): SpotifyPlaylistMetadata = withContext(Dispatchers.IO) {
+        if (playlistId == LIKED_ID) return@withContext SpotifyPlaylistMetadata(LIKED_COVER)
         val variables = buildJsonObject {
             put("uri", "spotify:playlist:$playlistId")
             put("offset", 0)
@@ -162,7 +169,13 @@ object SpotifyLibrary {
             put("enableWatchFeedEntrypoint", false)
         }
         val root = gql("fetchPlaylist", PLAYLIST, variables, authHeaders())
-        largestSource(root.obj("data")?.obj("playlistV2")?.obj("images"))
+        val playlist = root.obj("data")?.obj("playlistV2")
+        SpotifyPlaylistMetadata(
+            coverUrl = largestSource(playlist?.obj("images")),
+            author = playlist?.obj("ownerV2")?.obj("data")?.str("name")?.takeIf(String::isNotBlank),
+            description = playlist?.str("description")?.takeIf(String::isNotBlank),
+            trackCount = playlist?.obj("content")?.int("totalCount")?.takeIf { it >= 0 },
+        )
     }
 
     private fun likedPage(headers: Map<String, String>, offset: Int): Triple<List<SpotifyTrack>, Int, Int> {

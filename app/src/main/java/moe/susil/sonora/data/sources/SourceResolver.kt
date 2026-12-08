@@ -1157,7 +1157,7 @@ object SourceResolver {
             // duration is not enough when the wrong recording is only a
             // second away. Treat it as this source missing and retain the
             // known-correct fallback.
-            if (source.kind == SourceKind.JIOSAAVN &&
+            if ((source.kind == SourceKind.JIOSAAVN || source.kind == SourceKind.MORNYE_JIOSAAVN) &&
                 TrackMatcher.hasConflictingAlbums(matches, matchOn)
             ) {
                 val canonical = TrackMatcher.uniquelyMostCreditedCloseMatch(matches, matchOn)

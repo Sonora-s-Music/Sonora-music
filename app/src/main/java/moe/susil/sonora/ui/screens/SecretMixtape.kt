@@ -1,62 +1,51 @@
 package moe.susil.sonora.ui.screens
 
 import android.provider.Settings
-import androidx.compose.animation.AnimatedVisibility
+import android.widget.Toast
 import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.spring
-import androidx.compose.animation.EnterTransition
-import androidx.compose.animation.ExitTransition
-import androidx.compose.animation.expandVertically
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.shrinkVertically
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.BottomSheetDefaults
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.Surface
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.SheetState
+import androidx.compose.material3.SheetValue
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
+import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
-import androidx.compose.runtime.saveable.Saver
-import androidx.compose.runtime.saveable.listSaver
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.geometry.CornerRadius
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
@@ -65,10 +54,10 @@ import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil3.compose.AsyncImage
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import moe.susil.sonora.R
 import moe.susil.sonora.data.YtMusicRepository
@@ -77,168 +66,41 @@ import moe.susil.sonora.data.model.CARD_ART_PX
 import moe.susil.sonora.data.model.Song
 import moe.susil.sonora.data.model.artworkAt
 import moe.susil.sonora.data.settings.AppSettings
-import moe.susil.sonora.ui.components.PAGE_GUTTER
 import moe.susil.sonora.ui.haptics.Haptic
 import moe.susil.sonora.ui.haptics.rememberHaptics
 import moe.susil.sonora.ui.icons.SfIcons
-import moe.susil.sonora.ui.theme.AccentRed
-import java.util.concurrent.ConcurrentHashMap
-import kotlin.random.Random
 
-internal data class SecretMixtapeTrack(
-    val title: String,
-    val artist: String? = null,
-    val videoId: String,
-    val url: String,
-    val note: String? = null,
-    val lyricsBy: String? = null,
-    val introPosition: Int? = null,
+internal const val FEATURED_MIXTAPE_VIDEO_ID = "zVyo8I1Fe-c"
+
+private val MixtapeEncore = listOf(
+    Song("lkMHudxfO0M", "Naan Un", "A.R. Rahman, Arijit Singh, Chinmayi", null),
+    Song("-nBQFsq9UjQ", "Mudhal Mazhai", "Harris Jayaraj, R. Prasanna, Hariharan, Mahathi", null),
 )
 
-internal val SecretMixtapeTracks: List<SecretMixtapeTrack> = listOf(
-    SecretMixtapeTrack(
-        title = "Munbe Vaa",
-        artist = "A.R. Rahman, Shreya Ghoshal, Naresh Iyer",
-        videoId = "_Z6wxp-WPjw",
-        url = "https://music.youtube.com/watch?v=_Z6wxp-WPjw",
-        note = "He has a soft spot. I've got the receipts. \uD83E\uDD2D",
-        lyricsBy = "Vaali",
-        introPosition = 1,
-    ),
-    SecretMixtapeTrack(
-        title = "Naan Un",
-        artist = "A.R. Rahman, Arijit Singh, Chinmayi Sripada",
-        videoId = "lkMHudxfO0M",
-        url = "https://music.youtube.com/watch?v=lkMHudxfO0M",
-        note = "He picked this one himself. I\u2019m choosing to read into it. \uD83D\uDE09",
-        lyricsBy = "Madhan Karky",
-    ),
-    SecretMixtapeTrack(
-        title = "Enna Oru Enna Oru",
-        artist = "Thaman S, Karthik",
-        videoId = "3rxR3EFBczQ",
-        url = "https://music.youtube.com/watch?v=3rxR3EFBczQ",
-        lyricsBy = "Na. Muthukumar",
-    ),
-    SecretMixtapeTrack(
-        title = "Putaapu Gang",
-        artist = "Anirudh Ravichander, Thamizh Aadhavan",
-        videoId = "t8Udy3Qm7LI",
-        url = "https://music.youtube.com/watch?v=t8Udy3Qm7LI",
-        lyricsBy = "Thamizh Aadhavan",
-    ),
-    SecretMixtapeTrack(
-        title = "Oru Paarvaiyil",
-        artist = "Yuvan Shankar Raja, Ranjith Govind",
-        videoId = "dEppEN9N11E",
-        url = "https://music.youtube.com/watch?v=dEppEN9N11E",
-        lyricsBy = "Na. Muthukumar",
-    ),
-    SecretMixtapeTrack(
-        title = "Putham Puthu",
-        videoId = "xYnPknPmz_A",
-        url = "https://music.youtube.com/watch?v=xYnPknPmz_A",
-    ),
-    SecretMixtapeTrack(
-        title = "Ennamo Yeadho",
-        artist = "Harris Jayaraj, Aalap Raju, Prashanthini, Emcee Jesz, Sricharan",
-        videoId = "CTQvEx3ajJA",
-        url = "https://music.youtube.com/watch?v=CTQvEx3ajJA",
-        lyricsBy = "Madhan Karky",
-        introPosition = 2,
-    ),
-    SecretMixtapeTrack(
-        title = "Hosanna",
-        artist = "A.R. Rahman, Vijay Prakash, Suzanne D'Mello, Blaaze",
-        videoId = "VuhgLQUE0aQ",
-        url = "https://music.youtube.com/watch?v=VuhgLQUE0aQ",
-        lyricsBy = "Thamarai, Blaaze",
-        introPosition = 3,
-    ),
-)
+private suspend fun fetchMixtapeSong(videoId: String): Song? =
+    YtMusicRepository.trackLinks(videoId).getOrNull()?.takeIf { it.videoId == videoId }
 
-private val mixtapeIntroIndices = SecretMixtapeTracks.indices
-    .filter { SecretMixtapeTracks[it].introPosition != null }
-    .sortedBy { SecretMixtapeTracks[it].introPosition }
-private val mixtapeShuffleIndices = SecretMixtapeTracks.indices - mixtapeIntroIndices.toSet()
-
-internal data class SecretMixtapeState(
-    val isOpen: Boolean = false,
-    val activeTrackIndex: Int = 0,
-    // Null during the ordered intro. An empty list starts a new shuffle cycle.
-    val remainingTrackIndices: List<Int>? = null,
-) {
-    val activeTrack: SecretMixtapeTrack
-        get() = SecretMixtapeTracks[activeTrackIndex.mod(SecretMixtapeTracks.size)]
-}
-
-internal val SecretMixtapeStateSaver: Saver<SecretMixtapeState, Any> = listSaver(
-    save = { listOf(it.isOpen, it.activeTrackIndex, it.remainingTrackIndices?.toIntArray() ?: false) },
-    restore = {
-        val savedOrder = it[2]
-        SecretMixtapeState(
-            isOpen = it[0] as Boolean,
-            activeTrackIndex = if (savedOrder is Int) 0 else it[1] as Int,
-            remainingTrackIndices = (savedOrder as? IntArray)
-                ?.filter { index -> index in mixtapeShuffleIndices },
-        )
-    },
-)
-
-internal fun openSecretMixtape(state: SecretMixtapeState): SecretMixtapeState =
-    openSecretMixtape(state, Random.Default)
-
-internal fun openSecretMixtape(state: SecretMixtapeState, random: Random): SecretMixtapeState {
-    if (state.isOpen) return state
-    val remaining = state.remainingTrackIndices ?: return state.copy(isOpen = true)
-    val order = remaining.ifEmpty {
-        val shuffled = mixtapeShuffleIndices.shuffled(random)
-        if (shuffled.first() == state.activeTrackIndex) shuffled.drop(1) + shuffled.first() else shuffled
-    }
-    return state.copy(
-        isOpen = true,
-        activeTrackIndex = order.first(),
-        remainingTrackIndices = order.drop(1),
-    )
-}
-
-internal fun closeSecretMixtape(state: SecretMixtapeState): SecretMixtapeState =
-    state.copy(isOpen = false)
-
-internal fun closePlayedSecretMixtape(
-    state: SecretMixtapeState,
-    random: Random = Random.Default,
-): SecretMixtapeState {
-    if (state.remainingTrackIndices != null) return closeSecretMixtape(state)
-
-    val nextIntroIndex = mixtapeIntroIndices.getOrNull(mixtapeIntroIndices.indexOf(state.activeTrackIndex) + 1)
-    return if (nextIntroIndex != null) {
-        state.copy(isOpen = false, activeTrackIndex = nextIntroIndex)
-    } else {
-        state.copy(isOpen = false, remainingTrackIndices = mixtapeShuffleIndices.shuffled(random))
-    }
-}
-
-/**
- * Resolves the exact track metadata and verifies that a stream is playable
- * before touching Sonora's active playback queue.
- */
 internal suspend fun resolveExactMixtapeSong(
     videoId: String,
-    fetchSong: suspend (String) -> Song? = { id ->
-        YtMusicRepository.trackLinks(id).getOrNull()
-    },
-    verifyStream: suspend (String) -> Boolean = { id ->
-        runCatching { StreamResolver.resolve(id).isNotBlank() }.getOrDefault(false)
-    },
-): Song? {
-    val song = fetchSong(videoId)?.takeIf { it.videoId == videoId } ?: return null
-    return if (verifyStream(song.videoId)) song else null
+    fetchSong: suspend (String) -> Song? = ::fetchMixtapeSong,
+    verifyStream: suspend (String) -> Boolean = { StreamResolver.resolve(it).isNotBlank() },
+): Song? = try {
+    val song = fetchSong(videoId)?.takeIf { it.videoId == videoId }
+    song?.takeIf { verifyStream(it.videoId) }
+} catch (cancelled: CancellationException) {
+    throw cancelled
+} catch (_: Exception) {
+    null
 }
 
-private val mixtapeMetadataCache = ConcurrentHashMap<String, Song>()
-
-internal val SheetCornerShape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
+private val ProfileSheetColors = darkColorScheme(
+    surface = Color(0xFF0D0A0B),
+    surfaceVariant = Color(0xFF20191C),
+    onSurface = Color(0xFFFFF8FA),
+    onSurfaceVariant = Color(0xFFC4B9BD),
+    outline = Color(0xFF716369),
+    error = Color(0xFFFFB4B8),
+)
 
 @Composable
 internal fun rememberMixtapeReduceMotion(): Boolean {
@@ -246,413 +108,227 @@ internal fun rememberMixtapeReduceMotion(): Boolean {
     val appReduceAnimation by AppSettings.reduceAnimation.collectAsStateWithLifecycle()
     val systemAnimationsOff = remember(context) {
         runCatching {
-            Settings.Global.getFloat(
-                context.contentResolver,
-                Settings.Global.ANIMATOR_DURATION_SCALE,
-                1f,
-            ) == 0f
+            Settings.Global.getFloat(context.contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f) == 0f
         }.getOrDefault(false)
     }
     return appReduceAnimation || systemAnimationsOff
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
-internal fun SecretMixtapeHost(
-    state: SecretMixtapeState,
-    onStateChange: (SecretMixtapeState) -> Unit,
-    hasController: Boolean,
-    onPlayRadio: (Song) -> Unit,
-    onKeptNotice: (String) -> Unit,
+internal fun AboutProfileModal(
+    onDismiss: () -> Unit,
+    sheetState: SheetState,
+    content: @Composable ColumnScope.() -> Unit,
 ) {
-    if (!state.isOpen) return
-
-    val track = state.activeTrack
-    val unavailableMessage = stringResource(R.string.secret_mixtape_unavailable)
-    val keptMessage = stringResource(R.string.secret_mixtape_kept)
-    val scope = rememberCoroutineScope()
-    val currentState by rememberUpdatedState(state)
-    val currentOnStateChange by rememberUpdatedState(onStateChange)
-
-    var isLoading by remember(track.videoId) { mutableStateOf(false) }
-    var errorMessage by remember(track.videoId) { mutableStateOf<String?>(null) }
-
-    val dismissMixtape: (SecretMixtapeState) -> Unit = { closedState ->
-        isLoading = false
-        errorMessage = null
-        currentOnStateChange(closedState)
+    MaterialTheme(colorScheme = ProfileSheetColors) {
+        ModalBottomSheet(
+            onDismissRequest = onDismiss,
+            sheetState = sheetState,
+            shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
+            containerColor = ProfileSheetColors.surface,
+            contentColor = ProfileSheetColors.onSurface,
+            tonalElevation = 0.dp,
+            dragHandle = { BottomSheetDefaults.DragHandle(color = ProfileSheetColors.outline) },
+            content = content,
+        )
     }
-
-    SecretMixtapeModalSheet(
-        track = track,
-        isLoading = isLoading,
-        errorMessage = errorMessage,
-        onPlayFavourite = play@{ onPlayStarted ->
-            if (isLoading) return@play
-            errorMessage = null
-            isLoading = true
-            scope.launch {
-                try {
-                    val song = if (!hasController) {
-                        null
-                    } else {
-                        resolveExactMixtapeSong(track.videoId)
-                    }
-                    if (song == null) {
-                        if (currentState.isOpen && currentState.activeTrack.videoId == track.videoId) {
-                            errorMessage = unavailableMessage
-                        }
-                    } else if (currentState.isOpen && currentState.activeTrack.videoId == track.videoId) {
-                        onPlayRadio(song)
-                        errorMessage = null
-                        onPlayStarted()
-                    }
-                } finally {
-                    isLoading = false
-                }
-            }
-        },
-        onKeepSecret = {
-            dismissMixtape(closeSecretMixtape(currentState))
-            onKeptNotice(keptMessage)
-        },
-        onPlayed = { dismissMixtape(closePlayedSecretMixtape(currentState)) },
-        onDismiss = { dismissMixtape(closeSecretMixtape(currentState)) },
-    )
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-internal fun SecretMixtapeModalSheet(
-    track: SecretMixtapeTrack,
-    isLoading: Boolean,
-    errorMessage: String?,
-    onPlayFavourite: (onPlayStarted: () -> Unit) -> Unit,
-    onKeepSecret: () -> Unit,
-    onPlayed: () -> Unit,
+internal fun SecretMixtapeSheet(
     onDismiss: () -> Unit,
+    onPlayMixtape: (List<Song>) -> Boolean,
 ) {
-    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val state = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val reduceMotion = rememberMixtapeReduceMotion()
-    var closing by remember(track.videoId) { mutableStateOf(false) }
-    val currentOnDismiss by rememberUpdatedState(onDismiss)
-    val currentOnKeepSecret by rememberUpdatedState(onKeepSecret)
-    val currentOnPlayed by rememberUpdatedState(onPlayed)
+    val haptics = rememberHaptics()
+    val playMixtape by rememberUpdatedState(onPlayMixtape)
+    val dismiss by rememberUpdatedState(onDismiss)
+    var featuredSong by remember { mutableStateOf<Song?>(null) }
+    val encoreMetadata = remember { mutableStateMapOf<String, Song>() }
+    var loading by remember { mutableStateOf(false) }
+    var unavailable by remember { mutableStateOf(false) }
+    var closing by remember { mutableStateOf(false) }
 
-    val dismissWithAnimation: (() -> Unit) -> Unit = { onHidden ->
+    LaunchedEffect(Unit) {
+        featuredSong = fetchMixtapeSong(FEATURED_MIXTAPE_VIDEO_ID)
+    }
+    MixtapeEncore.forEach { track ->
+        LaunchedEffect(track.videoId) {
+            fetchMixtapeSong(track.videoId)?.let { encoreMetadata[track.videoId] = it }
+        }
+    }
+
+    fun hide() {
+        if (closing) return
+        closing = true
+        if (reduceMotion) {
+            dismiss()
+        } else {
+            scope.launch {
+                try {
+                    state.hide()
+                } finally {
+                    // A simultaneous swipe or Back may interrupt the hide animation.
+                    dismiss()
+                }
+            }
+        }
+    }
+
+    AboutProfileModal(onDismiss = {
         if (!closing) {
             closing = true
-            if (reduceMotion) {
-                onHidden()
-            } else {
-                scope.launch {
-                    runCatching { sheetState.hide() }
-                }.invokeOnCompletion {
-                    onHidden()
-                }
-            }
+            dismiss()
         }
-    }
-
-    ModalBottomSheet(
-        onDismissRequest = {
-            if (!closing) {
-                closing = true
-                currentOnDismiss()
-            }
-        },
-        sheetState = sheetState,
-        shape = SheetCornerShape,
-        containerColor = MaterialTheme.colorScheme.surface,
-        tonalElevation = 0.dp,
-    ) {
-        SecretMixtapeSheet(
-            track = track,
-            isLoading = isLoading,
-            errorMessage = errorMessage,
-            reduceMotion = reduceMotion,
-            onPlayFavourite = {
-                if (!closing && !isLoading) {
-                    onPlayFavourite {
-                        dismissWithAnimation { currentOnPlayed() }
-                    }
-                }
-            },
-            onKeepSecret = {
-                dismissWithAnimation { currentOnKeepSecret() }
-            },
-        )
-    }
-}
-
-@Composable
-internal fun SecretMixtapeSheet(
-    track: SecretMixtapeTrack,
-    isLoading: Boolean,
-    errorMessage: String?,
-    onPlayFavourite: () -> Unit,
-    onKeepSecret: () -> Unit,
-    modifier: Modifier = Modifier,
-    reduceMotion: Boolean = rememberMixtapeReduceMotion(),
-    fetchTrackMetadata: suspend (String) -> Song? = { id ->
-        YtMusicRepository.trackLinks(id).getOrNull()
-    },
-) {
-    val colors = MaterialTheme.colorScheme
-    val haptics = rememberHaptics()
-
-    var resolvedSong by remember(track.videoId) {
-        mutableStateOf(mixtapeMetadataCache[track.videoId])
-    }
-    LaunchedEffect(track.videoId) {
-        if (resolvedSong == null) {
-            val fetched = runCatching { fetchTrackMetadata(track.videoId) }.getOrNull()
-            if (fetched != null && fetched.videoId == track.videoId) {
-                mixtapeMetadataCache[track.videoId] = fetched
-                resolvedSong = fetched
-            }
-        }
-    }
-
-    Column(
-        modifier = modifier
-            .fillMaxWidth()
-            .verticalScroll(rememberScrollState())
-            .padding(horizontal = PAGE_GUTTER)
-            .padding(top = 4.dp, bottom = 12.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-    ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
+    }, sheetState = state) {
+        val colors = MaterialTheme.colorScheme
+        Column(
+            modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState())
+                .padding(start = 24.dp, end = 24.dp, bottom = 24.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             Box(
-                modifier = Modifier.size(42.dp).clip(CircleShape)
-                    .background(AccentRed.copy(alpha = 0.1f)),
+                modifier = Modifier.size(44.dp).background(Color(0xFF32171F), CircleShape),
                 contentAlignment = Alignment.Center,
             ) {
-                Icon(SfIcons.Lock, null, Modifier.size(20.dp), tint = AccentRed)
+                Icon(SfIcons.Lock, null, Modifier.size(20.dp), tint = Color(0xFFFF98A9))
             }
-            Column(
-                modifier = Modifier.weight(1f),
-                verticalArrangement = Arrangement.spacedBy(2.dp),
-            ) {
+            Text(
+                stringResource(R.string.secret_mixtape_title),
+                style = MaterialTheme.typography.headlineSmall,
+                modifier = Modifier.semantics { heading() },
+            )
+            Text(stringResource(R.string.secret_mixtape_subtitle), style = MaterialTheme.typography.titleSmall)
+            Text(
+                stringResource(R.string.secret_mixtape_intro),
+                style = MaterialTheme.typography.bodyMedium,
+                color = colors.onSurfaceVariant,
+            )
+            FeaturedSongCard(featuredSong?.artworkAt(CARD_ART_PX), reduceMotion)
+            Text(
+                stringResource(R.string.secret_mixtape_caption),
+                style = MaterialTheme.typography.bodyMedium,
+                color = Color(0xFFFFA9B7),
+            )
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(
-                    text = stringResource(R.string.secret_mixtape_title),
-                    style = MaterialTheme.typography.headlineSmall,
+                    stringResource(R.string.secret_mixtape_encore),
+                    style = MaterialTheme.typography.labelLarge,
+                    color = colors.onSurfaceVariant,
                     modifier = Modifier.semantics { heading() },
                 )
-                Text(
-                    text = stringResource(R.string.secret_mixtape_subtitle),
-                    style = MaterialTheme.typography.labelMedium,
-                    color = colors.onSurfaceVariant,
-                )
-            }
-        }
-        Text(
-            text = stringResource(R.string.secret_mixtape_intro),
-            style = MaterialTheme.typography.bodyMedium,
-            color = colors.onSurfaceVariant,
-            modifier = Modifier.fillMaxWidth().padding(top = 12.dp),
-        )
-
-        Spacer(Modifier.height(16.dp))
-        SecretMixtapeTrackCard(track, resolvedSong, reduceMotion)
-
-        AnimatedVisibility(
-            visible = errorMessage != null,
-            enter = if (reduceMotion) EnterTransition.None else fadeIn() + expandVertically(),
-            exit = if (reduceMotion) ExitTransition.None else fadeOut() + shrinkVertically(),
-        ) {
-            errorMessage?.let { message ->
-                Text(
-                    text = message,
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = colors.error,
-                    modifier = Modifier.padding(top = 12.dp).semantics { liveRegion = LiveRegionMode.Polite },
-                )
-            }
-        }
-
-        Spacer(Modifier.height(16.dp))
-        Button(
-            onClick = {
-                haptics.play(Haptic.Tap)
-                onPlayFavourite()
-            },
-            enabled = !isLoading,
-            modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp),
-        ) {
-            if (isLoading) {
-                CircularProgressIndicator(
-                    color = colors.onSurfaceVariant,
-                    strokeWidth = 2.dp,
-                    modifier = Modifier.size(ButtonDefaults.IconSize),
-                )
-            } else {
-                Icon(SfIcons.Play, contentDescription = null, modifier = Modifier.size(ButtonDefaults.IconSize))
-            }
-            Spacer(Modifier.width(ButtonDefaults.IconSpacing))
-            Text(
-                text = stringResource(
-                    when {
-                        isLoading -> R.string.secret_mixtape_finding_track
-                        errorMessage != null -> R.string.try_again
-                        else -> R.string.secret_mixtape_play
-                    },
-                ),
-                textAlign = TextAlign.Center,
-                modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
-            )
-        }
-
-        TextButton(
-            onClick = {
-                haptics.play(Haptic.Tap)
-                onKeepSecret()
-            },
-            enabled = !isLoading,
-            colors = ButtonDefaults.textButtonColors(contentColor = colors.onSurfaceVariant),
-            modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
-        ) {
-            Text(stringResource(R.string.secret_mixtape_keep), textAlign = TextAlign.Center)
-        }
-    }
-}
-
-@Composable
-private fun SecretMixtapeTrackCard(
-    track: SecretMixtapeTrack,
-    song: Song?,
-    reduceMotion: Boolean,
-) {
-    val colors = MaterialTheme.colorScheme
-    val artworkUrl = song?.artworkAt(CARD_ART_PX)
-
-    val appear = remember(track.videoId) { Animatable(if (reduceMotion) 1f else 0f) }
-    LaunchedEffect(track.videoId, reduceMotion) {
-        if (!reduceMotion) appear.animateTo(1f, spring(dampingRatio = 0.5f, stiffness = 200f))
-    }
-
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .graphicsLayer {
-                val reveal = if (reduceMotion) 1f else appear.value
-                alpha = reveal.coerceIn(0f, 1f)
-                translationY = (1f - reveal) * 28.dp.toPx()
-            },
-        verticalArrangement = Arrangement.spacedBy(10.dp),
-    ) {
-        Surface(
-            shape = RoundedCornerShape(22.dp),
-            color = colors.surfaceVariant,
-            border = BorderStroke(1.dp, colors.outlineVariant),
-            modifier = Modifier.fillMaxWidth(),
-        ) {
-            Column(
-                modifier = Modifier
-                    .background(
-                        Brush.verticalGradient(listOf(AccentRed.copy(alpha = 0.12f), colors.surfaceVariant)),
-                    )
-                    .padding(12.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
-                Surface(shape = GroupShape, color = colors.surface) {
-                    Column(
-                        modifier = Modifier.fillMaxWidth().padding(12.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(12.dp),
-                        ) {
-                            Box(
-                                modifier = Modifier.size(54.dp).clip(RoundedCornerShape(10.dp))
-                                    .background(colors.surfaceVariant),
-                                contentAlignment = Alignment.Center,
-                            ) {
-                                Icon(
-                                    imageVector = SfIcons.MusicNote,
-                                    contentDescription = null,
-                                    tint = colors.onSurfaceVariant,
-                                    modifier = Modifier.size(22.dp),
-                                )
-                                if (artworkUrl != null) {
-                                    AsyncImage(
-                                        model = artworkUrl,
-                                        contentDescription = null,
-                                        contentScale = ContentScale.Crop,
-                                        modifier = Modifier.matchParentSize(),
-                                    )
-                                }
-                            }
-                            Column(
-                                modifier = Modifier.weight(1f),
-                                verticalArrangement = Arrangement.spacedBy(2.dp),
-                            ) {
-                                Text(track.title, style = MaterialTheme.typography.titleMedium)
-                                val artist = track.artist ?: song?.artist?.takeIf { it.isNotBlank() }
-                                if (artist != null) {
-                                    Text(
-                                        text = artist,
-                                        style = MaterialTheme.typography.bodyMedium,
-                                        color = colors.onSurfaceVariant,
-                                    )
-                                }
-                            }
-                        }
-                        track.lyricsBy?.let { lyricist ->
-                            Text(
-                                text = stringResource(R.string.secret_mixtape_lyrics_by, lyricist),
-                                style = MaterialTheme.typography.labelMedium,
-                                color = colors.onSurfaceVariant,
-                            )
-                        }
+                MixtapeEncore.forEach { track ->
+                    Column {
+                        Text(track.title, style = MaterialTheme.typography.titleSmall)
+                        Text(track.artist, style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
                     }
                 }
-                CassetteWindow(Modifier.align(Alignment.CenterHorizontally))
             }
-        }
-
-        if (track.note != null) {
-            LinerNote(modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)) {
+            if (unavailable) {
                 Text(
-                    text = track.note,
+                    stringResource(R.string.secret_mixtape_unavailable),
+                    color = colors.error,
                     style = MaterialTheme.typography.bodyMedium,
-                    color = colors.onSurfaceVariant,
+                    modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
                 )
+            }
+            Button(
+                onClick = {
+                    if (!loading && !closing) {
+                        haptics.play(Haptic.Tick)
+                        loading = true
+                        unavailable = false
+                        scope.launch {
+                            try {
+                                val song = resolveExactMixtapeSong(FEATURED_MIXTAPE_VIDEO_ID, fetchSong = { id ->
+                                    featuredSong ?: fetchMixtapeSong(id)
+                                })
+                                if (!closing && state.targetValue != SheetValue.Hidden) {
+                                    val encore = MixtapeEncore.map { encoreMetadata[it.videoId] ?: it }
+                                    if (song != null && playMixtape(listOf(song) + encore)) hide() else unavailable = true
+                                }
+                            } finally {
+                                loading = false
+                            }
+                        }
+                    }
+                },
+                enabled = !loading && !closing,
+                colors = ButtonDefaults.buttonColors(containerColor = colors.onSurface, contentColor = colors.surface),
+                modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp),
+            ) {
+                Text(
+                    stringResource(if (loading) R.string.secret_mixtape_finding_track else R.string.secret_mixtape_play),
+                    modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+                )
+            }
+            OutlinedButton(
+                onClick = {
+                    if (!closing) {
+                        haptics.play(Haptic.Tick)
+                        Toast.makeText(context, R.string.secret_mixtape_kept, Toast.LENGTH_SHORT).show()
+                        hide()
+                    }
+                },
+                enabled = !closing,
+                border = BorderStroke(1.dp, colors.outline),
+                colors = ButtonDefaults.outlinedButtonColors(contentColor = colors.onSurface),
+                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
+            ) {
+                Text(stringResource(R.string.secret_mixtape_keep))
             }
         }
     }
 }
 
 @Composable
-private fun CassetteWindow(modifier: Modifier = Modifier) {
+private fun FeaturedSongCard(artworkUrl: String?, reduceMotion: Boolean) {
+    val appear = remember { Animatable(if (reduceMotion) 1f else 0f) }
+    LaunchedEffect(reduceMotion) {
+        if (reduceMotion) appear.snapTo(1f) else appear.animateTo(1f, tween(240, delayMillis = 75))
+    }
     val colors = MaterialTheme.colorScheme
-    Surface(
-        shape = CircleShape,
-        color = colors.surface,
-        border = BorderStroke(1.dp, colors.outlineVariant),
-        modifier = modifier,
+    Row(
+        modifier = Modifier.fillMaxWidth().graphicsLayer {
+            alpha = appear.value
+            translationY = (1f - appear.value) * 8.dp.toPx()
+        }.clip(RoundedCornerShape(20.dp))
+            .background(Brush.linearGradient(listOf(Color(0xFF2C171E), colors.surfaceVariant)))
+            .padding(14.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(14.dp),
     ) {
-        Canvas(Modifier.size(width = 116.dp, height = 34.dp)) {
-            val radius = minOf(9.dp.toPx(), size.width / 6, size.height / 2)
-            val leftReel = Offset(radius * 2, center.y)
-            val rightReel = Offset(size.width - leftReel.x, center.y)
-            val tapeHeight = radius * 0.85f
-            drawRoundRect(
-                color = AccentRed.copy(alpha = 0.5f),
-                topLeft = Offset(leftReel.x, center.y - tapeHeight / 2),
-                size = Size(rightReel.x - leftReel.x, tapeHeight),
-                cornerRadius = CornerRadius(tapeHeight / 2),
-            )
-            for (reel in listOf(leftReel, rightReel)) {
-                drawCircle(colors.surfaceVariant, radius, reel)
-                drawCircle(colors.onSurfaceVariant, radius, reel, style = Stroke(1.dp.toPx()))
-                drawCircle(colors.onSurfaceVariant, radius / 3, reel)
+        Box(
+            modifier = Modifier.size(68.dp).clip(RoundedCornerShape(12.dp)).background(colors.surface),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(SfIcons.MusicNote, null, Modifier.size(22.dp), tint = colors.onSurfaceVariant)
+            if (artworkUrl != null) {
+                AsyncImage(
+                    model = artworkUrl,
+                    contentDescription = null,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.matchParentSize(),
+                )
             }
+        }
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+            Text(stringResource(R.string.secret_mixtape_song), style = MaterialTheme.typography.titleMedium)
+            Text(
+                stringResource(R.string.secret_mixtape_artists),
+                style = MaterialTheme.typography.bodyMedium,
+                color = colors.onSurfaceVariant,
+            )
+            Text(
+                stringResource(R.string.secret_mixtape_lyricist),
+                style = MaterialTheme.typography.labelMedium,
+                color = colors.onSurfaceVariant,
+            )
         }
     }
 }

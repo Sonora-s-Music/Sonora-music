@@ -3,10 +3,9 @@ package moe.susil.sonora.ui.screens
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
-import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.snap
-import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
@@ -50,8 +49,8 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.SheetValue
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
@@ -72,6 +71,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalAccessibilityManager
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.res.painterResource
@@ -86,10 +86,12 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import moe.susil.sonora.BuildConfig
 import moe.susil.sonora.R
 import moe.susil.sonora.data.AppUpdateChecker
+import moe.susil.sonora.data.model.Song
 import moe.susil.sonora.ui.haptics.Haptic
 import moe.susil.sonora.ui.haptics.rememberHaptics
 import moe.susil.sonora.ui.icons.SfIcons
@@ -98,7 +100,8 @@ import moe.susil.sonora.ui.theme.AccentRed
 private const val LICENSE_URL = "https://github.com/susil0311/Sonora-music/blob/main/LICENSE"
 private const val TELEGRAM_URL = "https://t.me/mikey3op"
 private const val INSTAGRAM_URL = "https://www.instagram.com/susil.archive_"
-private const val CURIOUS_AVATAR_TAPS = 3
+private const val AVATAR_HINT_TIMEOUT_MS = 4_000L
+private const val MIXTAPE_REVEAL_DELAY_MS = 650L
 
 private enum class UpdateCheckStatus { IDLE, CHECKING, UP_TO_DATE, ERROR }
 
@@ -107,13 +110,14 @@ fun AboutScreen(
     contentPadding: PaddingValues,
     onOpenSupport: () -> Unit,
     onShowUpdateDialog: () -> Unit,
-    onOpenMixtape: () -> Unit,
+    onPlayMixtape: (List<Song>) -> Boolean,
     modifier: Modifier = Modifier,
 ) {
     val colors = MaterialTheme.colorScheme
     val uriHandler = LocalUriHandler.current
     val haptics = rememberHaptics()
     var showDeveloper by rememberSaveable { mutableStateOf(false) }
+    var showMixtape by rememberSaveable { mutableStateOf(false) }
 
     AboutPage(contentPadding, modifier) {
         AboutHero()
@@ -154,7 +158,7 @@ fun AboutScreen(
                 subtitle = stringResource(R.string.about_feed_developer_subtitle),
                 titleMaxLines = Int.MAX_VALUE,
                 modifier = Modifier.background(
-                    Brush.horizontalGradient(listOf(AccentRed.copy(alpha = 0.10f), colors.surfaceVariant)),
+                    Brush.horizontalGradient(listOf(AccentRed.copy(alpha = 0.06f), colors.surfaceVariant)),
                 ),
                 onClick = {
                     haptics.play(Haptic.Tap)
@@ -163,7 +167,10 @@ fun AboutScreen(
             )
         }
 
-        SettingsGroup(header = stringResource(R.string.about_credits_header)) {
+        SettingsGroup(
+            header = stringResource(R.string.about_credits_header),
+            headerTopSpacing = 20.dp,
+        ) {
             SettingsRow(
                 icon = SfIcons.Info,
                 title = stringResource(R.string.about_license_title),
@@ -194,12 +201,16 @@ fun AboutScreen(
 
     if (showDeveloper) {
         DeveloperProfileSheet(
-            onDismiss = { showDeveloper = false },
-            onRevealMixtape = {
+            onDismiss = {
+                showMixtape = false
                 showDeveloper = false
-                onOpenMixtape()
             },
+            mixtapeOpen = showMixtape,
+            onRevealMixtape = { showMixtape = true },
         )
+        if (showMixtape) {
+            SecretMixtapeSheet(onDismiss = { showMixtape = false }, onPlayMixtape = onPlayMixtape)
+        }
     }
 }
 
@@ -215,10 +226,10 @@ private fun AboutHero() {
         BoxWithConstraints(
             modifier = Modifier.fillMaxWidth().background(
                 Brush.verticalGradient(listOf(AccentRed.copy(alpha = 0.10f), colors.surface)),
-            ).padding(16.dp),
+            ).padding(horizontal = 16.dp, vertical = 13.dp),
         ) {
             val stacked = maxWidth < 272.dp || LocalDensity.current.fontScale > 1.3f
-            Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 if (stacked) {
                     Column(
                         modifier = Modifier.fillMaxWidth(),
@@ -485,85 +496,98 @@ private fun AboutLibraries() {
 @Composable
 private fun DeveloperProfileSheet(
     onDismiss: () -> Unit,
+    mixtapeOpen: Boolean,
     onRevealMixtape: () -> Unit,
 ) {
-    val colors = MaterialTheme.colorScheme
     val uriHandler = LocalUriHandler.current
     val haptics = rememberHaptics()
     val reduceMotion = rememberMixtapeReduceMotion()
-    var avatarTapCount by rememberSaveable { mutableIntStateOf(0) }
-    val avatarScale = remember { Animatable(1f) }
-    val progress = avatarTapCount / CURIOUS_AVATAR_TAPS.toFloat()
-    val ringSweep by animateFloatAsState(
-        targetValue = progress * 360f,
-        animationSpec = if (reduceMotion) snap() else tween(230),
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val accessibility = LocalAccessibilityManager.current
+    var avatarTapCount by remember { mutableIntStateOf(0) }
+    val ringAlpha by animateFloatAsState(
+        targetValue = when (avatarTapCount) {
+            1 -> 0.66f
+            2 -> 0.92f
+            else -> 0.34f
+        },
+        animationSpec = if (reduceMotion) snap() else tween(210),
         label = "avatarRing",
     )
-    LaunchedEffect(avatarTapCount, reduceMotion) {
-        if (reduceMotion) {
-            avatarScale.snapTo(1f)
-        } else if (avatarTapCount in 1 until CURIOUS_AVATAR_TAPS) {
-            avatarScale.snapTo(0.92f)
-            avatarScale.animateTo(1f, spring(dampingRatio = 0.55f, stiffness = 450f))
+    LaunchedEffect(avatarTapCount, mixtapeOpen) {
+        when {
+            mixtapeOpen -> avatarTapCount = 0
+            avatarTapCount == 1 -> {
+                delay(accessibility?.calculateRecommendedTimeoutMillis(
+                    originalTimeoutMillis = AVATAR_HINT_TIMEOUT_MS,
+                    containsText = true,
+                    containsControls = true,
+                ) ?: AVATAR_HINT_TIMEOUT_MS)
+                avatarTapCount = 0
+            }
+            avatarTapCount == 2 -> {
+                delay(MIXTAPE_REVEAL_DELAY_MS)
+                if (sheetState.targetValue == SheetValue.Expanded) onRevealMixtape()
+            }
         }
     }
 
-    ModalBottomSheet(
-        onDismissRequest = onDismiss,
-        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-        shape = SheetCornerShape,
-        containerColor = colors.surface,
-        tonalElevation = 0.dp,
-    ) {
+    AboutProfileModal(onDismiss = onDismiss, sheetState = sheetState) {
+        val colors = MaterialTheme.colorScheme
         Column(
             modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState())
                 .padding(horizontal = 24.dp).padding(bottom = 20.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
             Box(
-                modifier = Modifier.size(106.dp)
-                    .sonoraGlow(alpha = 0.16f + progress * 0.22f),
+                modifier = Modifier.size(100.dp),
                 contentAlignment = Alignment.Center,
             ) {
                 Canvas(Modifier.size(92.dp)) {
-                    val stroke = Stroke(2.dp.toPx())
-                    drawCircle(colors.outlineVariant, style = stroke)
-                    drawArc(AccentRed, -90f, ringSweep, useCenter = false, style = stroke)
+                    val stroke = Stroke(1.5.dp.toPx())
+                    drawCircle(
+                        AccentRed.copy(alpha = ringAlpha),
+                        radius = (size.minDimension - stroke.width) / 2,
+                        style = stroke,
+                    )
                 }
                 Box(
                     modifier = Modifier.size(82.dp).clip(CircleShape).clickable(
+                        enabled = avatarTapCount < 2 && !mixtapeOpen,
                         role = Role.Button,
                         onClickLabel = stringResource(R.string.about_avatar_action),
                     ) {
-                        if (avatarTapCount < CURIOUS_AVATAR_TAPS) {
+                        if (avatarTapCount < 2 && !mixtapeOpen) {
                             avatarTapCount++
-                            val revealed = avatarTapCount == CURIOUS_AVATAR_TAPS
-                            haptics.play(if (revealed) Haptic.Expand else Haptic.Tick)
-                            if (revealed) onRevealMixtape()
+                            haptics.play(if (avatarTapCount == 2) Haptic.Tap else Haptic.Tick)
                         }
                     },
                 ) {
                     DeveloperAvatar(
                         size = 82.dp,
                         contentDescription = stringResource(R.string.about_developer_avatar_cd),
-                        modifier = Modifier.graphicsLayer {
-                            scaleX = avatarScale.value
-                            scaleY = avatarScale.value
-                        },
                     )
                 }
             }
-            if (avatarTapCount > 0) {
+            Crossfade(
+                targetState = avatarTapCount,
+                animationSpec = if (reduceMotion) snap() else tween(180),
+                modifier = Modifier.fillMaxWidth().padding(bottom = 12.dp)
+                    .semantics { liveRegion = LiveRegionMode.Polite },
+                label = "avatarTeaser",
+            ) { taps ->
                 Text(
                     text = stringResource(
-                        if (avatarTapCount == 1) R.string.about_avatar_hint_first
-                        else R.string.about_avatar_hint_second,
+                        when (taps) {
+                            1 -> R.string.about_avatar_hint_first
+                            2 -> R.string.about_avatar_hint_second
+                            else -> R.string.about_avatar_subtitle
+                        },
                     ),
                     style = MaterialTheme.typography.labelLarge,
                     color = colors.onSurfaceVariant,
                     textAlign = TextAlign.Center,
-                    modifier = Modifier.padding(bottom = 10.dp)
-                        .semantics { liveRegion = LiveRegionMode.Polite },
+                    modifier = Modifier.fillMaxWidth(),
                 )
             }
             Text(

@@ -209,4 +209,55 @@
     <string name="queue_add_all_to_playlist">全部添加到播放列表</string>
     <string name="mixes_yours">你的混音</string>
     <string name="mixes_none">暂无混音。继续收听，YouTube Music 会为你生成混音。</string>
+    <string name="greeting_named">%1$s, %2$s</string>
+    <string-array name="greetings_morning">
+        <item>早上好</item>
+        <item>起床啦</item>
+        <item>先来杯咖啡</item>
+        <item>出发吧</item>
+        <item>新的开始</item>
+    </string-array>
+    <string-array name="greetings_afternoon">
+        <item>下午好</item>
+        <item>饭后时光</item>
+        <item>一天过半</item>
+        <item>依然精神</item>
+        <item>嗨</item>
+    </string-array>
+    <string-array name="greetings_evening">
+        <item>晚上好</item>
+        <item>黄金时刻</item>
+        <item>放松一下</item>
+        <item>该歇歇了</item>
+        <item>灯光调暗</item>
+    </string-array>
+    <string-array name="greetings_night">
+        <item>熬夜中</item>
+        <item>夜猫子时间</item>
+        <item>还没睡</item>
+        <item>挑灯夜战</item>
+        <item>睡觉可以等等</item>
+    </string-array>
+    <string-array name="home_quotes">
+        <item>切歌请适度。</item>
+        <item>今日预报：百分百好歌概率。</item>
+        <item>戴上耳机，世界静音。</item>
+        <item>制作这张歌单时，没有一首歌被跳过。</item>
+        <item>有些日子一首歌就够，有些日子要四十首。</item>
+        <item>你的品味很棒，我们确认过了。</item>
+        <item>音量调大，烦恼调小。</item>
+        <item>这不是一阵子，这是歌单。</item>
+        <item>跳舞吧，就当随机播放在看着你。</item>
+        <item>先喝口水，再按播放。</item>
+        <item>人生苦短，别听烂歌单。</item>
+        <item>再听一首。好吧，再一首。</item>
+        <item>音乐：比心理咨询便宜，还有节拍。</item>
+        <item>某个地方，有首歌正等着成为你的最爱。</item>
+        <item>吸气，按播放，呼气。</item>
+        <item>AUX 线相信你。</item>
+        <item>植物听音乐长得更好，人也一样。</item>
+        <item>邻居打来电话，想知道这首歌叫什么。</item>
+        <item>每个美好的日子都有它的配乐。</item>
+        <item>像没人在听一样唱吧，虽然可能有人在听。</item>
+    </string-array>
 </resources>

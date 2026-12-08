@@ -4,9 +4,43 @@ import kotlinx.serialization.json.Json
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class PlaylistDescriptionTest {
+
+    @Test
+    fun `playlist header keeps the curator separate from the catalogue total`() {
+        val response = Json.parseToJsonElement(
+            """
+            { "header": { "musicResponsiveHeaderRenderer": {
+              "title": { "runs": [{ "text": "Late Night Drives" }] },
+              "straplineTextOne": { "runs": [{ "text": "21 Savage" }] },
+              "subtitle": { "runs": [{ "text": "Playlist" }] },
+              "secondSubtitle": { "runs": [{ "text": "1,234 songs • 42 hours" }] }
+            } } }
+            """,
+        )
+        val header = InnertubeParser.parseBrowseHeader(response)
+        assertEquals("21 Savage", header?.playlistAuthor)
+        assertEquals(1234, header?.trackCount)
+    }
+
+    @Test
+    fun `playlist header does not guess a total from views or duration`() {
+        val response = Json.parseToJsonElement(
+            """
+            { "header": { "musicDetailHeaderRenderer": {
+              "title": { "runs": [{ "text": "Favourites" }] },
+              "subtitle": { "runs": [{ "text": "Playlist • Sonora • 12K views" }] },
+              "secondSubtitle": { "runs": [{ "text": "42 minutes" }] }
+            } } }
+            """,
+        )
+        val header = InnertubeParser.parseBrowseHeader(response)
+        assertEquals("Sonora", header?.playlistAuthor)
+        assertNull(header?.trackCount)
+    }
 
     @Test
     fun `parses playlist description from shelf, header, and editable playlist header`() {

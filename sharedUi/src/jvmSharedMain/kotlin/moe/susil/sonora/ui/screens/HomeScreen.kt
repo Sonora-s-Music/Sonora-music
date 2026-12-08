@@ -8,7 +8,7 @@ import org.jetbrains.compose.resources.painterResource
 import org.jetbrains.compose.resources.DrawableResource
 import androidx.compose.foundation.Image
 import org.jetbrains.compose.resources.stringResource
-import androidx.compose.ui.platform.LocalDensity
+import org.jetbrains.compose.resources.stringArrayResource
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -157,10 +157,9 @@ fun HomeScreen(
     onMoodsShowAll: () -> Unit = {},
     /** Whether the Top Picks and mood artwork may animate — see [LocalArtworkMotion]. */
     artworkMotion: Boolean = true,
-    /** The Replay year story's button beside the wordmark, or null for none. See [ReplayYearButton]. */
-    replayYear: ReplayYearBadge? = null,
     /** Saved listener name used for the personalized Home greeting, or null/blank for fallback. */
     greetingName: String? = null,
+    greetingSeed: Int = 0,
 ) {
     // Top Picks' pictures and motion wait for the feed — see LocalArtworkImages.
     val feedReady = state !is UiState.Loading
@@ -193,7 +192,7 @@ fun HomeScreen(
             },
         ) {
             if (title != null) {
-                item { HomeTitle(title = title, replayYear = replayYear, greetingName = greetingName) }
+                item { HomeTitle(greetingName = greetingName, seed = greetingSeed) }
             }
             if (!signedIn && onSignIn != null) {
                 item {
@@ -456,66 +455,57 @@ fun CompactTrackRow(
     }
 }
 
-/**
- * Listen now's large heading, with the wordmark stacked above it.
- *
- * Only the home tab carries it — the top bar no longer shows the logo, so this
- * is where the app's mark lives. Its height is taken from the heading's own
- * font size rather than a fixed dp, so the two keep their proportion under the
- * system font scale.
- */
 @Composable
 private fun HomeTitle(
-    title: String,
-    replayYear: ReplayYearBadge? = null,
-    greetingName: String? = null,
-    modifier: Modifier = Modifier,
+    greetingName: String?,
+    seed: Int,
 ) {
     val greetingStyle = MaterialTheme.typography.headlineMedium.copy(
         fontSize = 24.sp,
         lineHeight = 30.sp,
         fontWeight = FontWeight.W700,
     )
-    val badgeHeight = with(LocalDensity.current) { (greetingStyle.fontSize * 0.9f).toDp() }
-    val namedTemplate = stringResource(Res.string.home_greeting_named, "__NAME__")
-    val fallbackGreeting = stringResource(Res.string.home_greeting_fallback)
+    val hour = remember(seed) { java.time.LocalTime.now().hour }
+    val greetings = stringArrayResource(
+        when (hour) {
+            in 5..11 -> Res.array.greetings_morning
+            in 12..16 -> Res.array.greetings_afternoon
+            in 17..21 -> Res.array.greetings_evening
+            else -> Res.array.greetings_night
+        },
+    )
+    val greeting = greetings[Math.floorMod(seed, greetings.size)]
+    val namedTemplate = stringResource(Res.string.greeting_named, greeting, "__NAME__")
+    val lines = stringArrayResource(Res.array.home_quotes)
+    val line = lines[Math.floorMod(seed * 7 + 3, lines.size)]
     val textMeasurer = rememberTextMeasurer()
 
-    Column(modifier = modifier.padding(horizontal = PAGE_GUTTER, vertical = 8.dp)) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(bottom = 10.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween,
-        ) {
-            BoxWithConstraints(modifier = Modifier.weight(1f)) {
-                val maxWidthPx = constraints.maxWidth
-                val resolvedName = resolveHomeGreetingName(greetingName) { full ->
-                    val candidate = namedTemplate.replace("__NAME__", full)
-                    textMeasurer.measure(
-                        text = AnnotatedString(candidate),
-                        style = greetingStyle,
-                        maxLines = 1,
-                    ).size.width <= maxWidthPx
-                }
-                val greetingText = if (resolvedName != null) {
-                    stringResource(Res.string.home_greeting_named, resolvedName)
-                } else {
-                    fallbackGreeting
-                }
-                Text(
-                    text = greetingText,
-                    style = greetingStyle,
-                    color = MaterialTheme.colorScheme.onBackground,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
-            if (replayYear != null) {
-                Spacer(Modifier.width(14.dp))
-                ReplayYearButton(replayYear, height = badgeHeight)
-            }
+    BoxWithConstraints(
+        modifier = Modifier.fillMaxWidth()
+            .padding(horizontal = PAGE_GUTTER)
+            .padding(top = 8.dp, bottom = 18.dp),
+    ) {
+        val maxWidthPx = constraints.maxWidth
+        val resolvedName = resolveHomeGreetingName(greetingName) { full ->
+            textMeasurer.measure(
+                text = AnnotatedString(namedTemplate.replace("__NAME__", full)),
+                style = greetingStyle,
+                maxLines = 1,
+            ).size.width <= maxWidthPx
+        }
+        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Text(
+                text = if (resolvedName == null) greeting else namedTemplate.replace("__NAME__", resolvedName),
+                style = greetingStyle,
+                color = MaterialTheme.colorScheme.onBackground,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Text(
+                text = line,
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
         }
     }
 }

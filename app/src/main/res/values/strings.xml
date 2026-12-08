@@ -83,6 +83,15 @@
         <item quantity="one">%1$d song</item>
         <item quantity="other">%1$d songs</item>
     </plurals>
+    <string name="playlist_share_image">Share as image</string>
+    <string name="playlist_share_byline">Playlist by %1$s</string>
+    <string name="playlist_share_unknown_author">Playlist author unknown</string>
+    <string name="playlist_share_preview">%1$s playlist image, %2$s</string>
+    <string name="playlist_export_failed">Couldn’t export the playlist image</string>
+    <plurals name="playlist_tracks_loaded">
+        <item quantity="one">%d track loaded</item>
+        <item quantity="other">%d tracks loaded</item>
+    </plurals>
     <plurals name="track_count_plural">
         <item quantity="one">%1$d track</item>
         <item quantity="other">%1$d tracks</item>
@@ -1556,9 +1565,6 @@
     <string name="about_developer_name" translatable="false">Susil Kumar</string>
     <string name="about_developer_role">Creator &amp; Lead Developer</string>
     <string name="about_developer_avatar_cd">Photo of Susil Kumar</string>
-    <string name="about_avatar_action">Tap avatar</string>
-    <string name="about_avatar_hint_first">Curious? Cute. Tap me again. 😉</string>
-    <string name="about_avatar_hint_second">One more tap. I saved you a song.</string>
     <string name="about_person_behind_sonora">Person behind Sonora</string>
     <string name="about_developer_profile">Developer profile</string>
     <string name="about_developer_bio">I\'m Susil. I built Sonora for late-night listening, singing along, and playing that one song until your friends beg you to skip it.</string>
@@ -1587,18 +1593,25 @@
     <string name="support_cta">Buy a Pizzaa for Me! 🍕</string>
     <string name="support_security_note">Secure Payment with UPI</string>
     <string name="support_upi_copied">UPI ID copied: %1$s</string>
-    <string name="secret_mixtape_title">Susil\'s secret mixtape</string>
-    <string name="secret_mixtape_subtitle">Psst… looking for the creator of Sonora?</string>
-    <string name="secret_mixtape_intro">My developer made me promise to keep his favorites a secret. He\'s strict like that. But one song for you? I\'ll risk it. 😉</string>
-    <string name="secret_mixtape_play">Play his favourite 🎵</string>
-    <string name="secret_mixtape_finding_track">Getting his favourite ready…</string>
-    <string name="secret_mixtape_lyrics_by">Lyrics by %1$s</string>
-    <string name="secret_mixtape_side">Side %1$s · No. %2$d</string>
     <string name="about_chip_lossless">Lossless</string>
     <string name="about_chip_lyrics">Synced lyrics</string>
     <string name="about_chip_together">Listen Together</string>
     <string name="about_chip_automix">AutoMix</string>
+    <string name="about_avatar_action">Tap avatar</string>
+    <string name="about_avatar_subtitle">Behind the music, there\'s a developer. ❤️</string>
+    <string name="about_avatar_hint_first">Curious? Cute. Tap me again. 😉</string>
+    <string name="about_avatar_hint_second">One more tap. I saved you a song. ❤️</string>
+    <string name="secret_mixtape_title">Susil\'s Secret Mixtape 💌</string>
+    <string name="secret_mixtape_subtitle">Psst... looking for the creator of Sonora? 👀</string>
+    <string name="secret_mixtape_intro">My developer made me promise to keep his favourite songs a secret. He\'s pretty strict about that. But one song for you? I think I can risk it. 😉</string>
+    <string name="secret_mixtape_song" translatable="false">Munbe Vaa</string>
+    <string name="secret_mixtape_artists" translatable="false">A.R. Rahman, Shreya Ghoshal, Naresh Iyer</string>
+    <string name="secret_mixtape_lyricist">Lyrics by Vaali</string>
+    <string name="secret_mixtape_encore">Also on the mixtape</string>
+    <string name="secret_mixtape_caption">He has a soft spot. I\'ve got the receipts. 🤭</string>
+    <string name="secret_mixtape_play">Play his favourite 🎵</string>
+    <string name="secret_mixtape_finding_track">Getting his favourite ready.</string>
     <string name="secret_mixtape_keep">Keep our secret</string>
-    <string name="secret_mixtape_unavailable">The tape\'s being shy. Give it another try?</string>
+    <string name="secret_mixtape_unavailable">Munbe Vaa is unavailable right now. Try again in a moment.</string>
     <string name="secret_mixtape_kept">Deal. You\'re my favourite accomplice. 🤫</string>
 </resources>

@@ -2,6 +2,7 @@ package moe.susil.sonora.data.sources
 
 import android.content.Context
 import android.content.SharedPreferences
+import android.content.res.AssetManager
 import android.net.Uri
 import android.util.Log
 import moe.susil.sonora.auth.EncryptedPrefs
@@ -38,8 +39,13 @@ data class SourceConfig(
     /** What the user called it. Blank falls back to the server's host, or the kind's own label. */
     val label: String = "",
     val baseUrl: String = "",
-    /** JioSaavn is opt-in because catalogue matches can select the wrong recording. */
-    val enabled: Boolean = kind != SourceKind.JIOSAAVN,
+    /** Third-party bundled sources are opt-in. */
+    val enabled: Boolean = kind !in setOf(
+        SourceKind.JIOSAAVN,
+        SourceKind.MORNYE_JIOSAAVN,
+        SourceKind.QOBUZ_EXTENSION,
+        SourceKind.LOSSLESS_FLAC_EXTENSION,
+    ),
     /**
      * The addon's `allowDownloads`, as its manifest last said. Stored rather
      * than asked each time so the answer is there without a request — see
@@ -139,8 +145,10 @@ object SourceRegistry {
      * tracks instead of re-probing on every resolve.
      */
     private var instances: Map<String, MusicSource> = emptyMap()
+    private lateinit var extensionAssets: AssetManager
 
     fun init(context: Context) {
+        extensionAssets = context.applicationContext.assets
         // Same repair and degradation as AuthStore; see EncryptedPrefs.
         prefs = EncryptedPrefs.open(context, "sonora_sources", "sonora_sources_plain")
 
@@ -586,6 +594,9 @@ object SourceRegistry {
         // Same protocol, same implementation — the kinds differ only in rank.
         SourceKind.CUSTOM_MODULE -> ModuleSource(config)
         SourceKind.MODULE -> ModuleSource(config)
+        SourceKind.QOBUZ_EXTENSION,
+        SourceKind.LOSSLESS_FLAC_EXTENSION,
+        SourceKind.MORNYE_JIOSAAVN -> BundledExtensionSource(config, extensionAssets)
         SourceKind.JIOSAAVN -> JioSaavnSource(config)
         SourceKind.YOUTUBE -> YouTubeSource(config)
     }
@@ -631,7 +642,13 @@ object SourceRegistry {
             .build()
             .toString()
 
-    private val BUILT_IN_KINDS = listOf(SourceKind.JIOSAAVN, SourceKind.YOUTUBE)
+    private val BUILT_IN_KINDS = listOf(
+        SourceKind.QOBUZ_EXTENSION,
+        SourceKind.LOSSLESS_FLAC_EXTENSION,
+        SourceKind.MORNYE_JIOSAAVN,
+        SourceKind.JIOSAAVN,
+        SourceKind.YOUTUBE,
+    )
 
     private const val KEY_SOURCES = "sources"
     /** One-shot migration: existing users must explicitly opt in again. */

@@ -806,7 +806,10 @@ private fun SourceRow(
             imageVector = when (config.kind) {
                 SourceKind.ADDON -> SfIcons.Extension
                 SourceKind.CUSTOM_MODULE -> SfIcons.Extension
-                SourceKind.MODULE -> SfIcons.Extension
+                SourceKind.MODULE,
+                SourceKind.QOBUZ_EXTENSION,
+                SourceKind.LOSSLESS_FLAC_EXTENSION,
+                SourceKind.MORNYE_JIOSAAVN -> SfIcons.Extension
                 SourceKind.JIOSAAVN -> SfIcons.GraphicEq // or some other icon
                 SourceKind.YOUTUBE -> SfIcons.PlayCircle
             },
@@ -976,7 +979,8 @@ private fun AudioQuality.localizedLabel(): String = stringResource(
 @Composable
 private fun SourceConfig.statusLine(health: SourceHealth?): String = when {
     !isComplete -> stringResource(R.string.source_setup_required)
-    kind == SourceKind.JIOSAAVN -> stringResource(R.string.jiosaavn_mismatch_warning)
+    kind == SourceKind.JIOSAAVN || kind == SourceKind.MORNYE_JIOSAAVN ->
+        stringResource(R.string.jiosaavn_mismatch_warning)
     // Downloads are a line of their own under this one — see [SourceRow].
     health is SourceHealth.Ok -> listOfNotNull(
         health.detail,

@@ -127,6 +127,33 @@ enum class SourceKind(
         rank = 1,
     ),
 
+    QOBUZ_EXTENSION(
+        label = "Qobuz",
+        detail = "Qobuz audio through the bundled UMtify extension.",
+        labels = listOf("FLAC", "Lossless"),
+        needsServer = false,
+        canServeLossless = true,
+        rank = 1,
+    ),
+
+    LOSSLESS_FLAC_EXTENSION(
+        label = "Lossless FLAC",
+        detail = "Looks for lossless copies across the bundled extension's providers.",
+        labels = listOf("FLAC", "Lossless"),
+        needsServer = false,
+        canServeLossless = true,
+        rank = 1,
+    ),
+
+    MORNYE_JIOSAAVN(
+        label = "JioSaavn by Mornye",
+        detail = "JioSaavn catalogue search and AAC streams through the Mornye extension.",
+        labels = listOf("AAC", "320kbps"),
+        needsServer = false,
+        canServeLossless = false,
+        rank = 2,
+    ),
+
     JIOSAAVN(
         label = "JioSaavn",
         detail = "Optional JioSaavn streams up to 320kbps AAC/MP4. Catalogue matching can select the wrong song.",
