@@ -67,8 +67,16 @@ class JioSaavnSource(
     }
 
     override suspend fun stream(trackId: String, request: StreamRequest): SourceStream? {
-        TrackLog.d(TAG, "▶ JioSaavn getStreamUrl() trackId=$trackId request=$request")
-        val stream = JioSaavnService.getStreamUrl(trackId)
+        val sourceLimit = config.activeQuality?.value?.toIntOrNull() ?: 320
+        val requestCap = when (request) {
+            is StreamRequest.Capped -> request.maxKbps
+            StreamRequest.Best,
+            StreamRequest.Lossless,
+            -> 320
+        }
+        val maxKbps = minOf(sourceLimit, requestCap)
+        TrackLog.d(TAG, "▶ JioSaavn getStreamUrl() trackId=$trackId request=$request maxKbps=$maxKbps")
+        val stream = JioSaavnService.getStreamUrl(trackId, maxKbps = maxKbps)
         if (stream == null || stream.url.isBlank()) {
             TrackLog.w(TAG, "  ✗ JioSaavn had no stream URL for $trackId")
             return null

@@ -11,6 +11,7 @@ import android.webkit.CookieManager
 import moe.susil.sonora.data.innertube.potoken.PoTokenGenerator
 import moe.susil.sonora.data.innertube.potoken.PoTokenWebView
 import moe.susil.sonora.data.settings.AppSettings
+import moe.susil.sonora.data.sources.SourceRegistry
 import moe.susil.sonora.data.sources.SourceResolver
 
 /**
@@ -45,7 +46,9 @@ object AndroidStreamHooks {
                 "device: ${Build.MANUFACTURER} ${Build.MODEL}, Android ${Build.VERSION.RELEASE}",
             )
         }
-        StreamResolver.maxKbps = { AppSettings.effectiveAudioQuality.maxKbps }
+        StreamResolver.maxKbps = {
+            minOf(AppSettings.effectiveAudioQuality.maxKbps, SourceRegistry.youtubeMaxKbps())
+        }
         StreamResolver.premiumAudio = { AppSettings.youtubePremiumAudio.value }
         InnerTubeXResolver.debugLogging = BuildConfig.DEBUG
     }

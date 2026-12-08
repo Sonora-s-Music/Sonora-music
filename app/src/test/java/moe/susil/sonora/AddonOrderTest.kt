@@ -163,4 +163,71 @@ class AddonOrderTest {
         assertNull(SourceRegistry.duplicateOf(""))
         assertNull(SourceRegistry.duplicateOf("   "))
     }
+
+    @Test
+    fun `qobuz, lossless FLAC, and JioSaavn by Mornye share the same preference rank and can be reordered`() {
+        val addon = addon("custom")
+        val qobuz = SourceConfig(kind = SourceKind.QOBUZ_EXTENSION, enabled = true)
+        val flac = SourceConfig(kind = SourceKind.LOSSLESS_FLAC_EXTENSION, enabled = true)
+        val mornye = SourceConfig(kind = SourceKind.MORNYE_JIOSAAVN, enabled = true)
+        val jiosaavn = SourceConfig(kind = SourceKind.JIOSAAVN, enabled = true)
+        val youtube = SourceConfig(kind = SourceKind.YOUTUBE, enabled = true)
+        SourceRegistry.configs.value = listOf(addon, qobuz, flac, mornye, jiosaavn, youtube)
+
+        SourceRegistry.reorderBundledExtensions(listOf(mornye.id, flac.id, qobuz.id))
+
+        assertEquals(
+            listOf(
+                SourceKind.ADDON,
+                SourceKind.MORNYE_JIOSAAVN,
+                SourceKind.LOSSLESS_FLAC_EXTENSION,
+                SourceKind.QOBUZ_EXTENSION,
+                SourceKind.JIOSAAVN,
+                SourceKind.YOUTUBE,
+            ),
+            SourceRegistry.configs.value.map { it.kind },
+        )
+        assertEquals(
+            SourceKind.BUNDLED_EXTENSION,
+            SourceKind.MORNYE_JIOSAAVN.rank,
+        )
+        assertEquals(SourceKind.QOBUZ_EXTENSION.rank, SourceKind.LOSSLESS_FLAC_EXTENSION.rank)
+        assertEquals(SourceKind.QOBUZ_EXTENSION.rank, SourceKind.MORNYE_JIOSAAVN.rank)
+    }
+
+    @Test
+    fun `reordering bundled extensions preserves non-bundled sources even when newly seeded at the tail`() {
+        val addon = addon("custom")
+        val jiosaavn = SourceConfig(kind = SourceKind.JIOSAAVN, enabled = true)
+        val youtube = SourceConfig(kind = SourceKind.YOUTUBE, enabled = true)
+        val qobuz = SourceConfig(kind = SourceKind.QOBUZ_EXTENSION, enabled = true)
+        val flac = SourceConfig(kind = SourceKind.LOSSLESS_FLAC_EXTENSION, enabled = true)
+        val mornye = SourceConfig(kind = SourceKind.MORNYE_JIOSAAVN, enabled = true)
+        SourceRegistry.configs.value = listOf(addon, jiosaavn, youtube, qobuz, flac, mornye)
+
+        SourceRegistry.reorderBundledExtensions(listOf(flac.id, mornye.id, qobuz.id))
+
+        assertEquals(
+            listOf(
+                SourceKind.ADDON,
+                SourceKind.JIOSAAVN,
+                SourceKind.YOUTUBE,
+                SourceKind.LOSSLESS_FLAC_EXTENSION,
+                SourceKind.MORNYE_JIOSAAVN,
+                SourceKind.QOBUZ_EXTENSION,
+            ),
+            SourceRegistry.configs.value.map { it.kind },
+        )
+        assertEquals(
+            listOf(
+                SourceKind.ADDON,
+                SourceKind.LOSSLESS_FLAC_EXTENSION,
+                SourceKind.MORNYE_JIOSAAVN,
+                SourceKind.QOBUZ_EXTENSION,
+                SourceKind.JIOSAAVN,
+                SourceKind.YOUTUBE,
+            ),
+            SourceRegistry.configs.value.sortedBy { it.kind.rank }.map { it.kind },
+        )
+    }
 }

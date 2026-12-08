@@ -55,7 +55,11 @@ internal class BundledAudioExtension(
     private val factory = ScriptFactory()
     private var compiled: Script? = null
 
-    suspend fun call(method: String, args: JSONArray): String = runInterruptible(Dispatchers.IO) {
+    suspend fun call(
+        method: String,
+        args: JSONArray,
+        settingOverrides: Map<String, String> = emptyMap(),
+    ): String = runInterruptible(Dispatchers.IO) {
         factory.call { cx ->
             val scope = cx.initSafeStandardObjects()
             fun bind(name: String, action: (String) -> String) {
@@ -74,6 +78,9 @@ internal class BundledAudioExtension(
             if (filename == "lossless-flac.zip") {
                 settings.put("strict_match", true)
                 settings.put("pool_enabled", false)
+            }
+            for ((key, value) in settingOverrides) {
+                settings.put(key, value)
             }
 
             bind("__hostSettings") { settings.toString() }
@@ -143,7 +150,7 @@ internal class BundledAudioExtension(
         } else null
         request.method(verb, body)
         return try {
-            val timeout = options.optLong("timeout", 5_000).coerceIn(500, 6_000)
+            val timeout = options.optLong("timeout", 5_000).coerceIn(500, 15_000)
             val call = HTTP.newCall(request.build())
             call.timeout().timeout(timeout, TimeUnit.MILLISECONDS)
             call.execute().use { response ->
@@ -167,7 +174,7 @@ internal class BundledAudioExtension(
     private data class Package(val script: String, val settings: JSONArray?, val hosts: List<String>)
 
     private class LimitedContext(factory: ContextFactory) : Context(factory) {
-        val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(12)
+        val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(25)
     }
 
     private class ScriptFactory : ContextFactory() {
@@ -209,7 +216,7 @@ internal class BundledAudioExtension(
                 return JSON.parse(__hostHttp(JSON.stringify({url:url, headers:headers || {}})));
             }};
             var myspoti = {
-                features:['audio.expires'],
+                features:['audio.expires','audio.quality'],
                 provide:function(hook, fn) { __hooks[hook] = fn; },
                 on:__noop, log:__noop, notify:__noop,
                 storage:storage,

@@ -6387,7 +6387,7 @@ private fun SonoraApp(
                 hazeState = hazeState,
                 title = stringResource(R.string.audio_quality),
                 message = null,
-                options = config.qualityOptions,
+                options = config.effectiveQualityOptions,
                 selected = config.activeQuality,
                 label = { it?.label.orEmpty() },
                 onSelect = { option ->
@@ -6395,6 +6395,9 @@ private fun SonoraApp(
                     // a probe may have refreshed it since.
                     SourceRegistry.config(config.id)?.let {
                         SourceRegistry.update(it.copy(pickedQuality = option?.value))
+                        if (it.kind == SourceKind.YOUTUBE) {
+                            moe.susil.sonora.data.innertube.StreamResolver.forgetResolved()
+                        }
                     }
                     choosingSourceQuality = null
                 },

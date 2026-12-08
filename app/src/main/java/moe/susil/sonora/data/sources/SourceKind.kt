@@ -151,7 +151,9 @@ enum class SourceKind(
         labels = listOf("AAC", "320kbps"),
         needsServer = false,
         canServeLossless = false,
-        rank = 2,
+        // Literal, not [BUNDLED_EXTENSION]: an enum entry is constructed before
+        // its own companion exists.
+        rank = 1,
     ),
 
     JIOSAAVN(
@@ -184,11 +186,18 @@ enum class SourceKind(
     /** Whether this is a source the user configured, rather than one that ships. */
     val isUserAdded: Boolean get() = rank == USER_ADDED
 
+    /** Built-in audio extensions whose preference order is user-selectable. */
+    val isBundledExtension: Boolean
+        get() = this == QOBUZ_EXTENSION || this == LOSSLESS_FLAC_EXTENSION || this == MORNYE_JIOSAAVN
+
     companion object {
         /**
          * The shared rank of every source the user added. Their order among
          * themselves is the stored list order, which is what a drag rewrites.
          */
         const val USER_ADDED = 0
+
+        /** Shared rank for bundled audio extensions so they can be reordered for preference. */
+        const val BUNDLED_EXTENSION = 1
     }
 }

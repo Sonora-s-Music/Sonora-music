@@ -63,7 +63,11 @@ data class SaavnStream(val url: String, val kbps: Int?)
  * reported 320 upstream. Playback and Downloads consequently displayed 320
  * while both fetched the 96 kbps object.
  */
-internal fun selectBestSaavnStream(decryptedUrl: String, supports320: Boolean): SaavnStream? {
+internal fun selectBestSaavnStream(
+    decryptedUrl: String,
+    supports320: Boolean,
+    maxKbps: Int = 320,
+): SaavnStream? {
     if (decryptedUrl.isBlank()) return null
     val rendition = Regex(
         "_(48|96|160|320)\\.(mp4|aac|mp3)(?=[?#]|$)",
@@ -74,12 +78,17 @@ internal fun selectBestSaavnStream(decryptedUrl: String, supports320: Boolean): 
         ?: return SaavnStream(decryptedUrl, null)
 
     val offered = rendition.groupValues[1].toInt()
-    if (!supports320) return SaavnStream(decryptedUrl, offered)
-
+    val cap = maxKbps.coerceAtLeast(48)
     val extension = rendition.groupValues[2]
+    val targetKbps = when {
+        cap >= 320 && supports320 -> 320
+        cap >= 160 && (supports320 || offered >= 160) -> 160
+        else -> minOf(offered, cap)
+    }
+    if (targetKbps == offered) return SaavnStream(decryptedUrl, offered)
     return SaavnStream(
-        decryptedUrl.replaceRange(rendition.range, "_320.$extension"),
-        320,
+        decryptedUrl.replaceRange(rendition.range, "_$targetKbps.$extension"),
+        targetKbps,
     )
 }
 
@@ -177,9 +186,9 @@ object JioSaavnService {
      * against YouTube's 160kbps Opus, so the listener was swapped down to a
      * third of the bitrate on a line that claimed twice YouTube's.
      */
-    private fun bestStream(encryptedUrl: String, supports320: Boolean): SaavnStream? {
+    private fun bestStream(encryptedUrl: String, supports320: Boolean, maxKbps: Int = 320): SaavnStream? {
         val decryptedUrl = decryptUrl(encryptedUrl)
-        return selectBestSaavnStream(decryptedUrl, supports320)
+        return selectBestSaavnStream(decryptedUrl, supports320, maxKbps)
     }
 
     suspend fun searchSongs(query: String): List<RawSongItem> = runCatching {
@@ -206,7 +215,7 @@ object JioSaavnService {
         emptyList()
     }
 
-    suspend fun getStreamUrl(saavnSongId: String): SaavnStream? {
+    suspend fun getStreamUrl(saavnSongId: String, maxKbps: Int = 320): SaavnStream? {
         val result = runCatching {
             val response = client.get("") {
                 parameter("__call", "song.getDetails")
@@ -239,7 +248,7 @@ object JioSaavnService {
                 }
             val rawSong = json.decodeFromJsonElement(RawSongItem.serializer(), songElement)
 
-            bestStream(rawSong.moreInfo.encryptedMediaUrl, rawSong.moreInfo.supports320)
+            bestStream(rawSong.moreInfo.encryptedMediaUrl, rawSong.moreInfo.supports320, maxKbps)
         }
         return result.onFailure { TrackLog.w(TAG, "Saavn getDetails error: ${it.message}") }.getOrNull()
     }

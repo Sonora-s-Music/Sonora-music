@@ -215,19 +215,12 @@ fun SourcesScreen(
                 }
             },
         ) {
-            // The addons are split out from the rest because they are the only
-            // rows whose order is the *user's*. Everything else ranks by kind,
-            // which is fixed in [SourceKind] and not something a drag should be
-            // able to argue with — a gesture that let JioSaavn be dragged above
-            // an addon would be offering a choice the resolver does not
-            // actually honour.
-            //
-            // They are still one continuously numbered list. The numbers say
-            // what order the sources are tried in, and restarting the count
-            // under a second heading would break the one thing this screen is
-            // for.
+            // User-added sources and bundled audio extensions each form a
+            // reorderable preference group within their own rank tier; the
+            // remaining built-in sources stay in their fixed rank order below.
             val addons = configs.filter { it.kind.isUserAdded }
-            val fixed = configs.filterNot { it.kind.isUserAdded }
+            val bundledExtensions = configs.filter { it.kind.isBundledExtension }
+            val fixed = configs.filterNot { it.kind.isUserAdded || it.kind.isBundledExtension }
                 .sortedBy { it.kind.rank }
 
             val row: @Composable (Int, SourceConfig, (@Composable () -> Unit)?) -> Unit =
@@ -267,18 +260,26 @@ fun SourcesScreen(
                     )
                 }
 
-            ReorderableAddons(
-                addons = addons,
+            ReorderableSourceGroup(
+                configs = addons,
+                startPosition = 1,
                 onReorder = { SourceRegistry.reorderAddons(it.map(SourceConfig::id)) },
                 row = row,
             )
 
-            // No leading divider when addons came first: each of those wrappers
-            // ends with one, which is what makes them all the same height for
-            // the drag to measure against.
+            ReorderableSourceGroup(
+                configs = bundledExtensions,
+                startPosition = addons.size + 1,
+                onReorder = { SourceRegistry.reorderBundledExtensions(it.map(SourceConfig::id)) },
+                row = row,
+            )
+
+            // No leading divider when reorderable rows came first: each of those
+            // wrappers ends with one, which is what makes them all the same height
+            // for the drag to measure against.
             fixed.forEachIndexed { index, config ->
                 if (index > 0) RowDivider()
-                row(addons.size + index + 1, config, null)
+                row(addons.size + bundledExtensions.size + index + 1, config, null)
             }
 
             // The one shut-out an addon can't tell apart from "not lossless":
@@ -472,21 +473,22 @@ private fun RemoteLibrarySection(
  * grip that cannot move anything is a control that lies.
  */
 @Composable
-private fun ReorderableAddons(
-    addons: List<SourceConfig>,
+private fun ReorderableSourceGroup(
+    configs: List<SourceConfig>,
+    startPosition: Int,
     onReorder: (List<SourceConfig>) -> Unit,
     row: @Composable (Int, SourceConfig, (@Composable () -> Unit)?) -> Unit,
 ) {
-    if (addons.isEmpty()) return
-    if (addons.size == 1) {
-        row(1, addons.first(), null)
+    if (configs.isEmpty()) return
+    if (configs.size == 1) {
+        row(startPosition, configs.first(), null)
         // The same trailing rule the reorderable rows below emit, so the row
         // that follows this block is separated whichever branch drew it.
         RowDivider()
         return
     }
 
-    var liveOrder by remember(addons) { mutableStateOf(addons) }
+    var liveOrder by remember(configs) { mutableStateOf(configs) }
     var dragged by remember { mutableStateOf<String?>(null) }
 
     /** Distance the finger has covered since this gesture began, in pixels. */
@@ -530,7 +532,7 @@ private fun ReorderableAddons(
                         translationY = if (isDragging) totalDrag - slotShift else 0f
                     },
             ) {
-                row(index + 1, config) {
+                row(startPosition + index, config) {
                     Icon(
                         imageVector = SfIcons.DragHandle,
                         contentDescription = stringResource(R.string.drag_to_reorder),
@@ -605,7 +607,7 @@ private fun ReorderableAddons(
                                         dragged = null
                                         totalDrag = 0f
                                         slotShift = 0f
-                                        liveOrder = addons
+                                        liveOrder = configs
                                     },
                                 )
                             },
@@ -776,7 +778,7 @@ private fun SourceRow(
     /**
      * The drag grip, for a row whose position is the user's to set. Passed in
      * rather than drawn here because the gesture belongs to the list that knows
-     * the other rows — see [ReorderableAddons] — and null for every row whose
+     * the other rows — see [ReorderableSourceGroup] — and null for every row whose
      * rank is fixed by its kind.
      */
     handle: (@Composable () -> Unit)? = null,
@@ -837,7 +839,7 @@ private fun SourceRow(
             // the label's length, so it adds the same height to every addon;
             // the full label is in the list it opens.
             val quality = config.activeQuality
-            if (config.kind == SourceKind.ADDON && config.isComplete && quality != null) {
+            if (config.isComplete && quality != null) {
                 Row(
                     modifier = Modifier
                         .clickable(

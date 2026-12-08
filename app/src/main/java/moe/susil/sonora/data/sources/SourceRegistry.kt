@@ -77,9 +77,22 @@ data class SourceConfig(
      */
     val bitchordAuth: Boolean? = null,
 ) {
-    /** The entry of [qualityOptions] in force: the pick while the addon still lists it, else its first. */
+    /** Quality options exposed by this source (from an addon manifest or built-in source limits). */
+    val effectiveQualityOptions: List<AddonQualityOption>
+        get() = when {
+            qualityOptions.isNotEmpty() -> qualityOptions
+            else -> SourceRegistry.defaultQualityOptionsFor(kind)
+        }
+
+    /** The entry of [effectiveQualityOptions] in force: the user's pick, else the default for the source. */
     val activeQuality: AddonQualityOption?
-        get() = qualityOptions.firstOrNull { it.value == pickedQuality } ?: qualityOptions.firstOrNull()
+        get() = effectiveQualityOptions.firstOrNull { it.value == pickedQuality }
+            ?: if (kind == SourceKind.QOBUZ_EXTENSION) {
+                effectiveQualityOptions.firstOrNull { it.value == SourceRegistry.QOBUZ_DEFAULT_QUALITY }
+                    ?: effectiveQualityOptions.firstOrNull()
+            } else {
+                effectiveQualityOptions.firstOrNull()
+            }
 
     /** Whether this source is shut out right now because it needs an output that isn't connected. */
     val awaitsLosslessOutput: Boolean
@@ -454,14 +467,31 @@ object SourceRegistry {
      * its rank is decided by its kind and is not the user's to set.
      */
     fun reorderAddons(orderedIds: List<String>) {
-        val addons = configs.value.filter { it.kind.isUserAdded }
-        if (addons.size < 2) return
-        val byId = addons.associateBy { it.id }
+        reorderGroup(orderedIds) { it.kind.isUserAdded }
+    }
+
+    /**
+     * Puts the bundled extensions (Qobuz, Lossless FLAC, JioSaavn by Mornye) in [orderedIds],
+     * which is the preference order they will be tried in within their shared rank tier.
+     */
+    fun reorderBundledExtensions(orderedIds: List<String>) {
+        reorderGroup(orderedIds) { it.kind.isBundledExtension }
+    }
+
+    private fun reorderGroup(
+        orderedIds: List<String>,
+        belongs: (SourceConfig) -> Boolean,
+    ) {
+        val current = configs.value
+        val group = current.filter(belongs)
+        if (group.size < 2) return
+        val byId = group.associateBy { it.id }
         val moved = orderedIds.mapNotNull(byId::get)
-        val missed = addons.filterNot { config -> moved.any { it.id == config.id } }
+        val missed = group.filterNot { config -> moved.any { it.id == config.id } }
         val reordered = moved + missed
-        if (reordered.map { it.id } == addons.map { it.id }) return
-        publish(reordered + configs.value.filterNot { it.kind.isUserAdded })
+        if (reordered.map { it.id } == group.map { it.id }) return
+        var cursor = 0
+        publish(current.map { config -> if (belongs(config)) reordered[cursor++] else config })
     }
 
     private fun publish(next: List<SourceConfig>, persist: Boolean = true) {
@@ -469,21 +499,23 @@ object SourceRegistry {
         // Rebuilt against the previous map so that an untouched source keeps
         // the instance it already had, rather than being replaced by an
         // identical-but-cold one every time an unrelated row is toggled.
-        val previous = instances
-        instances = next.associate { config ->
-            val existing = previous[config.id]?.takeIf { it.configuredBy(config) }
-            config.id to (existing ?: build(config))
+        if (::extensionAssets.isInitialized) {
+            val previous = instances
+            instances = next.associate { config ->
+                val existing = previous[config.id]?.takeIf { it.configuredBy(config) }
+                config.id to (existing ?: build(config))
+            }
+            // Whatever the rebuild above left behind, told so. An addon that was
+            // edited or removed is holding a manifest, a set of search answers and
+            // a handful of stream URLs that all describe the server it used to
+            // point at, and its client's own scope keeps them alive whether or not
+            // anything still references the source. Serving one of those afterwards
+            // would be answering a question about the old address with the new one
+            // selected.
+            previous.values.filterNot { it in instances.values }
+                .filterIsInstance<AddonSource>()
+                .forEach { it.release() }
         }
-        // Whatever the rebuild above left behind, told so. An addon that was
-        // edited or removed is holding a manifest, a set of search answers and
-        // a handful of stream URLs that all describe the server it used to
-        // point at, and its client's own scope keeps them alive whether or not
-        // anything still references the source. Serving one of those afterwards
-        // would be answering a question about the old address with the new one
-        // selected.
-        previous.values.filterNot { it in instances.values }
-            .filterIsInstance<AddonSource>()
-            .forEach { it.release() }
         if (persist && ::prefs.isInitialized) {
             prefs.edit()
                 .putString(KEY_SOURCES, json.encodeToString(ListSerializer(SourceConfig.serializer()), next))
@@ -641,6 +673,57 @@ object SourceRegistry {
             .appendQueryParameter("t", trackId)
             .build()
             .toString()
+
+    val QOBUZ_QUALITY_OPTIONS = listOf(
+        AddonQualityOption(value = "Hi-Res (27)", label = "Hi-Res (24-bit up to 192 kHz FLAC)"),
+        AddonQualityOption(value = "24-bit (7)", label = "24-bit (up to 96 kHz FLAC)"),
+        AddonQualityOption(value = "CD (6)", label = "CD (16-bit / 44.1 kHz FLAC)"),
+        AddonQualityOption(value = "MP3 (5)", label = "MP3 (320 kbps)"),
+    )
+    const val QOBUZ_DEFAULT_QUALITY = "CD (6)"
+
+    val LOSSLESS_FLAC_QUALITY_OPTIONS = listOf(
+        AddonQualityOption(value = "HI_RES_LOSSLESS", label = "Hi-Res FLAC (24-bit)"),
+        AddonQualityOption(value = "LOSSLESS", label = "CD FLAC (16-bit)"),
+        AddonQualityOption(value = "HIGH", label = "High (320 kbps AAC / MP3)"),
+    )
+
+    val MORNYE_QUALITY_OPTIONS = listOf(
+        AddonQualityOption(value = "320", label = "AAC 320 kbps"),
+        AddonQualityOption(value = "160", label = "AAC 160 kbps"),
+        AddonQualityOption(value = "96", label = "AAC 96 kbps"),
+        AddonQualityOption(value = "48", label = "AAC 48 kbps"),
+    )
+
+    val JIOSAAVN_QUALITY_OPTIONS = listOf(
+        AddonQualityOption(value = "320", label = "AAC 320 kbps"),
+        AddonQualityOption(value = "160", label = "AAC 160 kbps"),
+    )
+
+    val YOUTUBE_QUALITY_OPTIONS = listOf(
+        AddonQualityOption(value = "MAX", label = "Best available"),
+        AddonQualityOption(value = "160", label = "High (up to 160 kbps)"),
+        AddonQualityOption(value = "128", label = "Standard (up to 128 kbps)"),
+        AddonQualityOption(value = "64", label = "Data saver (up to 64 kbps)"),
+    )
+
+    fun defaultQualityOptionsFor(kind: SourceKind): List<AddonQualityOption> = when (kind) {
+        SourceKind.QOBUZ_EXTENSION -> QOBUZ_QUALITY_OPTIONS
+        SourceKind.LOSSLESS_FLAC_EXTENSION -> LOSSLESS_FLAC_QUALITY_OPTIONS
+        SourceKind.MORNYE_JIOSAAVN -> MORNYE_QUALITY_OPTIONS
+        SourceKind.JIOSAAVN -> JIOSAAVN_QUALITY_OPTIONS
+        SourceKind.YOUTUBE -> YOUTUBE_QUALITY_OPTIONS
+        SourceKind.ADDON,
+        SourceKind.CUSTOM_MODULE,
+        SourceKind.MODULE,
+        -> emptyList()
+    }
+
+    /** Per-source bitrate cap configured for YouTube Music, or [Int.MAX_VALUE] when uncapped. */
+    fun youtubeMaxKbps(): Int =
+        configs.value.firstOrNull { it.kind == SourceKind.YOUTUBE }
+            ?.activeQuality?.value?.toIntOrNull()
+            ?: Int.MAX_VALUE
 
     private val BUILT_IN_KINDS = listOf(
         SourceKind.QOBUZ_EXTENSION,
