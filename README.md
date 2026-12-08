@@ -60,6 +60,8 @@ For changes and project documentation, see the [Contributing Guide](CONTRIBUTING
 
 In Sonora, open **Settings → About → Feed Our Developer**.
 
+<img src="upi_support.png" alt="UPI QR code to support Sonora" width="300" />
+
 ## Disclaimer
 
 Sonora is an unofficial client. Google, YouTube, Spotify, and the other services it connects to are operated by their respective owners. Sonora’s development and maintenance are independent of those services and the BitChord project.

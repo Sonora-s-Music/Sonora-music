@@ -33,16 +33,16 @@ buildscript {
     }
 }
 /*
- * The version of the phone app and of the watch app that ships inside it, in
- * one place. The watch has to move with the phone: it is installed and updated
+ * The version of the phone, TV, and watch apps, in one place.
+ * The watch has to move with the phone: it is installed and updated
  * from the phone's own APK (see app/build.gradle.kts), and Android refuses an
  * update whose versionCode is lower than the one installed.
  *
  * No "v" in the name — the in-app updater reads it as a number; the "v" is the
  * release tag's alone.
  */
-extra["sonoraVersionCode"] = 43
-extra["sonoraVersionName"] = "1.10.1"
+extra["sonoraVersionCode"] = 44
+extra["sonoraVersionName"] = "1.0"
 
 /*
  * Bump this by hand before cutting each sideloaded test build ("beta2",
