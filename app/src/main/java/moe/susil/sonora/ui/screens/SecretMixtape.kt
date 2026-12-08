@@ -2,6 +2,8 @@ package moe.susil.sonora.ui.screens
 
 import android.provider.Settings
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.expandVertically
@@ -48,6 +50,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
@@ -57,6 +61,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import coil3.compose.AsyncImage
 import kotlinx.coroutines.launch
 import moe.susil.sonora.R
 import moe.susil.sonora.data.YtMusicRepository
@@ -412,47 +417,45 @@ internal fun SecretMixtapeSheet(
             .verticalScroll(rememberScrollState())
             .padding(horizontal = PAGE_GUTTER)
             .padding(top = 4.dp, bottom = 12.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-            Box(
-                modifier = Modifier
-                    .size(36.dp)
-                    .clip(CircleShape)
-                    .background(colors.surfaceVariant),
-                contentAlignment = Alignment.Center,
+        Surface(shape = CircleShape, color = colors.surfaceVariant) {
+            Row(
+                modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
             ) {
                 Icon(
                     imageVector = SfIcons.MusicNote,
                     contentDescription = null,
                     tint = AccentRed,
-                    modifier = Modifier.size(18.dp),
+                    modifier = Modifier.size(14.dp),
+                )
+                Text(
+                    text = stringResource(R.string.secret_mixtape_title),
+                    style = MaterialTheme.typography.labelMedium,
+                    color = colors.onSurface,
+                    modifier = Modifier.semantics { heading() },
                 )
             }
-            Text(
-                text = stringResource(R.string.secret_mixtape_title),
-                style = MaterialTheme.typography.headlineMedium,
-                modifier = Modifier.weight(1f).semantics { heading() },
-            )
-            MiniEqualizer(color = AccentRed, animate = !reduceMotion)
         }
 
         Spacer(Modifier.height(16.dp))
         Text(
             text = stringResource(R.string.secret_mixtape_subtitle),
-            style = MaterialTheme.typography.titleMedium,
+            style = MaterialTheme.typography.headlineMedium,
+            textAlign = TextAlign.Center,
         )
         Spacer(Modifier.height(8.dp))
         Text(
             text = stringResource(R.string.secret_mixtape_intro),
             style = MaterialTheme.typography.bodyMedium,
             color = colors.onSurfaceVariant,
+            textAlign = TextAlign.Center,
         )
 
-        Spacer(Modifier.height(16.dp))
-        SecretMixtapeTrackCard(track, resolvedSong, isLoading, reduceMotion)
+        Spacer(Modifier.height(20.dp))
+        SecretMixtapeTrackCard(track, resolvedSong, reduceMotion)
 
         AnimatedVisibility(
             visible = errorMessage != null,
@@ -519,44 +522,88 @@ internal fun SecretMixtapeSheet(
 private fun SecretMixtapeTrackCard(
     track: SecretMixtapeTrack,
     song: Song?,
-    isLoading: Boolean,
     reduceMotion: Boolean,
 ) {
     val colors = MaterialTheme.colorScheme
-    val number = SecretMixtapeTracks.indexOf(track).coerceAtLeast(0) + 1
-    val side = if (number <= SecretMixtapeTracks.size / 2) "A" else "B"
-    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        CassetteCard(
-            sideLabel = stringResource(R.string.secret_mixtape_side, side, number),
-            title = track.title,
-            artist = track.artist ?: song?.artist?.takeIf { it.isNotBlank() },
-            artworkUrl = song?.artworkAt(CARD_ART_PX),
-            spinning = true,
-            fast = isLoading,
-            reduceMotion = reduceMotion,
-        )
-        if (track.note != null || track.lyricsBy != null) {
-            Surface(
-                shape = GroupShape,
-                color = colors.surfaceVariant,
-                modifier = Modifier.fillMaxWidth(),
+    val artworkUrl = song?.artworkAt(CARD_ART_PX)
+
+    // Pops up and the cover settles into a tilt: the little "you found it" beat.
+    val appear = remember(track.videoId) { Animatable(if (reduceMotion) 1f else 0f) }
+    LaunchedEffect(track.videoId, reduceMotion) {
+        if (!reduceMotion) appear.animateTo(1f, spring(dampingRatio = 0.5f, stiffness = 200f))
+    }
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .graphicsLayer {
+                alpha = appear.value.coerceIn(0f, 1f)
+                translationY = (1f - appear.value) * 36.dp.toPx()
+            },
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        Surface(
+            shape = GroupShape,
+            color = colors.surfaceVariant,
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            Row(
+                modifier = Modifier.padding(12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(14.dp),
             ) {
-                LinerNote(Modifier.padding(12.dp)) {
-                    if (track.note != null) {
-                        Text(
-                            text = track.note,
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = colors.onSurface,
+                Box(
+                    modifier = Modifier
+                        .size(64.dp)
+                        .graphicsLayer { rotationZ = -4f + (1f - appear.value) * 14f }
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(colors.surface),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        imageVector = SfIcons.MusicNote,
+                        contentDescription = null,
+                        tint = colors.onSurfaceVariant,
+                        modifier = Modifier.size(22.dp),
+                    )
+                    if (artworkUrl != null) {
+                        AsyncImage(
+                            model = artworkUrl,
+                            contentDescription = null,
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier.matchParentSize(),
                         )
                     }
-                    if (track.lyricsBy != null) {
+                }
+                Column(
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(2.dp),
+                ) {
+                    Text(track.title, style = MaterialTheme.typography.titleMedium)
+                    val artist = track.artist ?: song?.artist?.takeIf { it.isNotBlank() }
+                    if (artist != null) {
                         Text(
-                            text = stringResource(R.string.secret_mixtape_lyrics_by, track.lyricsBy),
-                            style = MaterialTheme.typography.labelMedium,
+                            text = artist,
+                            style = MaterialTheme.typography.bodyMedium,
                             color = colors.onSurfaceVariant,
                         )
                     }
                 }
+            }
+        }
+
+        if (track.note != null) {
+            Surface(
+                shape = RoundedCornerShape(topStart = 18.dp, topEnd = 18.dp, bottomEnd = 18.dp, bottomStart = 4.dp),
+                color = colors.surfaceVariant,
+                modifier = Modifier.align(Alignment.Start).fillMaxWidth(0.88f),
+            ) {
+                Text(
+                    text = track.note,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = colors.onSurface,
+                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                )
             }
         }
     }
