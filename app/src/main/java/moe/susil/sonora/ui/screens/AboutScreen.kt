@@ -4,8 +4,12 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.Crossfade
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.snap
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
@@ -67,9 +71,14 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalAccessibilityManager
 import androidx.compose.ui.platform.LocalDensity
@@ -100,8 +109,9 @@ import moe.susil.sonora.ui.theme.AccentRed
 private const val LICENSE_URL = "https://github.com/susil0311/Sonora-music/blob/main/LICENSE"
 private const val TELEGRAM_URL = "https://t.me/mikey3op"
 private const val INSTAGRAM_URL = "https://www.instagram.com/susil.archive_"
-private const val AVATAR_HINT_TIMEOUT_MS = 4_000L
+private const val AVATAR_HINT_TIMEOUT_MS = 4_500L
 private const val MIXTAPE_REVEAL_DELAY_MS = 650L
+private const val AVATAR_TAP_TARGET = 3
 
 private enum class UpdateCheckStatus { IDLE, CHECKING, UP_TO_DATE, ERROR }
 
@@ -505,19 +515,52 @@ private fun DeveloperProfileSheet(
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val accessibility = LocalAccessibilityManager.current
     var avatarTapCount by remember { mutableIntStateOf(0) }
-    val ringAlpha by animateFloatAsState(
-        targetValue = when (avatarTapCount) {
-            1 -> 0.66f
-            2 -> 0.92f
-            else -> 0.34f
-        },
-        animationSpec = if (reduceMotion) snap() else tween(210),
-        label = "avatarRing",
+    val tapScale = remember { Animatable(1f) }
+    val pulseProgress = remember { Animatable(1f) }
+
+    val segment1 by animateFloatAsState(
+        targetValue = if (avatarTapCount >= 1) 1f else 0f,
+        animationSpec = if (reduceMotion) snap() else spring(stiffness = Spring.StiffnessMediumLow),
+        label = "seg1",
     )
+    val segment2 by animateFloatAsState(
+        targetValue = if (avatarTapCount >= 2) 1f else 0f,
+        animationSpec = if (reduceMotion) snap() else spring(stiffness = Spring.StiffnessMediumLow),
+        label = "seg2",
+    )
+    val segment3 by animateFloatAsState(
+        targetValue = if (avatarTapCount >= 3) 1f else 0f,
+        animationSpec = if (reduceMotion) snap() else spring(stiffness = Spring.StiffnessMediumLow),
+        label = "seg3",
+    )
+    val cloudBorderColor by animateColorAsState(
+        targetValue = when {
+            avatarTapCount >= AVATAR_TAP_TARGET -> Color(0xFFFF8DA1)
+            avatarTapCount > 0 -> Color(0xFF9C5465)
+            else -> Color(0xFF4F3B42)
+        },
+        animationSpec = if (reduceMotion) snap() else tween(220),
+        label = "cloudBorder",
+    )
+
+    LaunchedEffect(avatarTapCount) {
+        if (avatarTapCount > 0 && !reduceMotion) {
+            launch {
+                pulseProgress.snapTo(0f)
+                pulseProgress.animateTo(1f, tween(460))
+            }
+            tapScale.snapTo(0.92f)
+            tapScale.animateTo(
+                1f,
+                spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessMedium),
+            )
+        }
+    }
+
     LaunchedEffect(avatarTapCount, mixtapeOpen) {
         when {
             mixtapeOpen -> avatarTapCount = 0
-            avatarTapCount == 1 -> {
+            avatarTapCount in 1 until AVATAR_TAP_TARGET -> {
                 delay(accessibility?.calculateRecommendedTimeoutMillis(
                     originalTimeoutMillis = AVATAR_HINT_TIMEOUT_MS,
                     containsText = true,
@@ -525,7 +568,7 @@ private fun DeveloperProfileSheet(
                 ) ?: AVATAR_HINT_TIMEOUT_MS)
                 avatarTapCount = 0
             }
-            avatarTapCount == 2 -> {
+            avatarTapCount >= AVATAR_TAP_TARGET -> {
                 delay(MIXTAPE_REVEAL_DELAY_MS)
                 if (sheetState.targetValue == SheetValue.Expanded) onRevealMixtape()
             }
@@ -536,85 +579,125 @@ private fun DeveloperProfileSheet(
         val colors = MaterialTheme.colorScheme
         Column(
             modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState())
-                .padding(horizontal = 24.dp).padding(bottom = 20.dp),
+                .background(
+                    Brush.verticalGradient(
+                        listOf(Color(0xFF28131A), colors.surface, colors.surface),
+                    ),
+                )
+                .padding(horizontal = 24.dp)
+                .padding(top = 4.dp, bottom = 24.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
+            DeveloperCloudMessage(
+                tapCount = avatarTapCount,
+                borderColor = cloudBorderColor,
+                reduceMotion = reduceMotion,
+            )
+
             Box(
-                modifier = Modifier.size(100.dp),
+                modifier = Modifier.padding(top = 6.dp).size(116.dp),
                 contentAlignment = Alignment.Center,
             ) {
-                Canvas(Modifier.size(92.dp)) {
-                    val stroke = Stroke(1.5.dp.toPx())
-                    drawCircle(
-                        AccentRed.copy(alpha = ringAlpha),
-                        radius = (size.minDimension - stroke.width) / 2,
-                        style = stroke,
-                    )
+                Canvas(Modifier.fillMaxSize()) {
+                    val center = this.center
+                    val ringRadius = (size.minDimension - 14.dp.toPx()) / 2f
+                    val arcWidth = 3.dp.toPx()
+                    val segments = listOf(segment1, segment2, segment3)
+                    val gapDeg = 18f
+                    val sweepSpan = (360f - gapDeg * 3f) / 3f
+
+                    if (avatarTapCount > 0 && pulseProgress.value < 1f && !reduceMotion) {
+                        val rippleRadius = ringRadius + 10.dp.toPx() * pulseProgress.value
+                        drawCircle(
+                            color = Color(0xFFFF7A90).copy(alpha = 0.42f * (1f - pulseProgress.value)),
+                            radius = rippleRadius,
+                            center = center,
+                            style = Stroke(width = 2.dp.toPx()),
+                        )
+                    }
+
+                    segments.forEachIndexed { idx, fill ->
+                        val startDeg = -90f + idx * (sweepSpan + gapDeg) + gapDeg / 2f
+                        drawArc(
+                            color = Color(0xFF4E333C),
+                            startAngle = startDeg,
+                            sweepAngle = sweepSpan,
+                            useCenter = false,
+                            style = Stroke(width = arcWidth, cap = StrokeCap.Round),
+                            topLeft = androidx.compose.ui.geometry.Offset(center.x - ringRadius, center.y - ringRadius),
+                            size = androidx.compose.ui.geometry.Size(ringRadius * 2f, ringRadius * 2f),
+                        )
+                        if (fill > 0f) {
+                            drawArc(
+                                color = if (avatarTapCount >= AVATAR_TAP_TARGET) Color(0xFFFF98AA) else Color(0xFFFF5C77),
+                                startAngle = startDeg,
+                                sweepAngle = sweepSpan * fill,
+                                useCenter = false,
+                                style = Stroke(width = arcWidth, cap = StrokeCap.Round),
+                                topLeft = androidx.compose.ui.geometry.Offset(center.x - ringRadius, center.y - ringRadius),
+                                size = androidx.compose.ui.geometry.Size(ringRadius * 2f, ringRadius * 2f),
+                            )
+                        }
+                    }
                 }
                 Box(
-                    modifier = Modifier.size(82.dp).clip(CircleShape).clickable(
-                        enabled = avatarTapCount < 2 && !mixtapeOpen,
-                        role = Role.Button,
-                        onClickLabel = stringResource(R.string.about_avatar_action),
-                    ) {
-                        if (avatarTapCount < 2 && !mixtapeOpen) {
-                            avatarTapCount++
-                            haptics.play(if (avatarTapCount == 2) Haptic.Tap else Haptic.Tick)
+                    modifier = Modifier
+                        .size(86.dp)
+                        .graphicsLayer {
+                            scaleX = tapScale.value
+                            scaleY = tapScale.value
                         }
-                    },
+                        .clip(CircleShape)
+                        .clickable(
+                            enabled = avatarTapCount < AVATAR_TAP_TARGET && !mixtapeOpen,
+                            role = Role.Button,
+                            onClickLabel = stringResource(R.string.about_avatar_action),
+                        ) {
+                            if (avatarTapCount < AVATAR_TAP_TARGET && !mixtapeOpen) {
+                                avatarTapCount++
+                                haptics.play(if (avatarTapCount >= AVATAR_TAP_TARGET) Haptic.Tap else Haptic.Tick)
+                            }
+                        },
                 ) {
                     DeveloperAvatar(
-                        size = 82.dp,
+                        size = 86.dp,
                         contentDescription = stringResource(R.string.about_developer_avatar_cd),
                     )
                 }
             }
-            Crossfade(
-                targetState = avatarTapCount,
-                animationSpec = if (reduceMotion) snap() else tween(180),
-                modifier = Modifier.fillMaxWidth().padding(bottom = 12.dp)
-                    .semantics { liveRegion = LiveRegionMode.Polite },
-                label = "avatarTeaser",
-            ) { taps ->
+
+            Text(
+                text = stringResource(R.string.about_developer_name),
+                style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.SemiBold),
+                color = Color.White,
+                textAlign = TextAlign.Center,
+                modifier = Modifier.padding(top = 8.dp).semantics { heading() },
+            )
+            Surface(
+                modifier = Modifier.padding(top = 6.dp),
+                shape = CircleShape,
+                color = Color(0xFF28181E),
+                border = BorderStroke(1.dp, Color(0xFF563743)),
+            ) {
                 Text(
-                    text = stringResource(
-                        when (taps) {
-                            1 -> R.string.about_avatar_hint_first
-                            2 -> R.string.about_avatar_hint_second
-                            else -> R.string.about_avatar_subtitle
-                        },
-                    ),
+                    text = stringResource(R.string.about_developer_role),
                     style = MaterialTheme.typography.labelLarge,
-                    color = colors.onSurfaceVariant,
-                    textAlign = TextAlign.Center,
-                    modifier = Modifier.fillMaxWidth(),
+                    color = Color(0xFFFFB7C4),
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp),
                 )
             }
             Text(
-                text = stringResource(R.string.about_developer_name),
-                style = MaterialTheme.typography.headlineSmall,
-                textAlign = TextAlign.Center,
-                modifier = Modifier.semantics { heading() },
-            )
-            Text(
-                text = stringResource(R.string.about_developer_role),
-                style = MaterialTheme.typography.labelLarge,
-                color = colors.onSurfaceVariant,
-                textAlign = TextAlign.Center,
-                modifier = Modifier.padding(top = 4.dp),
-            )
-            Text(
                 text = stringResource(R.string.about_developer_bio),
-                style = MaterialTheme.typography.bodyMedium,
-                color = colors.onSurfaceVariant,
+                style = MaterialTheme.typography.bodyMedium.copy(lineHeight = 22.sp),
+                color = Color(0xFFEDE2E6),
                 textAlign = TextAlign.Center,
                 modifier = Modifier.padding(top = 14.dp),
             )
 
             FlowRow(
-                modifier = Modifier.padding(top = 16.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
+                modifier = Modifier.padding(top = 18.dp),
+                horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.CenterHorizontally),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
                 OutlinedButton(
                     onClick = {
@@ -622,8 +705,11 @@ private fun DeveloperProfileSheet(
                         runCatching { uriHandler.openUri(TELEGRAM_URL) }
                     },
                     shape = CircleShape,
-                    border = BorderStroke(0.5.dp, colors.outline),
-                    colors = ButtonDefaults.outlinedButtonColors(contentColor = colors.onSurface),
+                    border = BorderStroke(1.dp, Color(0xFF6B5860)),
+                    colors = ButtonDefaults.outlinedButtonColors(
+                        containerColor = Color(0xFF1F171A),
+                        contentColor = Color.White,
+                    ),
                     modifier = Modifier.heightIn(min = 48.dp),
                 ) {
                     Icon(Icons.AutoMirrored.Rounded.Send, null, Modifier.size(ButtonDefaults.IconSize))
@@ -636,8 +722,11 @@ private fun DeveloperProfileSheet(
                         runCatching { uriHandler.openUri(INSTAGRAM_URL) }
                     },
                     shape = CircleShape,
-                    border = BorderStroke(0.5.dp, colors.outline),
-                    colors = ButtonDefaults.outlinedButtonColors(contentColor = colors.onSurface),
+                    border = BorderStroke(1.dp, Color(0xFF6B5860)),
+                    colors = ButtonDefaults.outlinedButtonColors(
+                        containerColor = Color(0xFF1F171A),
+                        contentColor = Color.White,
+                    ),
                     modifier = Modifier.heightIn(min = 48.dp),
                 ) {
                     Icon(painterResource(R.drawable.ic_instagram), null, Modifier.size(ButtonDefaults.IconSize))
@@ -645,6 +734,93 @@ private fun DeveloperProfileSheet(
                     Text(stringResource(R.string.about_instagram))
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun DeveloperCloudMessage(
+    tapCount: Int,
+    borderColor: Color,
+    reduceMotion: Boolean,
+) {
+    val cloudFill = Color(0xFF21171B)
+    Column(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Surface(
+            modifier = Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(22.dp),
+            color = cloudFill,
+            border = BorderStroke(1.dp, borderColor),
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 14.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                Crossfade(
+                    targetState = tapCount,
+                    animationSpec = if (reduceMotion) snap() else tween(180),
+                    modifier = Modifier.weight(1f).semantics { liveRegion = LiveRegionMode.Polite },
+                    label = "avatarCloudTeaser",
+                ) { taps ->
+                    Text(
+                        text = stringResource(
+                            when (taps) {
+                                1 -> R.string.about_avatar_hint_first
+                                2 -> R.string.about_avatar_hint_second
+                                3 -> R.string.about_avatar_hint_third
+                                else -> R.string.about_avatar_subtitle
+                            },
+                        ),
+                        style = MaterialTheme.typography.bodyMedium.copy(
+                            fontSize = 15.sp,
+                            lineHeight = 21.sp,
+                            fontWeight = FontWeight.Medium,
+                        ),
+                        color = Color(0xFFFFF8FA),
+                        textAlign = if (taps == 0) TextAlign.Center else TextAlign.Start,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
+                if (tapCount > 0) {
+                    Surface(
+                        shape = CircleShape,
+                        color = Color(0xFF331D25),
+                    ) {
+                        Text(
+                            text = "$tapCount / $AVATAR_TAP_TARGET",
+                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                            color = Color(0xFFFFD6DD),
+                            modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp),
+                        )
+                    }
+                }
+            }
+        }
+        // Small speech-bubble tail connecting the developer cloud down to the avatar.
+        Canvas(Modifier.size(width = 20.dp, height = 9.dp)) {
+            val triangle = Path().apply {
+                moveTo(0f, 0f)
+                lineTo(size.width, 0f)
+                lineTo(size.width / 2f, size.height)
+                close()
+            }
+            drawPath(triangle, color = cloudFill)
+            drawLine(
+                color = borderColor,
+                start = androidx.compose.ui.geometry.Offset(0f, 0f),
+                end = androidx.compose.ui.geometry.Offset(size.width / 2f, size.height),
+                strokeWidth = 1.dp.toPx(),
+            )
+            drawLine(
+                color = borderColor,
+                start = androidx.compose.ui.geometry.Offset(size.width, 0f),
+                end = androidx.compose.ui.geometry.Offset(size.width / 2f, size.height),
+                strokeWidth = 1.dp.toPx(),
+            )
         }
     }
 }

@@ -168,8 +168,9 @@ internal class BundledExtensionSource(
         val durationMs = result.optLong("durationMs").takeIf { it > 0 }
             ?: result.optJSONObject("track")?.optLong("duration_ms")?.takeIf { it > 0 }
         val durationSec = durationMs?.div(1_000)?.toInt()?.takeIf { it > 0 }
-        if (targetDurationSec != null && durationSec != null &&
-            abs(durationSec - targetDurationSec!!) > maxOf(SourceResolver.upgradeSlackSec(), MAX_DURATION_DRIFT_SEC)
+        val expectedDurationSec = targetDurationSec
+        if (expectedDurationSec != null && durationSec != null &&
+            abs(durationSec - expectedDurationSec) > maxOf(SourceResolver.upgradeSlackSec(), MAX_DURATION_DRIFT_SEC)
         ) return@withContext null
         SourceStream(
             url = url.toString(),

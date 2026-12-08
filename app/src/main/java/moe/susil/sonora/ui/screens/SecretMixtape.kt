@@ -8,10 +8,14 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -19,13 +23,16 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.BottomSheetDefaults
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.SheetState
 import androidx.compose.material3.SheetValue
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.rememberModalBottomSheetState
@@ -40,21 +47,31 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontStyle
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import coil3.compose.AsyncImage
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import moe.susil.sonora.R
 import moe.susil.sonora.data.YtMusicRepository
 import moe.susil.sonora.data.innertube.StreamResolver
+import moe.susil.sonora.data.model.HEADER_ART_PX
 import moe.susil.sonora.data.model.Song
+import moe.susil.sonora.data.model.artworkAt
 import moe.susil.sonora.data.settings.AppSettings
 import moe.susil.sonora.ui.haptics.Haptic
 import moe.susil.sonora.ui.haptics.rememberHaptics
@@ -111,11 +128,11 @@ internal suspend fun prepareMixtapeQueue(
 
 private val ProfileSheetColors = darkColorScheme(
     surface = Color(0xFF0D0A0B),
-    surfaceVariant = Color(0xFF20191C),
-    onSurface = Color(0xFFFFF8FA),
-    onSurfaceVariant = Color(0xFFC4B9BD),
-    outline = Color(0xFF716369),
-    error = Color(0xFFFFB4B8),
+    surfaceVariant = Color(0xFF1E171A),
+    onSurface = Color(0xFFFFFFFF),
+    onSurfaceVariant = Color(0xFFE6DADF),
+    outline = Color(0xFF7D6C73),
+    error = Color(0xFFFFC2C7),
 )
 
 @Composable
@@ -175,6 +192,9 @@ internal fun SecretMixtapeSheet(
         }
     }
 
+    val queue = mixtapeQueue(trackMetadata)
+    val opener = queue.first()
+
     fun hide() {
         if (closing) return
         closing = true
@@ -201,84 +221,229 @@ internal fun SecretMixtapeSheet(
         val colors = MaterialTheme.colorScheme
         Column(
             modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState())
-                .padding(start = 24.dp, end = 24.dp, bottom = 24.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
+                .padding(start = 22.dp, end = 22.dp, bottom = 24.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
-            Box(
-                modifier = Modifier.size(44.dp).background(Color(0xFF32171F), CircleShape),
-                contentAlignment = Alignment.Center,
+            Surface(
+                shape = CircleShape,
+                color = Color(0xFF2B171E),
+                border = BorderStroke(1.dp, Color(0xFF5D3441)),
             ) {
-                Icon(SfIcons.Lock, null, Modifier.size(20.dp), tint = Color(0xFFFF98A9))
+                Row(
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    Icon(SfIcons.Lock, null, Modifier.size(14.dp), tint = Color(0xFFFFA8B8))
+                    Text(
+                        text = stringResource(R.string.secret_mixtape_eyebrow).uppercase(),
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            fontWeight = FontWeight.SemiBold,
+                            letterSpacing = 0.8.sp,
+                        ),
+                        color = Color(0xFFFFC5D0),
+                    )
+                }
             }
-            Text(
-                stringResource(R.string.secret_mixtape_title),
-                style = MaterialTheme.typography.headlineSmall,
-                modifier = Modifier.semantics { heading() },
-            )
-            Text(stringResource(R.string.secret_mixtape_subtitle), style = MaterialTheme.typography.titleSmall)
-            Text(
-                stringResource(R.string.secret_mixtape_intro),
-                style = MaterialTheme.typography.bodyMedium,
-                color = colors.onSurfaceVariant,
-            )
-            Text(
-                stringResource(R.string.secret_mixtape_caption),
-                style = MaterialTheme.typography.bodyMedium,
-                color = Color(0xFFFFA9B7),
-            )
-            if (unavailable) {
+
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text(
-                    stringResource(R.string.secret_mixtape_unavailable),
-                    color = colors.error,
-                    style = MaterialTheme.typography.bodyMedium,
-                    modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+                    stringResource(R.string.secret_mixtape_title),
+                    style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.SemiBold),
+                    color = colors.onSurface,
+                    modifier = Modifier.semantics { heading() },
+                )
+                Text(
+                    stringResource(R.string.secret_mixtape_subtitle),
+                    style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.Medium),
+                    color = Color(0xFFF0E5E9),
                 )
             }
-            Button(
-                onClick = {
-                    if (!loading && !closing) {
-                        haptics.play(Haptic.Tick)
-                        loading = true
-                        unavailable = false
-                        scope.launch {
-                            try {
-                                val queue = prepareMixtapeQueue(trackMetadata)
-                                if (!closing && state.targetValue != SheetValue.Hidden) {
-                                    if (queue != null && playMixtape(queue)) hide() else unavailable = true
-                                }
-                            } catch (cancelled: CancellationException) {
-                                throw cancelled
-                            } catch (_: Exception) {
-                                unavailable = true
-                            } finally {
-                                loading = false
+
+            // Editorial opener spotlight card with clear contrast and track metadata.
+            Surface(
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(22.dp),
+                color = Color(0xFF171114),
+                border = BorderStroke(1.dp, Color(0xFF47323A)),
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(
+                            Brush.verticalGradient(
+                                listOf(Color(0xFF28161C), Color(0xFF171114)),
+                            ),
+                        )
+                        .padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(14.dp),
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(14.dp),
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(72.dp)
+                                .clip(RoundedCornerShape(14.dp))
+                                .background(Color(0xFF2F1A22)),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Icon(
+                                imageVector = SfIcons.MusicNote,
+                                contentDescription = null,
+                                tint = Color(0xFFFFA8B8),
+                                modifier = Modifier.size(28.dp),
+                            )
+                            opener.artworkAt(HEADER_ART_PX)?.let { art ->
+                                AsyncImage(
+                                    model = art,
+                                    contentDescription = opener.title,
+                                    contentScale = ContentScale.Crop,
+                                    modifier = Modifier.fillMaxSize(),
+                                )
                             }
                         }
+                        Column(
+                            modifier = Modifier.weight(1f),
+                            verticalArrangement = Arrangement.spacedBy(4.dp),
+                        ) {
+                            Text(
+                                text = stringResource(R.string.secret_mixtape_track_tag).uppercase(),
+                                style = MaterialTheme.typography.labelSmall.copy(
+                                    fontWeight = FontWeight.SemiBold,
+                                    letterSpacing = 0.9.sp,
+                                ),
+                                color = Color(0xFFFFB2C0),
+                            )
+                            Text(
+                                text = opener.title,
+                                style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
+                                color = Color.White,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            Text(
+                                text = opener.artist,
+                                style = MaterialTheme.typography.bodyMedium.copy(lineHeight = 19.sp),
+                                color = Color(0xFFEADEE2),
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
                     }
-                },
-                enabled = !loading && !closing,
-                colors = ButtonDefaults.buttonColors(containerColor = colors.onSurface, contentColor = colors.surface),
-                modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp),
-            ) {
-                Text(
-                    stringResource(if (loading) R.string.secret_mixtape_finding_track else R.string.secret_mixtape_play),
-                    modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
-                )
+
+                    HorizontalDivider(color = Color(0xFF3A2930))
+
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text(
+                            text = stringResource(R.string.secret_mixtape_intro),
+                            style = MaterialTheme.typography.bodyMedium.copy(
+                                fontSize = 15.sp,
+                                lineHeight = 22.sp,
+                            ),
+                            color = Color(0xFFF4ECEF),
+                        )
+                        Text(
+                            text = stringResource(R.string.secret_mixtape_caption),
+                            style = MaterialTheme.typography.bodyMedium.copy(
+                                fontStyle = FontStyle.Italic,
+                                lineHeight = 20.sp,
+                            ),
+                            color = Color(0xFFFFB7C5),
+                        )
+                    }
+                }
             }
-            OutlinedButton(
-                onClick = {
-                    if (!closing) {
-                        haptics.play(Haptic.Tick)
-                        Toast.makeText(context, R.string.secret_mixtape_kept, Toast.LENGTH_SHORT).show()
-                        hide()
+
+            if (unavailable) {
+                Surface(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(14.dp),
+                    color = Color(0xFF34151D),
+                    border = BorderStroke(1.dp, Color(0xFF8C3B48)),
+                ) {
+                    Text(
+                        stringResource(R.string.secret_mixtape_unavailable),
+                        color = Color(0xFFFFD6DA),
+                        style = MaterialTheme.typography.bodyMedium.copy(lineHeight = 20.sp),
+                        modifier = Modifier
+                            .padding(horizontal = 14.dp, vertical = 10.dp)
+                            .semantics { liveRegion = LiveRegionMode.Polite },
+                    )
+                }
+            }
+
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Button(
+                    onClick = {
+                        if (!loading && !closing) {
+                            haptics.play(Haptic.Tick)
+                            loading = true
+                            unavailable = false
+                            scope.launch {
+                                try {
+                                    val resolvedQueue = prepareMixtapeQueue(trackMetadata)
+                                    if (!closing && state.targetValue != SheetValue.Hidden) {
+                                        if (resolvedQueue != null && playMixtape(resolvedQueue)) hide() else unavailable = true
+                                    }
+                                } catch (cancelled: CancellationException) {
+                                    throw cancelled
+                                } catch (_: Exception) {
+                                    unavailable = true
+                                } finally {
+                                    loading = false
+                                }
+                            }
+                        }
+                    },
+                    enabled = !loading && !closing,
+                    shape = CircleShape,
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = Color.White,
+                        contentColor = Color(0xFF0D0A0B),
+                        disabledContainerColor = Color(0xFFDCD3D7),
+                        disabledContentColor = Color(0xFF1F181B),
+                    ),
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp),
+                ) {
+                    if (loading) {
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(16.dp),
+                            strokeWidth = 2.dp,
+                            color = Color(0xFF1F181B),
+                        )
+                        Spacer(Modifier.width(10.dp))
                     }
-                },
-                enabled = !closing,
-                border = BorderStroke(1.dp, colors.outline),
-                colors = ButtonDefaults.outlinedButtonColors(contentColor = colors.onSurface),
-                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
-            ) {
-                Text(stringResource(R.string.secret_mixtape_keep))
+                    Text(
+                        stringResource(if (loading) R.string.secret_mixtape_finding_track else R.string.secret_mixtape_play),
+                        style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+                        modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+                    )
+                }
+                OutlinedButton(
+                    onClick = {
+                        if (!closing) {
+                            haptics.play(Haptic.Tick)
+                            Toast.makeText(context, R.string.secret_mixtape_kept, Toast.LENGTH_SHORT).show()
+                            hide()
+                        }
+                    },
+                    enabled = !closing,
+                    shape = CircleShape,
+                    border = BorderStroke(1.dp, Color(0xFF7D6C73)),
+                    colors = ButtonDefaults.outlinedButtonColors(
+                        containerColor = Color(0xFF191315),
+                        contentColor = Color(0xFFFAF4F6),
+                    ),
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
+                ) {
+                    Text(
+                        stringResource(R.string.secret_mixtape_keep),
+                        style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Medium),
+                    )
+                }
             }
         }
     }

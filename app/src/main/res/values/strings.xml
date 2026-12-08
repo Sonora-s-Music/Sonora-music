@@ -1601,6 +1601,9 @@
     <string name="about_avatar_subtitle">Behind the music, there\'s a developer. ❤️</string>
     <string name="about_avatar_hint_first">Curious? Cute. Tap me again. 😉</string>
     <string name="about_avatar_hint_second">One more tap. I saved you a song. ❤️</string>
+    <string name="about_avatar_hint_third">Unlocked. Don\'t tell anyone. 💌</string>
+    <string name="secret_mixtape_eyebrow">Side A · Featured Opener</string>
+    <string name="secret_mixtape_track_tag">Track 01</string>
     <string name="secret_mixtape_title">Susil\'s Secret Mixtape 💌</string>
     <string name="secret_mixtape_subtitle">Psst... looking for the creator of Sonora? 👀</string>
     <string name="secret_mixtape_intro">My developer made me promise to keep his favourite songs a secret. He\'s pretty strict about that. But one song for you? I think I can risk it. 😉</string>
