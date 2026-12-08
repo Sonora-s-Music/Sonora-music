@@ -41,8 +41,8 @@ buildscript {
  * No "v" in the name — the in-app updater reads it as a number; the "v" is the
  * release tag's alone.
  */
-extra["sonoraVersionCode"] = 45
-extra["sonoraVersionName"] = "1.1"
+extra["sonoraVersionCode"] = 44
+extra["sonoraVersionName"] = "1.0"
 
 /*
  * Bump this by hand before cutting each sideloaded test build ("beta2",
