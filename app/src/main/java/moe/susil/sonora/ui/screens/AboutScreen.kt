@@ -110,7 +110,7 @@ fun AboutScreen(
     contentPadding: PaddingValues,
     onOpenSupport: () -> Unit,
     onShowUpdateDialog: () -> Unit,
-    onPlayMixtape: (List<Song>) -> Boolean,
+    onPlayMixtape: suspend (List<Song>) -> Boolean,
     modifier: Modifier = Modifier,
 ) {
     val colors = MaterialTheme.colorScheme

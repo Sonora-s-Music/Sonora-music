@@ -223,7 +223,11 @@ internal class BundledAudioExtension(
                         req.url = url; req.method = 'GET';
                         return this.request(req);
                     },
-                    request:function(options) { return JSON.parse(__hostHttp(JSON.stringify(options))); }
+                    request:function(options) {
+                        var response = JSON.parse(__hostHttp(JSON.stringify(options)));
+                        response.json = function() { return JSON.parse(response.body); };
+                        return response;
+                    }
                 },
                 util:{
                     md5:function(v) { return __hostCrypto(JSON.stringify(['md5', String(v)])); },

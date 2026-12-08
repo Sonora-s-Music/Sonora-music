@@ -1604,14 +1604,10 @@
     <string name="secret_mixtape_title">Susil\'s Secret Mixtape 💌</string>
     <string name="secret_mixtape_subtitle">Psst... looking for the creator of Sonora? 👀</string>
     <string name="secret_mixtape_intro">My developer made me promise to keep his favourite songs a secret. He\'s pretty strict about that. But one song for you? I think I can risk it. 😉</string>
-    <string name="secret_mixtape_song" translatable="false">Munbe Vaa</string>
-    <string name="secret_mixtape_artists" translatable="false">A.R. Rahman, Shreya Ghoshal, Naresh Iyer</string>
-    <string name="secret_mixtape_lyricist">Lyrics by Vaali</string>
-    <string name="secret_mixtape_encore">Also on the mixtape</string>
     <string name="secret_mixtape_caption">He has a soft spot. I\'ve got the receipts. 🤭</string>
     <string name="secret_mixtape_play">Play his favourite 🎵</string>
     <string name="secret_mixtape_finding_track">Getting his favourite ready.</string>
     <string name="secret_mixtape_keep">Keep our secret</string>
-    <string name="secret_mixtape_unavailable">Munbe Vaa is unavailable right now. Try again in a moment.</string>
+    <string name="secret_mixtape_unavailable">Couldn’t start the mixtape. Try again in a moment.</string>
     <string name="secret_mixtape_kept">Deal. You\'re my favourite accomplice. 🤫</string>
 </resources>

@@ -2,15 +2,12 @@ package moe.susil.sonora.ui.screens
 
 import android.provider.Settings
 import android.widget.Toast
-import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
@@ -43,11 +40,7 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
@@ -56,41 +49,64 @@ import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import coil3.compose.AsyncImage
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import moe.susil.sonora.R
 import moe.susil.sonora.data.YtMusicRepository
 import moe.susil.sonora.data.innertube.StreamResolver
-import moe.susil.sonora.data.model.CARD_ART_PX
 import moe.susil.sonora.data.model.Song
-import moe.susil.sonora.data.model.artworkAt
 import moe.susil.sonora.data.settings.AppSettings
 import moe.susil.sonora.ui.haptics.Haptic
 import moe.susil.sonora.ui.haptics.rememberHaptics
 import moe.susil.sonora.ui.icons.SfIcons
 
-internal const val FEATURED_MIXTAPE_VIDEO_ID = "zVyo8I1Fe-c"
-
-private val MixtapeEncore = listOf(
+private val MixtapeTracks = listOf(
+    Song("_Z6wxp-WPjw", "Munbe Vaa", "A.R. Rahman, Shreya Ghoshal, Naresh Iyer", null),
     Song("lkMHudxfO0M", "Naan Un", "A.R. Rahman, Arijit Singh, Chinmayi", null),
     Song("-nBQFsq9UjQ", "Mudhal Mazhai", "Harris Jayaraj, R. Prasanna, Hariharan, Mahathi", null),
 )
 
-private suspend fun fetchMixtapeSong(videoId: String): Song? =
-    YtMusicRepository.trackLinks(videoId).getOrNull()?.takeIf { it.videoId == videoId }
+internal fun mixtapeQueue(metadata: Map<String, Song>): List<Song> = MixtapeTracks.map { track ->
+    metadata[track.videoId]?.takeIf { it.videoId == track.videoId } ?: track
+}
 
-internal suspend fun resolveExactMixtapeSong(
-    videoId: String,
-    fetchSong: suspend (String) -> Song? = ::fetchMixtapeSong,
-    verifyStream: suspend (String) -> Boolean = { StreamResolver.resolve(it).isNotBlank() },
-): Song? = try {
-    val song = fetchSong(videoId)?.takeIf { it.videoId == videoId }
-    song?.takeIf { verifyStream(it.videoId) }
-} catch (cancelled: CancellationException) {
-    throw cancelled
-} catch (_: Exception) {
-    null
+/**
+ * Refreshes any missing track metadata and confirms the opener stream resolves
+ * before the active playback queue is touched.
+ */
+internal suspend fun prepareMixtapeQueue(
+    metadata: Map<String, Song>,
+    fetchSong: suspend (String) -> Song? = { id ->
+        YtMusicRepository.trackLinks(id).getOrNull()
+    },
+    verifyStream: suspend (String) -> Boolean = { id ->
+        try {
+            StreamResolver.resolve(id).isNotBlank()
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            false
+        }
+    },
+): List<Song>? {
+    val enriched = metadata.toMutableMap()
+    for (track in MixtapeTracks) {
+        if (enriched[track.videoId]?.videoId != track.videoId) {
+            val fetched = try {
+                fetchSong(track.videoId)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                null
+            }
+            if (fetched != null && fetched.videoId == track.videoId) {
+                enriched[track.videoId] = fetched
+            }
+        }
+    }
+    val queue = mixtapeQueue(enriched)
+    val opener = queue.firstOrNull() ?: return null
+    return if (verifyStream(opener.videoId)) queue else null
 }
 
 private val ProfileSheetColors = darkColorScheme(
@@ -139,7 +155,7 @@ internal fun AboutProfileModal(
 @Composable
 internal fun SecretMixtapeSheet(
     onDismiss: () -> Unit,
-    onPlayMixtape: (List<Song>) -> Boolean,
+    onPlayMixtape: suspend (List<Song>) -> Boolean,
 ) {
     val state = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val context = LocalContext.current
@@ -148,18 +164,14 @@ internal fun SecretMixtapeSheet(
     val haptics = rememberHaptics()
     val playMixtape by rememberUpdatedState(onPlayMixtape)
     val dismiss by rememberUpdatedState(onDismiss)
-    var featuredSong by remember { mutableStateOf<Song?>(null) }
-    val encoreMetadata = remember { mutableStateMapOf<String, Song>() }
+    val trackMetadata = remember { mutableStateMapOf<String, Song>() }
     var loading by remember { mutableStateOf(false) }
     var unavailable by remember { mutableStateOf(false) }
     var closing by remember { mutableStateOf(false) }
 
-    LaunchedEffect(Unit) {
-        featuredSong = fetchMixtapeSong(FEATURED_MIXTAPE_VIDEO_ID)
-    }
-    MixtapeEncore.forEach { track ->
+    MixtapeTracks.forEach { track ->
         LaunchedEffect(track.videoId) {
-            fetchMixtapeSong(track.videoId)?.let { encoreMetadata[track.videoId] = it }
+            YtMusicRepository.trackLinks(track.videoId).getOrNull()?.let { trackMetadata[track.videoId] = it }
         }
     }
 
@@ -209,26 +221,11 @@ internal fun SecretMixtapeSheet(
                 style = MaterialTheme.typography.bodyMedium,
                 color = colors.onSurfaceVariant,
             )
-            FeaturedSongCard(featuredSong?.artworkAt(CARD_ART_PX), reduceMotion)
             Text(
                 stringResource(R.string.secret_mixtape_caption),
                 style = MaterialTheme.typography.bodyMedium,
                 color = Color(0xFFFFA9B7),
             )
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text(
-                    stringResource(R.string.secret_mixtape_encore),
-                    style = MaterialTheme.typography.labelLarge,
-                    color = colors.onSurfaceVariant,
-                    modifier = Modifier.semantics { heading() },
-                )
-                MixtapeEncore.forEach { track ->
-                    Column {
-                        Text(track.title, style = MaterialTheme.typography.titleSmall)
-                        Text(track.artist, style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
-                    }
-                }
-            }
             if (unavailable) {
                 Text(
                     stringResource(R.string.secret_mixtape_unavailable),
@@ -245,13 +242,14 @@ internal fun SecretMixtapeSheet(
                         unavailable = false
                         scope.launch {
                             try {
-                                val song = resolveExactMixtapeSong(FEATURED_MIXTAPE_VIDEO_ID, fetchSong = { id ->
-                                    featuredSong ?: fetchMixtapeSong(id)
-                                })
+                                val queue = prepareMixtapeQueue(trackMetadata)
                                 if (!closing && state.targetValue != SheetValue.Hidden) {
-                                    val encore = MixtapeEncore.map { encoreMetadata[it.videoId] ?: it }
-                                    if (song != null && playMixtape(listOf(song) + encore)) hide() else unavailable = true
+                                    if (queue != null && playMixtape(queue)) hide() else unavailable = true
                                 }
+                            } catch (cancelled: CancellationException) {
+                                throw cancelled
+                            } catch (_: Exception) {
+                                unavailable = true
                             } finally {
                                 loading = false
                             }
@@ -282,53 +280,6 @@ internal fun SecretMixtapeSheet(
             ) {
                 Text(stringResource(R.string.secret_mixtape_keep))
             }
-        }
-    }
-}
-
-@Composable
-private fun FeaturedSongCard(artworkUrl: String?, reduceMotion: Boolean) {
-    val appear = remember { Animatable(if (reduceMotion) 1f else 0f) }
-    LaunchedEffect(reduceMotion) {
-        if (reduceMotion) appear.snapTo(1f) else appear.animateTo(1f, tween(240, delayMillis = 75))
-    }
-    val colors = MaterialTheme.colorScheme
-    Row(
-        modifier = Modifier.fillMaxWidth().graphicsLayer {
-            alpha = appear.value
-            translationY = (1f - appear.value) * 8.dp.toPx()
-        }.clip(RoundedCornerShape(20.dp))
-            .background(Brush.linearGradient(listOf(Color(0xFF2C171E), colors.surfaceVariant)))
-            .padding(14.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(14.dp),
-    ) {
-        Box(
-            modifier = Modifier.size(68.dp).clip(RoundedCornerShape(12.dp)).background(colors.surface),
-            contentAlignment = Alignment.Center,
-        ) {
-            Icon(SfIcons.MusicNote, null, Modifier.size(22.dp), tint = colors.onSurfaceVariant)
-            if (artworkUrl != null) {
-                AsyncImage(
-                    model = artworkUrl,
-                    contentDescription = null,
-                    contentScale = ContentScale.Crop,
-                    modifier = Modifier.matchParentSize(),
-                )
-            }
-        }
-        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-            Text(stringResource(R.string.secret_mixtape_song), style = MaterialTheme.typography.titleMedium)
-            Text(
-                stringResource(R.string.secret_mixtape_artists),
-                style = MaterialTheme.typography.bodyMedium,
-                color = colors.onSurfaceVariant,
-            )
-            Text(
-                stringResource(R.string.secret_mixtape_lyricist),
-                style = MaterialTheme.typography.labelMedium,
-                color = colors.onSurfaceVariant,
-            )
         }
     }
 }

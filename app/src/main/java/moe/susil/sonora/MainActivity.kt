@@ -1941,20 +1941,30 @@ private fun SonoraApp(
         }
     }
 
-    val playSecretMixtape: (List<Song>) -> Boolean = play@{ songs ->
+    val playSecretMixtape: suspend (List<Song>) -> Boolean = play@{ songs ->
+        val opener = songs.firstOrNull() ?: return@play false
         val c = controller ?: return@play false
         if (refusedByHost()) return@play false
         if (!c.isCommandAvailable(Player.COMMAND_CHANGE_MEDIA_ITEMS) ||
-            !c.isCommandAvailable(Player.COMMAND_SEEK_TO_MEDIA_ITEM) ||
+            !c.isCommandAvailable(Player.COMMAND_SET_MEDIA_ITEM) ||
             !c.isCommandAvailable(Player.COMMAND_PLAY_PAUSE) ||
             (c.playbackState == Player.STATE_IDLE && !c.isCommandAvailable(Player.COMMAND_PREPARE))
         ) return@play false
 
-        // Insert at the playhead boundary so the previous track and upcoming queue are kept.
-        val index = enqueueNext(c, songs) ?: return@play false
-        c.seekToDefaultPosition(index)
-        if (c.playbackState == Player.STATE_IDLE) c.prepare()
-        c.play()
+        playRequestGeneration++
+        activeRadioSeed = null
+        val currentTimeline = player.queue.takeIf { it.size == c.mediaItemCount }
+            ?: (0 until c.mediaItemCount).map { c.getMediaItemAt(it).toSong() }
+        val currentIndex = c.currentMediaItemIndex
+        val source = QueueSource(opener.title, PlaybackSourceType.SHARED_LINK, opener.videoId)
+        val result = QueueCoordinator.buildContextQueue(
+            currentTimeline = currentTimeline,
+            currentIndex = currentIndex,
+            newContextSongs = songs,
+            selectedIndex = 0,
+            contextSource = source,
+        )
+        c.playSongs(result.timeline, result.startIndex)
         true
     }
 
