@@ -1,146 +1,69 @@
 <div align="center">
 
-<br/>
-<br/>
-
-<img src="app/src/main/res/drawable-nodpi/ic_sonora_logo.png" alt="Sonora app icon" width="200" />
+<img src="app/src/main/res/drawable-nodpi/ic_sonora_logo.png" alt="Sonora app icon" width="144" />
 
 # Sonora
 
-### Aesthetic YouTube Music Client
+**An independent music app built for personal listening**
 
-
-<br/>
-
-[![License](https://img.shields.io/github/license/susil0311/Sonora-music?style=for-the-badge&labelColor=0d1117)](https://github.com/susil0311/Sonora-music/blob/main/LICENSE)
+[![License](https://img.shields.io/github/license/susil0311/Sonora-music?style=for-the-badge&labelColor=0d1117)](LICENSE)
 [![Listening now](https://sonora-listen-together.onrender.com/api/stats/live/badge.svg)](https://sonora-listen-together.onrender.com/api/stats/live)
 
-<br/>
-
-[**Download**](#download) · [**Features**](#features) · [**Contributing**](#contributing) · [**Support**](#support) · [**Disclaimer**](#disclaimer)
-
-<br/>
-
+[Download](#download) · [Features](#features) · [Credits](#credits) · [Contributing](#contributing) · [Support](#support)
 
 </div>
 
-> [!IMPORTANT]
-> Sonora is not affiliated with, endorsed by, or connected to YouTube or Google in any way. Use it at your own discretion.
+Sonora is an independent fork of [BitChord](https://github.com/kushagrasinghx/BitChord) by [Kushagra Singh](https://github.com/kushagrasinghx). The original app is his work, and credit belongs to him and the BitChord contributors. Sonora is maintained by [Susil Kumar](https://github.com/susil0311) as a personal project.
 
----
+## Features
 
-<div align="center">
+### Listen and organize
 
+- **Your music in one place.** Browse YouTube Music, organize playlists and liked songs, and play local files or offline downloads.
+- **A more personal Home.** Time-of-day greetings, rotating messages, personalized recommendations, and a shortcut to your listening recap when it’s available.
+- **Spotify playlists and Liked Songs.** Connect your account to bring your collection into Sonora.
 
-<h1><a id="features"></a>Features</h1>
+### Playback and audio
 
-<table>
-  <tr>
-    <td width="50%" valign="top">
+- **Continuous playback.** Gapless playback, adjustable crossfade, and beta Automix for beat-matched transitions.
+- **Optional audio sources.** Enable Qobuz, Lossless FLAC, or JioSaavn by Mornye from Audio Sources. You can also connect a compatible add-on server. Lossless playback depends on the source and recording.
+- **Audio controls.** Set separate Wi-Fi and mobile quality limits, use the equalizer or sleep timer, and inspect the active codec, sample rate, and bit depth. Bit-perfect USB output is available with compatible hardware.
 
-#### Playback
-- **Search, browse and play** anything available on YouTube Music.
-- **Hi-Res lossless audio** — FLAC/ALAC from a configured module source, with YouTube Music as fallback.
-- **Gapless playback with true crossfade**, adjustable 0–12s.
-- **Automix [Beta]** — DJ-style transitions with beat-matching and tempo-stretching.
-- **Offline downloads** — save tracks with embedded metadata.
-- **Local music library** integration.
-- **Background playback** via a proper foreground media session.
-- **Apple-like lyrics animation** — credit to [binimum](https://github.com/binimum/am-lyrics).
+### Lyrics, sharing, and listening together
 
-#### Connectivity & Accounts
-- **Sign in with your Google account** for personalized content.
-- **Spotify integration** — connect your account to play your playlists and Liked Songs.
-- **Discord Rich Presence** — in-app login, live track/artist/album and progress.
-- **Scrobbling** to Last.fm and ListenBrainz.
-- **Pluggable sources** — add, edit, test and health-check module sources.
+- **Lyrics that follow the music.** Sing along with word-synced lyrics where timing is available, or share a lyric card as an image or video.
+- **Share playlists as images.** Export a Sonora-branded card with cover art, author and description where available, track count, and a preview of the first four tracks.
+- **Listen Together.** Start a room, invite friends with a link or code, and listen in sync. [Server documentation](backend/README.md)
+- **Listening activity.** Revisit your listening history and recap, scrobble to Last.fm or ListenBrainz, and share what’s playing through Discord Rich Presence.
 
-    </td>
-    <td width="50%" valign="top">
+### The Sonora experience
 
-#### Experience
-- **Animated album canvas** — motion artwork on the now-playing screen.
-- **Word-synced lyrics** — word/syllable-level highlighting from multiple sources.
-- **Lyrics providers** — credit to [lrc.red](https://lrc.red), [BiniLyrics](https://github.com/binimum), [BetterLyrics](https://github.com/better-lyrics/better-lyrics), [LyricsPlus](https://github.com/ibratabian17/YouLyPlus), [SimpMusic](https://github.com/maxrave-dev/SimpMusic), [Unison](https://unison.boidu.dev), [LastWave Lyrics](https://clashgram.org), [Megalobiz](https://www.megalobiz.com), [KuGou](https://www.kugou.com), [LRCLIB](https://lrclib.net) and [Genius](https://genius.com).
-- **Dynamic, artwork-driven theming** — Material palette extracted from album art.
-- **Frosted-glass UI** — Telegram-style translucent bars via Haze, Material 3 theming.
+- **Artwork-driven design.** Album colors carry through to Now Playing, with animated artwork where available and translucent controls.
+- **Beyond your phone.** The project includes an Android TV app and a Wear OS companion.
 
-#### Controls & Tweaks
-- **Per-network audio quality** — separate quality ceilings for Wi-Fi and mobile data.
-- **Playback speed control** (0.5×–2.0×) and **skip silence**.
-- **Sleep timer** — fixed presets or "stop after this track".
-- **System equalizer** integration.
-- **Bit-perfect USB exclusive output** — sends lossless tracks to a USB DAC unchanged, at each track's own rate and bit depth. Thanks to [Mornye](https://github.com/mornyeapp/Mornye) for the reference.
-- **Stats for nerds** — codec, bit depth, sample rate, and more on the now-playing screen.
+## Download
 
-    </td>
-  </tr>
-</table>
+Get the Android APK from a successful run on [GitHub Actions](https://github.com/susil0311/Sonora-music/actions). Open the run and look under **Artifacts**.
 
-</div>
+## Credits
 
----
+- **BitChord.** The foundation of Sonora. Credit and thanks to Kushagra Singh and everyone who contributed upstream. [Upstream repository](https://github.com/kushagrasinghx/BitChord) · [BitChord contributors](https://github.com/kushagrasinghx/BitChord/graphs/contributors)
+- **Audio extensions and USB audio.** Thanks to the UMtify project and extension authors for the Qobuz and Lossless FLAC packages, and to Mornye for its JioSaavn extension and USB audio reference. [Mornye extensions](https://github.com/mornyeapp/Mornye-Extension) · [Mornye](https://github.com/mornyeapp/Mornye)
+- **Lyrics animation and providers.** Thanks to binimum for the lyrics animation reference and to lrc.red, BiniLyrics, BetterLyrics, LyricsPlus, SimpMusic, Unison, LastWave Lyrics, Megalobiz, KuGou, LRCLIB, and Genius for their work on lyrics. [Lyrics animation reference](https://github.com/binimum/am-lyrics)
+- **Sonora contributors.** Thank you to everyone who has helped build, test, or improve the app. [Sonora contributors](https://github.com/susil0311/Sonora-music/graphs/contributors)
 
-<div align="center">
+## Contributing
 
-<h1><a id="download"></a>Download</h1>
+For changes and project documentation, see the [Contributing Guide](CONTRIBUTING.md), [Code of Conduct](CODE_OF_CONDUCT.md), and [Additional Docs](ADDITIONAL.md).
 
-<a href="https://github.com/susil0311/Sonora-music/actions" target="_blank" rel="noopener noreferrer"><img src="https://cdn.jsdelivr.net/gh/JMcrafter26/badges@main/src/assets/supported/android/cozy.svg" alt="Download for Android" height="55"/></a>
+## Support
 
-Find the signed Android APK in the [build artifacts](https://github.com/susil0311/Sonora-music/actions) page. Sideloading requires enabling "Install unknown apps" for whichever app you download it with.
+In Sonora, open **Settings → About → Feed Our Developer**.
 
+## Disclaimer
 
-</div>
+Sonora is an unofficial client. Google, YouTube, Spotify, and the other services it connects to are operated by their respective owners. Sonora’s development and maintenance are independent of those services and the BitChord project.
 
----
+## License
 
-<div align="center">
-
-<h1><a id="contributing"></a>Contributing</h1>
-
-We welcome contributions to Sonora! Please review our [Contributing Guide](CONTRIBUTING.md) and [Code of Conduct](CODE_OF_CONDUCT.md) before submitting a Pull Request.
-
-[**Contributing Guide**](CONTRIBUTING.md) · [**Code of Conduct**](CODE_OF_CONDUCT.md) · [**Maintainers**](MAINTAINERS.md) · [**Additional Docs**](ADDITIONAL.md)
-
-### Thanks to all contributors ❤
-
-<a href="https://github.com/susil0311/Sonora-music/graphs/contributors">
-  <img src="https://raw.githubusercontent.com/susil0311/Sonora-music/contributors/contributors.svg" />
-</a>
-
-</div>
-
----
-
-<div align="center">
-
-<h1><a id="support"></a>Support</h1>
-
-Open **Settings → About → Feed Our Developer** in Sonora to support the project.
-
-</div>
-
----
-
-<div align="center">
-
-<h1><a id="disclaimer"></a>Disclaimer & Legal Notice</h1>
-
-Sonora is an independent, community-driven third-party audio player and client. It is **not** associated with Google LLC, YouTube Music, Deezer, Telegram, or any of their parent companies.
-
-* **No Media Hosting:** Sonora does not host, upload, or store copyrighted music files. It operates strictly as an interface to scan local device storage or stream media directly from public, public-facing, or user-authenticated APIs.
-* **Fair Use & API Usage:** This software is created solely for personal research, educational, and fair-use purposes. The user is entirely responsible for ensuring their usage aligns with their local copyright laws and YouTube Terms of Service.
-* **No Ad-Blocking Guarantee:** While Sonora focuses on providing a clean listening environment, it does not guarantee permanent bypasses or modifications to commercial third-party platform conditions.
-* **Copyleft:** Sonora is free software under the GPLv3. The license does not let anyone forbid others from selling or redistributing copies, but any distribution must come with the Corresponding Source under the same license.
-
-</div>
-
----
-
-<div align="center">
-
-<h1><a id="license"></a>License</h1>
-
-This project is licensed under the **GNU General Public License v3.0 (GPLv3)**. See the [LICENSE](LICENSE) file for details.
-
-</div>
+Sonora is released under the GNU General Public License v3.0. See [LICENSE](LICENSE).
