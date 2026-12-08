@@ -216,9 +216,10 @@ internal fun CassetteCard(
                 cornerRadius = CornerRadius(4.dp.toPx()),
             )
             val screw = 2.dp.toPx()
-            listOf(0.03f to 0.05f, 0.97f to 0.05f, 0.03f to 0.95f, 0.97f to 0.95f).forEach { (fx, fy) ->
-                drawCircle(color = edge, radius = screw, center = Offset(w * fx, h * fy))
-            }
+            drawCircle(color = edge, radius = screw, center = Offset(w * 0.03f, h * 0.05f))
+            drawCircle(color = edge, radius = screw, center = Offset(w * 0.97f, h * 0.05f))
+            drawCircle(color = edge, radius = screw, center = Offset(w * 0.03f, h * 0.95f))
+            drawCircle(color = edge, radius = screw, center = Offset(w * 0.97f, h * 0.95f))
         }
 
         Row(
