@@ -79,6 +79,31 @@ class PlaylistDescriptionTest {
     }
 
     @Test
+    fun `playlist header ignores visibility labels when picking playlist author`() {
+        val unlistedOnly = Json.parseToJsonElement(
+            """
+            { "header": { "musicResponsiveHeaderRenderer": {
+              "title": { "runs": [{ "text": "Late Night Drives" }] },
+              "subtitle": { "runs": [{ "text": "Playlist • Unlisted" }] },
+              "secondSubtitle": { "runs": [{ "text": "12 songs" }] }
+            } } }
+            """,
+        )
+        assertNull(InnertubeParser.parseBrowseHeader(unlistedOnly)?.playlistAuthor)
+
+        val privateWithStrapline = Json.parseToJsonElement(
+            """
+            { "header": { "musicResponsiveHeaderRenderer": {
+              "title": { "runs": [{ "text": "Saved Mix" }] },
+              "straplineTextOne": { "runs": [{ "text": "Susil Kumar" }] },
+              "subtitle": { "runs": [{ "text": "Playlist • Private • 2026" }] }
+            } } }
+            """,
+        )
+        assertEquals("Susil Kumar", InnertubeParser.parseBrowseHeader(privateWithStrapline)?.playlistAuthor)
+    }
+
+    @Test
     fun `identifies editable playlist ids`() {
         assertTrue(InnertubeParser.isEditablePlaylistId("VLPLabc123"))
         assertTrue(InnertubeParser.isEditablePlaylistId("PLabc123"))

@@ -40,9 +40,11 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -128,13 +130,16 @@ private val LightMenu = IosMenuColors(
     pressed = Color.Black.copy(alpha = 0.07f),
 )
 
+private val LocalMenuForcePlain = compositionLocalOf { false }
+
 /** The panel colours for the theme in force. */
 @Composable
 fun iosMenuColors(): IosMenuColors {
     val plain by AppSettings.disableBlendEffects.collectAsStateWithLifecycle()
+    val forcePlain = LocalMenuForcePlain.current
     return when {
         MaterialTheme.colorScheme.background.luminance() >= 0.5f -> LightMenu
-        plain -> PlainDarkMenu
+        plain || forcePlain -> PlainDarkMenu
         else -> DarkMenu
     }
 }
@@ -437,7 +442,7 @@ fun <T : Any> IosMenuPopover(
 ) {
     var last by remember { mutableStateOf<Pair<T, Rect?>?>(null) }
     val requested = item?.let { it to anchor }
-    if (requested != null && requested.first != last?.first) {
+    if (requested != null && requested != last) {
         SideEffect { last = requested }
     }
     val shown = requested ?: last ?: return
@@ -528,39 +533,52 @@ fun <T : Any> IosMenuPopover(
             // is a mask the size of the panel rasterized on the CPU — again
             // at each new scale, every frame of the growth.
             Box(Modifier.iosMenuShadow(IosMenuShadowShape))
-            Box(
-                Modifier
-                    // Taps between rows land on the panel, not the scrim under it.
-                    .pointerInput(Unit) {}
-                    .iosMenuPanel(
-                        translucent = true,
-                        backdrop = backdrop,
-                        hazeState = hazeState,
-                        castsShadow = false,
-                    ),
-                propagateMinConstraints = true,
-            ) {
-                // The rows in a layer of their own. The frost under them is
-                // drawn again on every frame of the growth — it holds the
-                // still in place while the panel scales over it — and drawn
-                // in the same layer, every label and glyph went with it, each
-                // frame at a new scale: rasterized again and uploaded again on
-                // the render thread. Apart, they are drawn once, full size,
-                // and only scaled. On a dark panel that layer is the blend's
-                // own, added onto the frost; on a light one it would wash the
-                // dark labels out, so it stays plain.
-                Column(
+            // SnapshotBackdrop already paints into DrawBackdropNode's Offscreen buffer
+            // and panel.placeWithLayer adds another Offscreen layer; nesting
+            // BlendMode.Plus + verticalScroll inside both can drop child text on
+            // some GPUs, so SnapshotBackdrop popovers use crisp plain dark ink.
+            val useAdditiveChrome = dark && !plain && backdrop !is SnapshotBackdrop
+            val colors = when {
+                !dark -> LightMenu
+                !useAdditiveChrome -> PlainDarkMenu
+                else -> DarkMenu
+            }
+            CompositionLocalProvider(LocalMenuForcePlain provides (!useAdditiveChrome && dark)) {
+                Box(
                     Modifier
-                        .then(
-                            if (dark && !plain) {
-                                Modifier.additiveChrome(true)
-                            } else {
-                                Modifier.graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
-                            },
-                        )
-                        .padding(vertical = 8.dp),
+                        // Taps between rows land on the panel, not the scrim under it.
+                        .pointerInput(Unit) {}
+                        .iosMenuPanel(
+                            colors = colors,
+                            translucent = true,
+                            backdrop = backdrop,
+                            hazeState = hazeState,
+                            castsShadow = false,
+                        ),
+                    propagateMinConstraints = true,
                 ) {
-                    content(menuItem)
+                    // The rows in a layer of their own. The frost under them is
+                    // drawn again on every frame of the growth — it holds the
+                    // still in place while the panel scales over it — and drawn
+                    // in the same layer, every label and glyph went with it, each
+                    // frame at a new scale: rasterized again and uploaded again on
+                    // the render thread. Apart, they are drawn once, full size,
+                    // and only scaled. On a dark panel that layer is the blend's
+                    // own, added onto the frost; on a light one it would wash the
+                    // dark labels out, so it stays plain.
+                    Column(
+                        Modifier
+                            .then(
+                                if (useAdditiveChrome) {
+                                    Modifier.additiveChrome(true)
+                                } else {
+                                    Modifier
+                                },
+                            )
+                            .padding(vertical = 8.dp),
+                    ) {
+                        content(menuItem)
+                    }
                 }
             }
         },

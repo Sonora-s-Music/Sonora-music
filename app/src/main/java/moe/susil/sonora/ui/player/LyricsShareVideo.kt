@@ -16,8 +16,11 @@ import androidx.media3.common.MediaItem
 import androidx.media3.common.MimeTypes
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
+import androidx.media3.common.audio.AudioProcessor
+import androidx.media3.common.audio.BaseAudioProcessor
 import androidx.media3.common.util.Clock
 import androidx.media3.common.util.UnstableApi
+import java.nio.ByteBuffer
 import androidx.media3.datasource.DataSource
 import androidx.media3.datasource.DataSourceBitmapLoader
 import androidx.media3.exoplayer.drm.DrmSessionManagerProvider
@@ -48,6 +51,7 @@ import androidx.media3.transformer.EditedMediaItemSequence
 import androidx.media3.transformer.Effects
 import androidx.media3.transformer.ExportException
 import androidx.media3.transformer.ExportResult
+import androidx.media3.transformer.ProgressHolder
 import androidx.media3.transformer.Transformer
 import androidx.media3.transformer.VideoEncoderSettings
 import moe.susil.sonora.data.canvas.CanvasArtwork
@@ -56,6 +60,8 @@ import java.util.Locale
 import kotlin.coroutines.resume
 import kotlin.math.ceil
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
@@ -135,8 +141,10 @@ internal suspend fun exportLyricsVideo(
     clip: CanvasArtwork?,
     /** The card without its backdrop, drawn at any moment of the song. */
     painter: LyricsCardPainter,
-    /** A story: Apple's 3:4 rendition crops to 9:16 with less lost than its square one. */
-    portrait: Boolean,
+    /** Card configuration driving resolution, style backdrop, and colors. */
+    config: LyricsCardConfig = LyricsCardConfig(),
+    appDarkTheme: Boolean = true,
+    onProgress: (Float) -> Unit = {},
 ): File? {
     val folder = File(context.cacheDir, SHARE_FOLDER).apply { mkdirs() }
     val out = File(folder, VIDEO_FILE_NAME)
@@ -146,13 +154,16 @@ internal suspend fun exportLyricsVideo(
     val height = painter.height and 1.inv()
     val overlay = SyncedOverlay(painter, timeline, width, height)
     val lengthMs = timeline?.durationMs ?: MIN_LENGTH_MS
+    val portrait = config.ratio == LyricsCardRatio.STORY || config.ratio == LyricsCardRatio.PORTRAIT
 
     // The still backdrop, as an image the export can hold for the video's length.
     val backdrop = if (clip == null) {
+        val picture = runCatching {
+            renderLyricsShareBackdrop(context, request, config, height, appDarkTheme)
+        }.getOrNull() ?: return null
         withContext(Dispatchers.IO) {
             runCatching {
                 val file = File(folder, BACKDROP_FILE_NAME)
-                val picture = renderLyricsShareBackdrop(request, height)
                 file.outputStream().use { picture.compress(Bitmap.CompressFormat.PNG, 100, it) }
                 file
             }.getOrNull()
@@ -182,7 +193,7 @@ internal suspend fun exportLyricsVideo(
                 .setFrameRate(FRAME_RATE)
                 .setEffects(Effects(emptyList(), listOf(fit(width, height))))
                 .build()
-            return transform(context, EditedMediaItemSequence.Builder(still).build(), audio, overlay, out)
+            return transform(context, EditedMediaItemSequence.Builder(still).build(), audio, overlay, out, onProgress)
         }
         for (url in urls.orEmpty()) {
             val item = EditedMediaItem.Builder(MediaItem.fromUri(url))
@@ -197,7 +208,7 @@ internal suspend fun exportLyricsVideo(
                 val repeats = ceil(lengthMs / length.toDouble()).toInt().coerceIn(1, MAX_REPEATS)
                 EditedMediaItemSequence.Builder(List(repeats) { item }).build()
             }
-            if (transform(context, video, audio, overlay, out)) return true
+            if (transform(context, video, audio, overlay, out, onProgress)) return true
         }
         return false
     }
@@ -364,11 +375,19 @@ private suspend fun transform(
     audio: ShareAudio?,
     overlay: BitmapOverlay,
     out: File,
+    onProgress: (Float) -> Unit,
 ): Boolean {
     val sequences = mutableListOf(video)
     var songFactory: MediaSource.Factory = DefaultMediaSourceFactory(context)
     if (audio != null) {
-        val pieces = audio.timeline.segments.map { (start, end) ->
+        val segmentCount = audio.timeline.segments.size
+        val pieces = audio.timeline.segments.mapIndexed { index, (start, end) ->
+            val segDurationMs = (end - start).coerceAtLeast(1L)
+            val fadeProc = EdgeFadeAudioProcessor(
+                durationMs = segDurationMs,
+                fadeInMs = if (index == 0) AUDIO_FADE_IN_MS else 0L,
+                fadeOutMs = if (index == segmentCount - 1) AUDIO_FADE_OUT_MS else 0L,
+            )
             EditedMediaItem.Builder(
                 MediaItem.Builder()
                     .setUri(audio.uri)
@@ -382,6 +401,7 @@ private suspend fun transform(
                     .build(),
             )
                 .setRemoveVideo(true)
+                .setEffects(Effects(listOf(fadeProc), emptyList()))
                 .build()
         }
         sequences += EditedMediaItemSequence.Builder(pieces).build()
@@ -394,46 +414,127 @@ private suspend fun transform(
         .build()
 
     return withContext(Dispatchers.Main) {
-        suspendCancellableCoroutine { cont ->
-            val transformer = Transformer.Builder(context)
-                .setVideoMimeType(MimeTypes.VIDEO_H264)
-                .setAudioMimeType(MimeTypes.AUDIO_AAC)
-                .setAssetLoaderFactory(
-                    DefaultAssetLoaderFactory(
-                        context,
-                        DefaultDecoderFactory.Builder(context).build(),
-                        Clock.DEFAULT,
-                        RoutingSourceFactory(DefaultMediaSourceFactory(context), songFactory),
-                        DataSourceBitmapLoader(context),
-                    ),
-                )
-                .setEncoderFactory(
-                    DefaultEncoderFactory.Builder(context)
-                        .setRequestedVideoEncoderSettings(
-                            VideoEncoderSettings.Builder().setBitrate(VIDEO_BITRATE).build(),
-                        )
-                        .build(),
-                )
-                .addListener(object : Transformer.Listener {
-                    override fun onCompleted(composition: Composition, exportResult: ExportResult) {
-                        if (cont.isActive) cont.resume(true)
-                    }
+        val holder = ProgressHolder()
+        var progressJob: kotlinx.coroutines.Job? = null
+        try {
+            suspendCancellableCoroutine { cont ->
+                val transformer = Transformer.Builder(context)
+                    .setVideoMimeType(MimeTypes.VIDEO_H264)
+                    .setAudioMimeType(MimeTypes.AUDIO_AAC)
+                    .setAssetLoaderFactory(
+                        DefaultAssetLoaderFactory(
+                            context,
+                            DefaultDecoderFactory.Builder(context).build(),
+                            Clock.DEFAULT,
+                            RoutingSourceFactory(DefaultMediaSourceFactory(context), songFactory),
+                            DataSourceBitmapLoader(context),
+                        ),
+                    )
+                    .setEncoderFactory(
+                        DefaultEncoderFactory.Builder(context)
+                            .setRequestedVideoEncoderSettings(
+                                VideoEncoderSettings.Builder().setBitrate(VIDEO_BITRATE).build(),
+                            )
+                            .build(),
+                    )
+                    .addListener(object : Transformer.Listener {
+                        override fun onCompleted(composition: Composition, exportResult: ExportResult) {
+                            progressJob?.cancel()
+                            onProgress(1f)
+                            if (cont.isActive) cont.resume(true)
+                        }
 
-                    override fun onError(
-                        composition: Composition,
-                        exportResult: ExportResult,
-                        exportException: ExportException,
-                    ) {
-                        Log.w(TAG, "lyrics video export failed (audio=${audio != null})", exportException)
-                        if (cont.isActive) cont.resume(false)
+                        override fun onError(
+                            composition: Composition,
+                            exportResult: ExportResult,
+                            exportException: ExportException,
+                        ) {
+                            progressJob?.cancel()
+                            Log.w(TAG, "lyrics video export failed (audio=${audio != null})", exportException)
+                            if (cont.isActive) cont.resume(false)
+                        }
+                    })
+                    .build()
+                out.delete()
+                onProgress(0f)
+                transformer.start(composition, out.path)
+                progressJob = kotlinx.coroutines.CoroutineScope(Dispatchers.Main).launch {
+                    while (cont.isActive) {
+                        if (transformer.getProgress(holder) == Transformer.PROGRESS_STATE_AVAILABLE) {
+                            onProgress((holder.progress / 100f).coerceIn(0f, 0.99f))
+                        }
+                        delay(120L)
                     }
-                })
-                .build()
-            out.delete()
-            transformer.start(composition, out.path)
-            // The sheet closed mid-export: stop encoding, on the thread it runs on.
-            cont.invokeOnCancellation { Handler(Looper.getMainLooper()).post { transformer.cancel() } }
+                }
+                // The sheet closed mid-export: stop encoding, on the thread it runs on.
+                cont.invokeOnCancellation {
+                    progressJob?.cancel()
+                    Handler(Looper.getMainLooper()).post { transformer.cancel() }
+                }
+            }
+        } finally {
+            progressJob?.cancel()
         }
+    }
+}
+
+/**
+ * Gentle linear PCM fade-in/fade-out on trimmed shared clips so audio never clicks or cuts sharply.
+ */
+@androidx.annotation.OptIn(UnstableApi::class)
+private class EdgeFadeAudioProcessor(
+    private val durationMs: Long,
+    private val fadeInMs: Long,
+    private val fadeOutMs: Long,
+) : BaseAudioProcessor() {
+    private var totalFrames = 0L
+    private var fadeInFrames = 0L
+    private var fadeOutFrames = 0L
+    private var processedFrames = 0L
+
+    override fun onConfigure(inputAudioFormat: AudioProcessor.AudioFormat): AudioProcessor.AudioFormat {
+        if (inputAudioFormat.encoding != C.ENCODING_PCM_16BIT || inputAudioFormat.channelCount <= 0) {
+            return AudioProcessor.AudioFormat.NOT_SET
+        }
+        val sampleRate = inputAudioFormat.sampleRate
+        totalFrames = (durationMs * sampleRate) / 1000L
+        fadeInFrames = ((fadeInMs * sampleRate) / 1000L).coerceAtMost(totalFrames / 3L)
+        fadeOutFrames = ((fadeOutMs * sampleRate) / 1000L).coerceAtMost(totalFrames / 3L)
+        return inputAudioFormat
+    }
+
+    override fun queueInput(inputBuffer: ByteBuffer) {
+        val channels = inputAudioFormat.channelCount
+        val bytesPerFrame = channels * 2
+        val availableBytes = inputBuffer.remaining()
+        val frames = availableBytes / bytesPerFrame
+        if (frames <= 0) return
+
+        val out = replaceOutputBuffer(frames * bytesPerFrame)
+        for (f in 0 until frames) {
+            val idx = processedFrames++
+            val inGain = if (fadeInFrames > 0 && idx < fadeInFrames) {
+                idx.toFloat() / fadeInFrames.toFloat()
+            } else 1f
+            val rem = (totalFrames - idx).coerceAtLeast(0L)
+            val outGain = if (fadeOutFrames > 0 && rem < fadeOutFrames) {
+                rem.toFloat() / fadeOutFrames.toFloat()
+            } else 1f
+            val gain = minOf(inGain, outGain).coerceIn(0f, 1f)
+            for (c in 0 until channels) {
+                val sample = inputBuffer.getShort()
+                out.putShort((sample * gain).toInt().coerceIn(Short.MIN_VALUE.toInt(), Short.MAX_VALUE.toInt()).toShort())
+            }
+        }
+        out.flip()
+    }
+
+    override fun onFlush() {
+        processedFrames = 0L
+    }
+
+    override fun onReset() {
+        processedFrames = 0L
     }
 }
 
@@ -519,3 +620,5 @@ private const val DIM = 0.6f
 
 /** Comfortably past what Instagram re-encodes a 1080p story to. */
 private const val VIDEO_BITRATE = 10_000_000
+private const val AUDIO_FADE_IN_MS = 280L
+private const val AUDIO_FADE_OUT_MS = 420L

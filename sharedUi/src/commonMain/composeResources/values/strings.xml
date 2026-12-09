@@ -344,4 +344,10 @@
         <item>Every great day has a soundtrack.</item>
         <item>Sing like nobody’s listening. Somebody probably is.</item>
     </string-array>
+    <string name="filter_playlists_hint">Filter playlists</string>
+    <string name="filter_all">All</string>
+    <string name="no_playlists_match">No playlists match “%1$s”</string>
+    <string name="no_playlists_in_filter">No playlists here yet</string>
+    <string name="pinned_section_title">Pinned</string>
+    <string name="all_playlists_section_title">All playlists</string>
 </resources>

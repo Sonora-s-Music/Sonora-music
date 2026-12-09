@@ -153,9 +153,9 @@ fun BrowseActionsMenu(
     onRenameInSheet: (() -> Unit)? = null,
     startRenaming: Boolean = false,
 ) {
-    var renaming by remember { mutableStateOf(startRenaming) }
-    var confirmingDelete by remember { mutableStateOf(false) }
-    var confirmingDeleteDownload by remember { mutableStateOf(false) }
+    var renaming by remember(target.browseId, startRenaming) { mutableStateOf(startRenaming) }
+    var confirmingDelete by remember(target.browseId) { mutableStateOf(false) }
+    var confirmingDeleteDownload by remember(target.browseId) { mutableStateOf(false) }
 
     val playlist = target.playlist
     if (renaming && playlist != null && onRename != null) {
@@ -256,7 +256,12 @@ fun BrowseActionsMenu(
                 ActionRow(SfIcons.Share, stringResource(R.string.share), onClick = it)
             }
             onShareImage?.let {
-                ActionRow(SfIcons.Share, stringResource(R.string.playlist_share_image), onClick = it)
+                ActionRow(
+                    icon = SfIcons.Share,
+                    label = stringResource(R.string.playlist_share_image),
+                    value = stringResource(R.string.sonora_canvas_title),
+                    onClick = it,
+                )
             }
             onTogglePin?.let {
                 ActionRow(

@@ -228,13 +228,25 @@ fun <T : Any> HeldContextMenu(
                 val renderPreview = if (requested != null) preview else lastPreview
                 if (renderPreview != null) {
                     renderPreview(menuItem)
-                } else heldItem.image?.let { image ->
-                    Image(
-                        bitmap = image,
-                        contentDescription = null,
-                        contentScale = ContentScale.FillBounds,
-                        modifier = Modifier.fillMaxSize().clip(pictureShape),
-                    )
+                } else {
+                    val image = heldItem.image
+                    if (image != null) {
+                        Image(
+                            bitmap = image,
+                            contentDescription = null,
+                            contentScale = ContentScale.FillBounds,
+                            modifier = Modifier.fillMaxSize().clip(pictureShape),
+                        )
+                    } else {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .clip(pictureShape)
+                                .background(
+                                    if (dark) Color.White.copy(alpha = 0.08f) else Color.Black.copy(alpha = 0.06f),
+                                ),
+                        )
+                    }
                 }
             }
             Column(
@@ -271,12 +283,15 @@ fun <T : Any> HeldContextMenu(
         val plateW = (itemBounds.width.roundToInt() + pad * 2).coerceAtLeast(1)
         val plateH = (itemBounds.height.roundToInt() + pad * 2).coerceAtLeast(1)
         val card = measurables[1].measure(Constraints.fixed(plateW, plateH))
-        val liftScale = ((width - margin * 2f) / plateW).coerceAtMost(1f)
+        val availableHeight = (bottom - top).coerceAtLeast(0)
+        val minMenuReserve = 160.dp.roundToPx().coerceAtMost(availableHeight / 2)
+        val maxCardHeight = (availableHeight - gap - minMenuReserve).coerceAtLeast(1)
+        val liftScale = minOf((width - margin * 2f) / plateW, maxCardHeight.toFloat() / plateH, 1f)
         val visualW = plateW * liftScale
         val visualH = plateH * liftScale
 
         val menuWidth = (width - margin * 2).coerceAtMost(IosMenuWidth.roundToPx()).coerceAtLeast(0)
-        val menuMaxHeight = (bottom - top - visualH.roundToInt() - gap).coerceAtLeast(0)
+        val menuMaxHeight = (availableHeight - visualH.roundToInt() - gap).coerceAtLeast(0)
         val menu = measurables[2].measure(
             Constraints(minWidth = menuWidth, maxWidth = menuWidth, maxHeight = menuMaxHeight),
         )

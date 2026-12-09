@@ -20,6 +20,7 @@ import moe.susil.sonora.ui.player.MESH_CYCLE_MILLIS
 import moe.susil.sonora.ui.player.MeshGradientBackground
 import moe.susil.sonora.ui.player.WelcomeMeshPalettes
 import moe.susil.sonora.ui.player.cyclingMeshPalette
+import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.clickable
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.Canvas
@@ -629,11 +630,11 @@ private fun SongRowContent(
             )
         } else {
             song.durationText?.let {
-                Spacer(Modifier.width(8.dp))
+                Spacer(Modifier.width(10.dp))
                 Text(
                     text = it,
                     style = MaterialTheme.typography.labelMedium,
-                    color = subtitleColor,
+                    color = subtitleColor.copy(alpha = 0.78f),
                 )
             }
         }
@@ -661,14 +662,32 @@ fun RowMoreButton(
     tint: Color = MaterialTheme.colorScheme.onSurfaceVariant,
     iconSize: Dp = 20.dp,
 ) {
+    val haptics = rememberHaptics()
+    val interaction = remember { MutableInteractionSource() }
+    val pressed by interaction.collectIsPressedAsState()
+    val scale by animateFloatAsState(
+        targetValue = if (pressed) 0.88f else 1f,
+        animationSpec = spring(stiffness = 900f),
+        label = "rowMoreScale",
+    )
     Box(
         modifier = modifier
             .leftOutOfHeldPicture()
             .hangIntoGutter(ROW_MORE_OUTSET)
             .size(36.dp)
             .menuAnchor()
+            .graphicsLayer {
+                scaleX = scale
+                scaleY = scale
+            }
             .clip(CircleShape)
-            .clickable(onClick = onClick),
+            .clickable(
+                interactionSource = interaction,
+                indication = LocalIndication.current,
+            ) {
+                haptics.play(Haptic.Tick)
+                onClick()
+            },
         contentAlignment = Alignment.Center,
     ) {
         Icon(

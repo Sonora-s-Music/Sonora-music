@@ -23,6 +23,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.DragHandle
+import androidx.compose.material.icons.rounded.VerticalAlignBottom
+import androidx.compose.material.icons.rounded.VerticalAlignTop
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -31,6 +33,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -49,6 +52,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
@@ -59,6 +63,8 @@ import moe.susil.sonora.data.model.Song
 import moe.susil.sonora.data.model.UiState
 import moe.susil.sonora.data.model.UserPlaylist
 import moe.susil.sonora.data.model.artworkAt
+import moe.susil.sonora.ui.haptics.Haptic
+import moe.susil.sonora.ui.haptics.rememberHaptics
 import moe.susil.sonora.ui.theme.ArtworkPalette
 
 /**
@@ -121,6 +127,19 @@ fun ReorderPlaylistPage(
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
+            }
+            if (changed && !saving) {
+                TextButton(
+                    onClick = {
+                        order.clear()
+                        order.addAll(original)
+                    },
+                ) {
+                    Text(
+                        text = stringResource(R.string.reorder_reset),
+                        color = palette.onBackgroundVariant,
+                    )
+                }
             }
             // The page's filled pill — white with dark text, as its Play is.
             Button(
@@ -254,11 +273,13 @@ private fun ReorderableSongList(
         }
     }
 
+    val haptics = rememberHaptics()
     LazyColumn(state = listState, modifier = Modifier.fillMaxSize(), contentPadding = contentPadding) {
-        itemsIndexed(order, key = { _, song -> song.setVideoId ?: song.videoId }) { _, song ->
+        itemsIndexed(order, key = { _, song -> song.setVideoId ?: song.videoId }) { index, song ->
             val key = song.setVideoId ?: song.videoId
             val dragging = held == key
             val start: () -> Unit = {
+                haptics.play(Haptic.Tap)
                 held = key
                 offset = 0f
             }
@@ -267,10 +288,26 @@ private fun ReorderableSongList(
                 settle()
             }
             ReorderRow(
+                index = index,
+                lastIndex = order.lastIndex,
                 song = song,
                 palette = palette,
                 lifted = dragging,
                 enabled = enabled,
+                onMoveToTop = {
+                    val from = order.indexOfFirst { (it.setVideoId ?: it.videoId) == key }
+                    if (from > 0) {
+                        haptics.play(Haptic.Tap)
+                        order.add(0, order.removeAt(from))
+                    }
+                },
+                onMoveToBottom = {
+                    val from = order.indexOfFirst { (it.setVideoId ?: it.videoId) == key }
+                    if (from >= 0 && from < order.lastIndex) {
+                        haptics.play(Haptic.Tap)
+                        order.add(order.removeAt(from))
+                    }
+                },
                 onDragStart = start,
                 onDrag = drag,
                 onDragEnd = ::end,
@@ -286,10 +323,14 @@ private fun ReorderableSongList(
 
 @Composable
 private fun ReorderRow(
+    index: Int,
+    lastIndex: Int,
     song: Song,
     palette: ArtworkPalette,
     lifted: Boolean,
     enabled: Boolean,
+    onMoveToTop: () -> Unit,
+    onMoveToBottom: () -> Unit,
     onDragStart: () -> Unit,
     onDrag: (Float) -> Unit,
     onDragEnd: () -> Unit,
@@ -316,9 +357,17 @@ private fun ReorderRow(
             // Opaque when lifted: it is drawn over the rows it passes.
             .background(if (lifted) palette.elevated.compositeOver(palette.background) else Color.Transparent)
             .then(gestures)
-            .padding(start = 22.dp, end = 8.dp, top = 8.dp, bottom = 8.dp),
+            .padding(start = 14.dp, end = 6.dp, top = 8.dp, bottom = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
+        Text(
+            text = "${index + 1}",
+            style = MaterialTheme.typography.labelMedium,
+            color = palette.onBackgroundVariant,
+            textAlign = TextAlign.Center,
+            modifier = Modifier.width(26.dp),
+        )
+        Spacer(Modifier.width(6.dp))
         AsyncImage(
             model = song.artworkAt(ROW_ART_PX),
             contentDescription = null,
@@ -328,7 +377,7 @@ private fun ReorderRow(
                 .thumbnailBorder(RoundedCornerShape(7.dp))
                 .background(palette.elevated),
         )
-        Spacer(Modifier.width(16.dp))
+        Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
             ExplicitSongTitle(
                 song = song,
@@ -343,13 +392,37 @@ private fun ReorderRow(
                 overflow = TextOverflow.Ellipsis,
             )
         }
+        IconButton(
+            onClick = onMoveToTop,
+            enabled = enabled && index > 0,
+            modifier = Modifier.size(34.dp),
+        ) {
+            Icon(
+                imageVector = Icons.Rounded.VerticalAlignTop,
+                contentDescription = stringResource(R.string.reorder_move_top),
+                tint = palette.onBackgroundVariant.copy(alpha = if (enabled && index > 0) 0.9f else 0.25f),
+                modifier = Modifier.size(18.dp),
+            )
+        }
+        IconButton(
+            onClick = onMoveToBottom,
+            enabled = enabled && index < lastIndex,
+            modifier = Modifier.size(34.dp),
+        ) {
+            Icon(
+                imageVector = Icons.Rounded.VerticalAlignBottom,
+                contentDescription = stringResource(R.string.reorder_move_bottom),
+                tint = palette.onBackgroundVariant.copy(alpha = if (enabled && index < lastIndex) 0.9f else 0.25f),
+                modifier = Modifier.size(18.dp),
+            )
+        }
         Icon(
             imageVector = Icons.Rounded.DragHandle,
             contentDescription = stringResource(R.string.drag_to_reorder),
             tint = palette.onBackgroundVariant,
             modifier = Modifier
-                .size(48.dp)
-                .padding(12.dp)
+                .size(44.dp)
+                .padding(10.dp)
                 .pointerInput(enabled) {
                     if (!enabled) return@pointerInput
                     detectDragGestures(

@@ -6,14 +6,19 @@ import moe.susil.sonora.R
 
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.snapping.rememberSnapFlingBehavior
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import moe.susil.sonora.ui.components.liquidGlassRim
 import moe.susil.sonora.ui.components.continuous
 import moe.susil.sonora.ui.components.FadingText
@@ -60,6 +65,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Check
 import moe.susil.sonora.data.model.LibraryState
+import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.GraphicEq
@@ -67,6 +73,7 @@ import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.Folder
+import androidx.compose.material.icons.automirrored.rounded.Sort
 import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material.icons.rounded.StarBorder
 import androidx.compose.material3.Button
@@ -120,6 +127,7 @@ import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.withStyle
+import androidx.compose.ui.text.style.LineBreak
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.LineHeightStyle
 import androidx.compose.ui.text.style.TextOverflow
@@ -374,6 +382,11 @@ fun DetailScreen(
      * photo, not in this header.
      */
     songSort: SongSort = SongSort.DEFAULT,
+    onClearSort: (() -> Unit)? = null,
+    onDownloadPlaylist: (() -> Unit)? = null,
+    isPlaylistDownloaded: Boolean = false,
+    isPlaylistDownloading: Boolean = false,
+    onShareCanvas: (() -> Unit)? = null,
     canEditDescription: Boolean = false,
     onSaveDescription: ((String, (Boolean) -> Unit) -> Unit)? = null,
     /**
@@ -476,6 +489,8 @@ fun DetailScreen(
     // would throw the keyboard back up each time it scrolled into view.
     var focusSearch by remember(page.browseId) { mutableStateOf(false) }
     var editingDescription by rememberSaveable(page.browseId) { mutableStateOf(false) }
+    var suggestedExpanded by rememberSaveable(page.browseId) { mutableStateOf(true) }
+    var showAllArtistSongs by rememberSaveable(page.browseId) { mutableStateOf(false) }
     val closeSearch = { onSearchingChange(false) }
     // Back closes the search first — this handler is registered after the one
     // that pops the page, so it is the one that answers while it's enabled.
@@ -601,6 +616,23 @@ fun DetailScreen(
                         heroUrl = appleArt?.heroUrl,
                         modifier = Modifier.matchParentSize(),
                     )
+                } else {
+                    // Subtle artwork-derived wash at the top of the page,
+                    // dissolving cleanly into [ArtworkPalette.background].
+                    Box(
+                        Modifier
+                            .fillMaxWidth()
+                            .height(280.dp)
+                            .background(
+                                Brush.verticalGradient(
+                                    colorStops = arrayOf(
+                                        0f to palette.wash.copy(alpha = 0.52f),
+                                        0.55f to palette.wash.copy(alpha = 0.16f),
+                                        1f to Color.Transparent,
+                                    ),
+                                ),
+                            ),
+                    )
                 }
 
                 if (reorder != null) {
@@ -632,6 +664,10 @@ fun DetailScreen(
                         onArtistClick = onArtistClick.takeIf { folder == null },
                         onToggleLibrary = onToggleLibrary,
                         onDownloadAll = folder?.onDownload?.let { download -> { download(songs) } },
+                        onDownloadPlaylist = if (isPlaylist) onDownloadPlaylist else null,
+                        isPlaylistDownloaded = isPlaylistDownloaded,
+                        isPlaylistDownloading = isPlaylistDownloading,
+                        onShareCanvas = if (isPlaylist) onShareCanvas else null,
                     )
                 }
             }
@@ -646,6 +682,18 @@ fun DetailScreen(
                         onFocused = { focusSearch = false },
                         palette = palette,
                         type = page.type,
+                        matchedCount = matches.size,
+                        totalCount = songs.size,
+                    )
+                }
+            }
+
+            if (folder == null && !isArtist && songSort != SongSort.DEFAULT && rawSongs.isNotEmpty()) {
+                item(key = "active-sort") {
+                    ActiveSortChip(
+                        sort = songSort,
+                        palette = palette,
+                        onClear = { onClearSort?.invoke() },
                     )
                 }
             }
@@ -754,41 +802,69 @@ fun DetailScreen(
                         onSongSwipe = onSongSwipe,
                     )
                 } else if (isArtist) {
-                    // An artist's full song list would bury the album shelves, so
-                    // it pages sideways four at a time and stops at twenty.
-                    item {
-                        val top = state.data.take(MAX_ARTIST_SONGS)
-                        val isCurrentRow = playingRowMatcher(top, currentSong)
+                    item(key = "artist-top-songs") {
+                        val allSongs = state.data
+                        val canExpand = allSongs.size > SONGS_PER_COLUMN
+                        val isCurrentRow = playingRowMatcher(allSongs, currentSong)
                         SectionHeading(
                             title = stringResource(R.string.top_songs),
                             palette = palette,
+                            onShowAll = if (canExpand) { { showAllArtistSongs = !showAllArtistSongs } } else null,
+                            actionLabel = stringResource(
+                                if (showAllArtistSongs) R.string.less else R.string.show_all,
+                            ),
                             horizontalPadding = ARTIST_CONTENT_GUTTER,
                         )
-                        BoxWithConstraints {
-                            val columnWidth = trackColumnWidth(maxWidth)
-                            val topSongsState = rememberLazyListState()
-                            LazyRow(
-                                state = topSongsState,
-                                contentPadding = PaddingValues(horizontal = ARTIST_CONTENT_GUTTER),
-                                horizontalArrangement = Arrangement.spacedBy(12.dp),
-                                flingBehavior = rememberSnapFlingBehavior(lazyListState = topSongsState),
-                            ) {
-                                items(top.chunked(SONGS_PER_COLUMN)) { column ->
-                                    Column(Modifier.width(columnWidth)) {
-                                        column.forEach { song ->
-                                            CompactSongRow(
-                                                song = song,
-                                                palette = palette,
-                                                onClick = { onSongClick(top, top.indexOf(song)) },
-                                                onLongPress = { onSongLongPress(song) },
-                                                downloadedTint = downloadedTint,
-                                                isCurrent = isCurrentRow(song),
-                                                isPlaying = isCurrentRow(song) && isPlaying,
-                                            )
+                        if (!showAllArtistSongs) {
+                            val top = allSongs.take(MAX_ARTIST_SONGS)
+                            BoxWithConstraints {
+                                val columnWidth = trackColumnWidth(maxWidth)
+                                val topSongsState = rememberLazyListState()
+                                LazyRow(
+                                    state = topSongsState,
+                                    contentPadding = PaddingValues(horizontal = ARTIST_CONTENT_GUTTER),
+                                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                    flingBehavior = rememberSnapFlingBehavior(lazyListState = topSongsState),
+                                ) {
+                                    items(top.chunked(SONGS_PER_COLUMN)) { column ->
+                                        Column(Modifier.width(columnWidth)) {
+                                            column.forEach { song ->
+                                                CompactSongRow(
+                                                    song = song,
+                                                    palette = palette,
+                                                    onClick = { onSongClick(top, top.indexOf(song)) },
+                                                    onLongPress = { onSongLongPress(song) },
+                                                    downloadedTint = downloadedTint,
+                                                    isCurrent = isCurrentRow(song),
+                                                    isPlaying = isCurrentRow(song) && isPlaying,
+                                                )
+                                            }
                                         }
                                     }
                                 }
                             }
+                        }
+                    }
+                    if (showAllArtistSongs) {
+                        val allSongs = state.data
+                        val isCurrentRow = playingRowMatcher(allSongs, currentSong)
+                        itemsIndexed(
+                            items = allSongs,
+                            key = { index, song -> "artist-all-${index}-${song.videoId}" },
+                        ) { index, song ->
+                            SongRow(
+                                song = song,
+                                onClick = { onSongClick(allSongs, index) },
+                                onLongPress = { onSongLongPress(song) },
+                                onSwipeToQueue = { onSongSwipe(song) },
+                                rowBackground = Color.Transparent,
+                                subtitleColor = palette.onBackgroundVariant,
+                                downloadedTint = downloadedTint,
+                                isCurrent = isCurrentRow(song),
+                                isPlaying = isCurrentRow(song) && isPlaying,
+                                activeTint = palette.accent,
+                                searchPlayingStyle = true,
+                            )
                         }
                     }
                 } else {
@@ -799,7 +875,11 @@ fun DetailScreen(
                     val isCurrentRow = playingRowMatcher(queue, currentSong)
                     if (isPlaylist && matches.isNotEmpty()) {
                         item(key = "playlist-songs") {
-                            SectionHeading(stringResource(R.string.songs), palette)
+                            SectionHeading(
+                                title = stringResource(R.string.songs),
+                                palette = palette,
+                                topPadding = 4.dp,
+                            )
                         }
                     }
                     if (isPlaylist && state.data.isEmpty()) {
@@ -826,6 +906,7 @@ fun DetailScreen(
                             onClick = {
                                 onSongClick(queue, position)
                             },
+                            modifier = if (isPlaylist) Modifier.padding(vertical = 2.dp) else Modifier,
                             onLongPress = { onSongLongPress(song) },
                             onSwipeToQueue = { onSongSwipe(song) },
                             rowBackground = Color.Transparent,
@@ -839,7 +920,7 @@ fun DetailScreen(
                             activeTint = palette.accent,
                             searchPlayingStyle = true,
                         )
-                        if (position < matches.lastIndex) {
+                        if (position < matches.lastIndex && !isPlaylist) {
                             HorizontalDivider(
                                 modifier = Modifier.padding(
                                     start = if (numbered) NUMBERED_ROW_DIVIDER_INSET else ROW_DIVIDER_INSET,
@@ -849,6 +930,29 @@ fun DetailScreen(
                             )
                         }
                     }
+                    if (page.continuation != null && query.isBlank() && folder == null && !isArtist) {
+                        item(key = "continuation-loading") {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = PAGE_GUTTER, vertical = 14.dp),
+                                horizontalArrangement = Arrangement.Center,
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                CircularProgressIndicator(
+                                    modifier = Modifier.size(16.dp),
+                                    strokeWidth = 2.dp,
+                                    color = palette.onBackgroundVariant,
+                                )
+                                Spacer(Modifier.width(10.dp))
+                                Text(
+                                    text = stringResource(R.string.loading_more_tracks),
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = palette.onBackgroundVariant,
+                                )
+                            }
+                        }
+                    }
                 }
             }
 
@@ -856,28 +960,32 @@ fun DetailScreen(
             // into the list above — see [DetailPage.suggestedSongs].
             if (suggested.isNotEmpty()) {
                 item(key = "suggested-heading") {
-                    SectionHeading(stringResource(R.string.suggested), palette)
-                }
-                val isSuggestedCurrent = playingRowMatcher(suggested, currentSong)
-                itemsIndexed(
-                    suggested,
-                    key = { _, song -> "suggested-${song.videoId}" },
-                ) { index, song ->
-                    SuggestedSongRow(
-                        song = song,
+                    SectionHeading(
+                        title = stringResource(
+                            if (query.isNotBlank()) R.string.matching_suggested else R.string.suggested,
+                        ),
                         palette = palette,
-                        onClick = { onSongClick(suggested, index) },
-                        onLongPress = { onSongLongPress(song) },
-                        onAdd = { onAddSuggested(song) },
-                        downloadedTint = downloadedTint,
-                        isCurrent = isSuggestedCurrent(song),
-                        isPlaying = isSuggestedCurrent(song) && isPlaying,
+                        onShowAll = { suggestedExpanded = !suggestedExpanded },
+                        actionLabel = stringResource(
+                            if (suggestedExpanded) R.string.hide_suggested else R.string.show_suggested,
+                        ),
                     )
-                    if (index < suggested.lastIndex) {
-                        HorizontalDivider(
-                            modifier = Modifier.padding(start = ROW_DIVIDER_INSET),
-                            thickness = 0.5.dp,
-                            color = palette.divider,
+                }
+                if (suggestedExpanded) {
+                    val isSuggestedCurrent = playingRowMatcher(suggested, currentSong)
+                    itemsIndexed(
+                        suggested,
+                        key = { _, song -> "suggested-${song.videoId}" },
+                    ) { index, song ->
+                        SuggestedSongRow(
+                            song = song,
+                            palette = palette,
+                            onClick = { onSongClick(suggested, index) },
+                            onLongPress = { onSongLongPress(song) },
+                            onAdd = { onAddSuggested(song) },
+                            downloadedTint = downloadedTint,
+                            isCurrent = isSuggestedCurrent(song),
+                            isPlaying = isSuggestedCurrent(song) && isPlaying,
                         )
                     }
                 }
@@ -975,6 +1083,10 @@ private fun ReleaseHeader(
     onEditDescription: (() -> Unit)? = null,
     /** The Cached songs folder's: saves every track on it to Downloads. Null hides it. */
     onDownloadAll: (() -> Unit)? = null,
+    onDownloadPlaylist: (() -> Unit)? = null,
+    isPlaylistDownloaded: Boolean = false,
+    isPlaylistDownloading: Boolean = false,
+    onShareCanvas: (() -> Unit)? = null,
 ) {
     val (credit, meta) = page.headerLines(songs.size, songs.playtime())
     // Every row on a release carries the same credit — see [pageCredit] — so
@@ -982,6 +1094,17 @@ private fun ReleaseHeader(
     // own long-press "Open artist" already reads from.
     val artist = songs.firstOrNull()
     var artFailed by remember(page.thumbnailUrl) { mutableStateOf(false) }
+    var artReady by remember(page.thumbnailUrl) { mutableStateOf(page.thumbnailUrl == null) }
+    val artAlpha by animateFloatAsState(
+        targetValue = if (artReady) 1f else 0f,
+        animationSpec = tween(durationMillis = 240),
+        label = "headerArtAlpha",
+    )
+    val artScale by animateFloatAsState(
+        targetValue = if (artReady) 1f else 0.96f,
+        animationSpec = spring(stiffness = 500f),
+        label = "headerArtScale",
+    )
     // A placeholder is a sleeve or it is nothing, as on the player: blown out
     // to the page's width it would only tint the top of the screen.
     val bleed = fullBleed && page.thumbnailUrl != null && !artFailed
@@ -1050,6 +1173,11 @@ private fun ReleaseHeader(
         } else Box(
             Modifier
                 .size(frameSize)
+                .graphicsLayer {
+                    alpha = artAlpha
+                    scaleX = artScale
+                    scaleY = artScale
+                }
                 .shadow(SLEEVE_SHADOW, SLEEVE_SHAPE)
                 .background(palette.elevated)
                 .thumbnailBorder(SLEEVE_SHAPE),
@@ -1072,7 +1200,12 @@ private fun ReleaseHeader(
                     model = page.thumbnailUrl.artworkAt(HEADER_ART_PX),
                     contentDescription = null,
                     contentScale = ContentScale.Crop,
-                    onState = { artFailed = it is AsyncImagePainter.State.Error },
+                    onState = { state ->
+                        artFailed = state is AsyncImagePainter.State.Error
+                        if (state is AsyncImagePainter.State.Success || state is AsyncImagePainter.State.Error) {
+                            artReady = true
+                        }
+                    },
                     modifier = Modifier.matchParentSize(),
                 )
             }
@@ -1105,7 +1238,7 @@ private fun ReleaseHeader(
         modifier = Modifier.fillMaxWidth()
             .padding(
                 top = if (bleed) 0.dp else topBarContentPadding(),
-                bottom = if (isPlaylist) 14.dp else 18.dp,
+                bottom = if (isPlaylist) 10.dp else 18.dp,
             ),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
@@ -1114,25 +1247,31 @@ private fun ReleaseHeader(
             contentAlignment = Alignment.Center,
         ) {
             if (isPlaylist && !bleed && maxWidth >= 340.dp && LocalDensity.current.fontScale <= 1.3f) {
+                val cardShape = RoundedCornerShape(22.dp)
                 Row(
                     modifier = Modifier.widthIn(max = 540.dp).fillMaxWidth()
                         .padding(horizontal = PAGE_GUTTER)
-                        .clip(RoundedCornerShape(24.dp))
+                        .clip(cardShape)
                         .background(
-                            Brush.horizontalGradient(listOf(palette.elevated, palette.background)),
+                            Brush.horizontalGradient(
+                                listOf(
+                                    palette.elevated.copy(alpha = 0.92f),
+                                    palette.background.copy(alpha = 0.56f),
+                                ),
+                            ),
                         )
-                        .border(1.dp, palette.divider, RoundedCornerShape(24.dp))
-                        .padding(14.dp),
-                    horizontalArrangement = Arrangement.spacedBy(16.dp),
+                        .border(1.dp, palette.onBackground.copy(alpha = 0.08f), cardShape)
+                        .padding(12.dp),
+                    horizontalArrangement = Arrangement.spacedBy(14.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    artwork(sleeveSize.coerceAtMost(112.dp))
+                    artwork(sleeveSize.coerceAtMost(104.dp))
                     identity(Modifier.weight(1f), false)
                 }
             } else {
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
                     artwork(sleeveSize)
-                    Spacer(Modifier.height(20.dp))
+                    Spacer(Modifier.height(if (isPlaylist) 14.dp else 20.dp))
                     identity(Modifier.padding(horizontal = HEADER_GUTTER), true)
                 }
             }
@@ -1143,13 +1282,13 @@ private fun ReleaseHeader(
             // is willing to take the write — see [onToggleLibrary].
             val library = page.library?.takeIf { onToggleLibrary != null }
             val onDevice = page.browseId.startsWith("local:")
-            Spacer(Modifier.height(if (isPlaylist) 12.dp else 18.dp))
+            Spacer(Modifier.height(if (isPlaylist) 10.dp else 18.dp))
             Row(
                 modifier = Modifier
                     .widthIn(max = RELEASE_ACTIONS_MAX_WIDTH)
                     .fillMaxWidth()
                     .padding(horizontal = HEADER_GUTTER),
-                horizontalArrangement = Arrangement.spacedBy(if (isPlaylist) 8.dp else RELEASE_ACTION_GAP),
+                horizontalArrangement = Arrangement.spacedBy(if (isPlaylist) 10.dp else RELEASE_ACTION_GAP),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 if (isPlaylist || onDevice) {
@@ -1237,6 +1376,87 @@ private fun ReleaseHeader(
                 onEdit = { onEditDescription?.invoke() },
             )
         }
+        if (isPlaylist && songs.isNotEmpty() && (onDownloadPlaylist != null || onShareCanvas != null)) {
+            Spacer(Modifier.height(10.dp))
+            Row(
+                modifier = Modifier.padding(horizontal = HEADER_GUTTER),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                onDownloadPlaylist?.let { download ->
+                    HeaderUtilityChip(
+                        icon = when {
+                            isPlaylistDownloading -> null
+                            isPlaylistDownloaded -> Icons.Rounded.Check
+                            else -> Icons.Rounded.Download
+                        },
+                        loading = isPlaylistDownloading,
+                        label = stringResource(
+                            when {
+                                isPlaylistDownloading -> R.string.downloading
+                                isPlaylistDownloaded -> R.string.downloaded
+                                else -> R.string.download_all
+                            },
+                        ),
+                        tint = if (isPlaylistDownloaded) palette.accent else palette.onBackground,
+                        onClick = download,
+                    )
+                }
+                onShareCanvas?.let { canvasAction ->
+                    HeaderUtilityChip(
+                        icon = Icons.Rounded.AutoAwesome,
+                        label = stringResource(R.string.canvas_action),
+                        tint = palette.onBackground,
+                        onClick = canvasAction,
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun HeaderUtilityChip(
+    icon: ImageVector?,
+    label: String,
+    tint: Color,
+    onClick: () -> Unit,
+    loading: Boolean = false,
+) {
+    val haptics = rememberHaptics()
+    Row(
+        modifier = Modifier
+            .clip(CircleShape)
+            .background(Color.White.copy(alpha = 0.09f))
+            .border(0.5.dp, Color.White.copy(alpha = 0.14f), CircleShape)
+            .clickable {
+                haptics.play(Haptic.Tap)
+                onClick()
+            }
+            .padding(horizontal = 13.dp, vertical = 7.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        if (loading) {
+            CircularProgressIndicator(
+                modifier = Modifier.size(14.dp),
+                strokeWidth = 2.dp,
+                color = tint,
+            )
+        } else if (icon != null) {
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                tint = tint,
+                modifier = Modifier.size(15.dp),
+            )
+        }
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelLarge,
+            color = tint,
+            maxLines = 1,
+        )
     }
 }
 
@@ -1257,7 +1477,15 @@ private fun ReleaseIdentity(
     ) {
         Text(
             text = title,
-            style = if (centered) MaterialTheme.typography.headlineMedium else MaterialTheme.typography.headlineSmall,
+            style = if (centered) {
+                MaterialTheme.typography.headlineMedium.copy(lineBreak = LineBreak.Heading)
+            } else {
+                MaterialTheme.typography.headlineSmall.copy(
+                    fontWeight = FontWeight.SemiBold,
+                    lineHeight = 29.sp,
+                    lineBreak = LineBreak.Heading,
+                )
+            },
             color = palette.onBackground,
             textAlign = textAlign,
             maxLines = if (centered) 2 else 3,
@@ -1265,14 +1493,18 @@ private fun ReleaseIdentity(
             modifier = Modifier.semantics { heading() },
         )
         if (credit.isNotBlank()) {
-            Spacer(Modifier.height(2.dp))
+            Spacer(Modifier.height(if (centered) 2.dp else 4.dp))
             Text(
                 text = credit,
-                style = if (centered) MaterialTheme.typography.titleLarge.copy(
-                    fontWeight = FontWeight.Normal,
-                    fontSize = 19.sp,
-                ) else MaterialTheme.typography.bodyMedium,
-                color = palette.onBackgroundVariant,
+                style = if (centered) {
+                    MaterialTheme.typography.titleLarge.copy(
+                        fontWeight = FontWeight.Normal,
+                        fontSize = 19.sp,
+                    )
+                } else {
+                    MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium)
+                },
+                color = if (centered) palette.onBackgroundVariant else palette.onBackground.copy(alpha = 0.86f),
                 textAlign = textAlign,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
@@ -1281,7 +1513,7 @@ private fun ReleaseIdentity(
             )
         }
         if (meta.isNotBlank()) {
-            Spacer(Modifier.height(4.dp))
+            Spacer(Modifier.height(if (centered || credit.isBlank()) 4.dp else 3.dp))
             Text(
                 text = meta,
                 style = MaterialTheme.typography.labelMedium,
@@ -1305,7 +1537,7 @@ private fun PlaylistDescriptionBlock(
     var expanded by remember(description) { mutableStateOf(false) }
     var clipped by remember(description) { mutableStateOf(false) }
 
-    Spacer(Modifier.height(10.dp))
+    Spacer(Modifier.height(8.dp))
     Column(
         modifier = Modifier
             .fillMaxWidth()
@@ -1319,12 +1551,13 @@ private fun PlaylistDescriptionBlock(
                     fontSize = 14.5.sp,
                     lineHeight = 20.sp,
                 ),
-                color = palette.onBackgroundVariant,
+                color = palette.onBackgroundVariant.copy(alpha = 0.92f),
                 textAlign = TextAlign.Center,
                 maxLines = if (expanded) Int.MAX_VALUE else 2,
                 overflow = TextOverflow.Ellipsis,
                 onTextLayout = { result -> if (!expanded) clipped = result.hasVisualOverflow },
                 modifier = Modifier
+                    .widthIn(max = 520.dp)
                     .fillMaxWidth()
                     .animateContentSize()
                     .let { base ->
@@ -1363,7 +1596,8 @@ private fun PlaylistDescriptionBlock(
                         Row(
                             modifier = Modifier
                                 .clip(CircleShape)
-                                .background(palette.onBackground.copy(alpha = 0.08f))
+                                .background(palette.onBackground.copy(alpha = 0.06f), CircleShape)
+                                .border(0.5.dp, palette.divider, CircleShape)
                                 .clickable {
                                     haptics.play(Haptic.Tap)
                                     onEdit()
@@ -1391,7 +1625,8 @@ private fun PlaylistDescriptionBlock(
             Row(
                 modifier = Modifier
                     .clip(CircleShape)
-                    .background(palette.onBackground.copy(alpha = 0.08f))
+                    .background(palette.onBackground.copy(alpha = 0.06f), CircleShape)
+                    .border(0.5.dp, palette.divider, CircleShape)
                     .clickable {
                         haptics.play(Haptic.Tap)
                         onEdit()
@@ -1602,6 +1837,8 @@ private fun DetailSearchField(
     onFocused: () -> Unit,
     palette: ArtworkPalette,
     type: BrowseType,
+    matchedCount: Int = 0,
+    totalCount: Int = 0,
 ) {
     // Opened by a tap on a button, which is as clear a statement of intent as
     // the keyboard is going to get — so it comes up with the field rather than
@@ -1654,6 +1891,14 @@ private fun DetailSearchField(
                     .focusRequester(focus),
             )
         }
+        if (query.isNotEmpty() && totalCount > 0) {
+            Text(
+                text = stringResource(R.string.search_matches_count, matchedCount, totalCount),
+                style = MaterialTheme.typography.labelMedium,
+                color = palette.onBackgroundVariant,
+                modifier = Modifier.padding(horizontal = 6.dp),
+            )
+        }
         Box(
             modifier = Modifier
                 .size(30.dp)
@@ -1674,6 +1919,65 @@ private fun DetailSearchField(
             )
         }
     }
+}
+
+@Composable
+private fun ActiveSortChip(
+    sort: SongSort,
+    palette: ArtworkPalette,
+    onClear: () -> Unit,
+) {
+    val haptics = rememberHaptics()
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = PAGE_GUTTER)
+            .padding(bottom = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Row(
+            modifier = Modifier
+                .clip(CircleShape)
+                .background(palette.accent.copy(alpha = 0.14f))
+                .border(0.5.dp, palette.accent.copy(alpha = 0.28f), CircleShape)
+                .clickable {
+                    haptics.play(Haptic.Tap)
+                    onClear()
+                }
+                .padding(horizontal = 12.dp, vertical = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            Icon(
+                imageVector = Icons.AutoMirrored.Rounded.Sort,
+                contentDescription = null,
+                tint = palette.accent,
+                modifier = Modifier.size(15.dp),
+            )
+            Text(
+                text = stringResource(R.string.sorted_by_label, stringResource(sort.labelRes())),
+                style = MaterialTheme.typography.labelMedium,
+                color = palette.onBackground,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Icon(
+                imageVector = Icons.Rounded.Close,
+                contentDescription = stringResource(R.string.reset_sort),
+                tint = palette.onBackgroundVariant,
+                modifier = Modifier.size(14.dp),
+            )
+        }
+    }
+}
+
+private fun SongSort.labelRes(): Int = when (this) {
+    SongSort.DEFAULT -> R.string.sort_default
+    SongSort.TRACK_NUMBER -> R.string.sort_track_number
+    SongSort.TITLE_ASC -> R.string.sort_title_ascending
+    SongSort.TITLE_DESC -> R.string.sort_title_descending
+    SongSort.DATE_ADDED_ASC -> R.string.sort_date_added_oldest
+    SongSort.DATE_ADDED_DESC -> R.string.sort_date_added
 }
 
 internal fun List<Song>.sortedForDetail(sort: SongSort): List<Song> = when (sort) {
@@ -2076,10 +2380,21 @@ private fun ActionPill(
     // Resume rather than a flat tap: both start a queue, and the rising pair
     // says so.
     val haptics = rememberHaptics()
+    val interaction = remember { MutableInteractionSource() }
+    val pressed by interaction.collectIsPressedAsState()
+    val scale by animateFloatAsState(
+        targetValue = if (pressed) 0.96f else 1f,
+        animationSpec = spring(stiffness = 900f),
+        label = "actionPillScale",
+    )
     val content = if (filled) Color.Black else MaterialTheme.colorScheme.onSurface
     Row(
         modifier = modifier
-            .then(if (compact) Modifier.heightIn(min = size) else Modifier.height(size))
+            .graphicsLayer {
+                scaleX = scale
+                scaleY = scale
+            }
+            .height(size)
             .clip(CircleShape)
             .then(
                 if (filled) {
@@ -2091,11 +2406,14 @@ private fun ActionPill(
                         .border(1.dp, Color.White.copy(alpha = TOP_RELEASE_EDGE_ALPHA), CircleShape)
                 },
             )
-            .clickable {
+            .clickable(
+                interactionSource = interaction,
+                indication = LocalIndication.current,
+            ) {
                 haptics.play(Haptic.Resume)
                 onClick()
             }
-            .padding(horizontal = if (compact) 8.dp else 24.dp, vertical = if (compact) 8.dp else 0.dp),
+            .padding(horizontal = if (compact) 14.dp else 24.dp),
         horizontalArrangement = Arrangement.Center,
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -2105,13 +2423,14 @@ private fun ActionPill(
             tint = content,
             modifier = Modifier.size(18.dp),
         )
-        Spacer(Modifier.width(8.dp))
+        Spacer(Modifier.width(if (compact) 7.dp else 8.dp))
         Text(
             text = label,
             style = if (compact) MaterialTheme.typography.labelLarge else MaterialTheme.typography.titleMedium,
             color = content,
             textAlign = TextAlign.Center,
-            maxLines = if (compact) Int.MAX_VALUE else 1,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
         )
     }
 }
@@ -2188,9 +2507,20 @@ private fun CircleIconButton(
     enabled: Boolean = true,
 ) {
     val haptics = rememberHaptics()
+    val interaction = remember { MutableInteractionSource() }
+    val pressed by interaction.collectIsPressedAsState()
+    val scale by animateFloatAsState(
+        targetValue = if (pressed && enabled) 0.92f else 1f,
+        animationSpec = spring(stiffness = 900f),
+        label = "circleButtonScale",
+    )
     Box(
         modifier = Modifier
             .size(size)
+            .graphicsLayer {
+                scaleX = scale
+                scaleY = scale
+            }
             .alpha(if (enabled) 1f else DISABLED_ACTION_ALPHA)
             .clip(CircleShape)
             .background(Color.White.copy(alpha = LIGHT_FILL_ALPHA), CircleShape)
@@ -2198,7 +2528,11 @@ private fun CircleIconButton(
             // only: over the page's flat tint a blurred fill would look the same.
             .liquidGlassRim(CircleShape)
             .border(1.dp, Color.White.copy(alpha = TOP_RELEASE_EDGE_ALPHA), CircleShape)
-            .clickable(enabled = enabled) {
+            .clickable(
+                enabled = enabled,
+                interactionSource = interaction,
+                indication = LocalIndication.current,
+            ) {
                 haptics.play(haptic)
                 onClick()
             },
@@ -2236,14 +2570,14 @@ private fun ArtistStatsRow(
         subscriberCountText?.let {
             StatChip(
                 icon = Icons.Rounded.Person,
-                text = stringResource(R.string.subscribers, it.substringBefore(' ')),
+                text = stringResource(R.string.subscribers, extractCompactStatNumber(it)),
                 palette = palette,
             )
         }
         monthlyListenerCount?.let {
             StatChip(
                 icon = Icons.Rounded.GraphicEq,
-                text = stringResource(R.string.monthly_listeners, it.substringBefore(' ')),
+                text = stringResource(R.string.monthly_listeners, extractCompactStatNumber(it)),
                 palette = palette,
             )
         }
@@ -2275,6 +2609,12 @@ private fun StatChip(icon: ImageVector, text: String, palette: ArtworkPalette) {
         )
     }
 }
+
+private val COMPACT_STAT_REGEX = Regex("""^\s*([\d.,]+(?:\s*(?:[KMBkmb]|Mio\.?|Mrd\.?|тыс\.?|млн))?)""")
+
+private fun extractCompactStatNumber(raw: String): String =
+    COMPACT_STAT_REGEX.find(raw)?.groupValues?.getOrNull(1)?.trim()?.takeIf { it.isNotEmpty() }
+        ?: raw.substringBefore(' ')
 
 /**
  * YouTube's own editorial note for a release or an artist, collapsed to a
@@ -2419,7 +2759,9 @@ private fun SectionHeading(
     title: String,
     palette: ArtworkPalette,
     onShowAll: (() -> Unit)? = null,
+    actionLabel: String = stringResource(R.string.show_all),
     horizontalPadding: Dp = PAGE_GUTTER,
+    topPadding: Dp = 10.dp,
 ) {
     Row(
         modifier = Modifier
@@ -2427,7 +2769,7 @@ private fun SectionHeading(
             .padding(
                 start = horizontalPadding,
                 end = horizontalPadding,
-                top = 10.dp,
+                top = topPadding,
                 bottom = 8.dp,
             ),
         horizontalArrangement = Arrangement.SpaceBetween,
@@ -2441,12 +2783,13 @@ private fun SectionHeading(
         )
         if (onShowAll != null) {
             Text(
-                text = stringResource(R.string.show_all),
+                text = actionLabel,
                 style = MaterialTheme.typography.titleSmall,
                 color = palette.accent,
                 modifier = Modifier
+                    .clip(RoundedCornerShape(8.dp))
                     .clickable(onClick = onShowAll)
-                    .padding(start = 12.dp, top = 4.dp, bottom = 4.dp),
+                    .padding(horizontal = 8.dp, vertical = 4.dp),
             )
         }
     }
@@ -2568,13 +2911,31 @@ private fun SuggestedSongRow(
         if (downloadedTint != null) {
             DownloadedBadge(song.videoId, downloadedTint)
         }
+        val haptics = rememberHaptics()
+        val addInteraction = remember { MutableInteractionSource() }
+        val addPressed by addInteraction.collectIsPressedAsState()
+        val addScale by animateFloatAsState(
+            targetValue = if (addPressed) 0.88f else 1f,
+            animationSpec = spring(stiffness = 700f),
+            label = "suggestedAddScale",
+        )
         Spacer(Modifier.width(8.dp))
         Box(
             modifier = Modifier
                 .size(36.dp)
+                .graphicsLayer {
+                    scaleX = addScale
+                    scaleY = addScale
+                }
                 .clip(CircleShape)
                 .background(palette.accent.copy(alpha = 0.16f))
-                .clickable(onClick = onAdd),
+                .clickable(
+                    interactionSource = addInteraction,
+                    indication = LocalIndication.current,
+                ) {
+                    haptics.play(Haptic.ToggleOn)
+                    onAdd()
+                },
             contentAlignment = Alignment.Center,
         ) {
             Icon(
@@ -2860,7 +3221,8 @@ private fun DetailPage.headerLines(trackCount: Int, playtime: String? = null): P
     val parts = subtitle.split("•", "·").map { it.trim() }.filter { it.isNotEmpty() }
     val year = parts.lastOrNull { it.length == 4 && it.all(Char::isDigit) }
     val kind = parts.firstOrNull { it.lowercase(Locale.ROOT) in KIND_WORDS }
-    val credit = parts.filter { it != year && it != kind }.joinToString(", ")
+    val visibility = parts.firstOrNull { it.lowercase(Locale.ROOT) in VISIBILITY_WORDS }
+    val credit = parts.filter { it != year && it != kind && it != visibility }.joinToString(", ")
     // Title case, "Playlist · 2022 · 10 Tracks · 38 min" — except the
     // playtime, whose "min" and "1h 25m" are units, not words.
     // An artist grouped out of a device folder is a plain track list, not an
@@ -2874,6 +3236,7 @@ private fun DetailPage.headerLines(trackCount: Int, playtime: String? = null): P
     val meta = listOfNotNull(
         (kind ?: localKind ?: type.localizedLabel())?.capitalizeWords(),
         year,
+        visibility?.capitalizeWords(),
         trackCount.takeIf { it > 0 }?.let {
             pluralStringResource(R.plurals.track_count_plural, it, it).capitalizeWords()
         },
@@ -2902,6 +3265,8 @@ private fun String.capitalizeWords(): String =
 private val KIND_WORDS = setOf(
     "album", "single", "ep", "playlist", "artist", "podcast", "episode", "song", "video",
 )
+
+private val VISIBILITY_WORDS = setOf("unlisted", "private", "public")
 
 @Composable
 private fun BrowseType.localizedLabel(): String? = when (this) {

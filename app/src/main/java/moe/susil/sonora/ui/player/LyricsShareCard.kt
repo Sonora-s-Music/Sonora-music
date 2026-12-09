@@ -2,33 +2,47 @@ package moe.susil.sonora.ui.player
 
 import android.content.Context
 import android.graphics.Bitmap
+import android.graphics.BitmapShader
+import android.graphics.BlurMaskFilter
 import android.graphics.Canvas
 import android.graphics.Color
-import android.graphics.BlurMaskFilter
 import android.graphics.LinearGradient
+import android.graphics.Matrix
 import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.PorterDuff
 import android.graphics.PorterDuffXfermode
+import android.graphics.RadialGradient
 import android.graphics.RectF
 import android.graphics.Shader
 import android.icu.lang.UCharacter
 import android.icu.text.BreakIterator
-import moe.susil.sonora.data.lyrics.CharGrowth
-import moe.susil.sonora.data.lyrics.GrowingWord
-import moe.susil.sonora.data.lyrics.LyricLine
+import android.text.TextPaint
+import android.text.TextUtils
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.core.content.res.ResourcesCompat
-import moe.susil.sonora.R
-import moe.susil.sonora.ui.replay.Fonts
-import moe.susil.sonora.ui.replay.drawArtwork
-import moe.susil.sonora.ui.replay.drawLogo
-import moe.susil.sonora.ui.replay.ellipsised
-import moe.susil.sonora.ui.replay.loadBitmap
-import kotlin.math.roundToInt
+import com.google.zxing.BarcodeFormat
+import com.google.zxing.EncodeHintType
+import com.google.zxing.qrcode.QRCodeWriter
+import com.google.zxing.qrcode.decoder.ErrorCorrectionLevel
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import moe.susil.sonora.R
+import moe.susil.sonora.data.lyrics.CharGrowth
+import moe.susil.sonora.data.lyrics.GrowingWord
+import moe.susil.sonora.data.lyrics.LyricLine
+import moe.susil.sonora.ui.canvas.PlaylistArtworkLoader
+import moe.susil.sonora.ui.canvas.PlaylistColorMode
+import moe.susil.sonora.ui.canvas.PlaylistPosterPalette
+import moe.susil.sonora.ui.canvas.buildPosterPalette
+import moe.susil.sonora.ui.canvas.extractArtworkColors
+import moe.susil.sonora.ui.canvas.withAlpha
+import moe.susil.sonora.ui.replay.Fonts
+import moe.susil.sonora.ui.replay.drawArtwork
+import moe.susil.sonora.ui.replay.loadBitmap
+import kotlin.math.roundToInt
+import kotlin.random.Random
 
 /**
  * The picked lines as one picture, drawn to a bitmap you can send.
@@ -67,21 +81,21 @@ import kotlinx.coroutines.withContext
 internal suspend fun renderLyricsShareCard(
     context: Context,
     card: LyricsShareRequest,
-    /** The 1080×1920 story layout instead: see [layoutStory]. */
     story: Boolean = false,
-    /** The Sonora mark at the top right; without it the passage moves up into its room. */
     showLogo: Boolean = true,
-    /** No backdrop: the card alone, to lay over a video of one. */
     transparent: Boolean = false,
 ): Bitmap = lyricsCardPainter(context, card, story, showLogo, transparent).render(null)
 
+internal suspend fun renderLyricsShareCard(
+    context: Context,
+    card: LyricsShareRequest,
+    config: LyricsCardConfig,
+    transparent: Boolean = false,
+    appDarkTheme: Boolean = true,
+): Bitmap = lyricsCardPainter(context, card, config, transparent, appDarkTheme).render(null)
+
 /**
  * The card laid out once, ready to be drawn at any moment of the song.
- *
- * Everything that never moves — the backdrop, the mark, the sleeve and credit,
- * the story's frosted panel — is drawn here into one base picture; the passage
- * is drawn over it per frame by [LyricsCardPainter], so the share video and the
- * sheet's preview can animate the words without laying anything out again.
  */
 internal suspend fun lyricsCardPainter(
     context: Context,
@@ -89,15 +103,68 @@ internal suspend fun lyricsCardPainter(
     story: Boolean = false,
     showLogo: Boolean = true,
     transparent: Boolean = false,
+): LyricsCardPainter {
+    val config = LyricsCardConfig(
+        style = if (story) LyricsCardStyle.LIQUID_GLASS else LyricsCardStyle.AMBIENT,
+        ratio = if (story) LyricsCardRatio.STORY else LyricsCardRatio.FIT,
+        visibility = LyricsCardVisibility(showSonoraLogo = showLogo),
+    )
+    return lyricsCardPainter(context, card, config, transparent, appDarkTheme = true)
+}
+
+internal suspend fun lyricsCardPainter(
+    context: Context,
+    card: LyricsShareRequest,
+    config: LyricsCardConfig,
+    transparent: Boolean = false,
+    appDarkTheme: Boolean = true,
 ): LyricsCardPainter = withContext(Dispatchers.Default) {
     val type = Fonts(context)
     val cover = card.artworkUrl?.let { loadBitmap(context, it) }
-    val layout = if (story) {
-        layoutStory(context, type, card, cover, showLogo, transparent)
+    val displayLines = if (config.visibility.showTranslation) {
+        card.lines
     } else {
-        layoutCard(context, type, card, cover, showLogo, transparent)
+        card.lines.map { it.copy(subText = null) }
     }
-    LyricsCardPainter(layout, card.lines)
+    val palette = resolveLyricsPalette(cover, config, transparent, appDarkTheme)
+    val shareUrl = ShareableTrackLinkResolver.resolve(card.song)
+    val layout = layoutConfiguredCard(
+        context = context,
+        type = type,
+        card = card,
+        displayLines = displayLines,
+        cover = cover,
+        config = config,
+        palette = palette,
+        transparent = transparent,
+        shareUrl = shareUrl,
+    )
+    LyricsCardPainter(layout, displayLines)
+}
+
+private fun resolveLyricsPalette(
+    cover: Bitmap?,
+    config: LyricsCardConfig,
+    transparent: Boolean,
+    appDarkTheme: Boolean,
+): PlaylistPosterPalette {
+    val extracted = extractArtworkColors(cover)
+    if (transparent) {
+        return buildPosterPalette(
+            extracted = extracted,
+            style = config.style.toPosterStyle(),
+            colorMode = PlaylistColorMode.DARK,
+            appDarkTheme = true,
+            customColorArgb = config.customColorArgb,
+        )
+    }
+    return buildPosterPalette(
+        extracted = extracted,
+        style = config.style.toPosterStyle(),
+        colorMode = config.colorMode,
+        appDarkTheme = appDarkTheme,
+        customColorArgb = config.customColorArgb,
+    )
 }
 
 /** A row of the passage, and where it sits on the card. */
@@ -105,170 +172,566 @@ internal class PlacedRow internal constructor(val row: Row, val x: Float, val ba
 
 internal class CardLayout internal constructor(val width: Int, val height: Int, val base: Bitmap, val rows: List<PlacedRow>)
 
-/** Places [plan]'s rows from [top] down, starting at [x]. */
-private fun place(plan: Plan, x: Float, top: Float): List<PlacedRow> {
+/** Places [plan]'s rows from [top] down inside [contentWidth]. */
+private fun place(
+    plan: Plan,
+    x: Float,
+    top: Float,
+    contentWidth: Float = CARD_CONTENT_W,
+    alignment: LyricsTextAlignment = LyricsTextAlignment.LEFT,
+): List<PlacedRow> {
     var y = top
     return plan.rows.map { row ->
         val baseline = y + row.gapBefore - row.paint.ascent() +
             if (row.isGap) row.paint.textSize * GAP_MARKER_OFFSET else 0f
         y += row.gapBefore + row.height
-        PlacedRow(row, x, baseline)
+        val rowX = if (alignment == LyricsTextAlignment.CENTERED || row.centered) {
+            val rowW = row.clusterAdvances.lastOrNull() ?: row.paint.measureText(row.text)
+            x + ((contentWidth - rowW) * 0.5f).coerceAtLeast(0f)
+        } else {
+            x
+        }
+        PlacedRow(row, rowX, baseline)
     }
 }
 
-private fun layoutCard(
+private fun layoutConfiguredCard(
     context: Context,
     type: Fonts,
     card: LyricsShareRequest,
+    displayLines: List<LyricsShareLine>,
     cover: Bitmap?,
-    showLogo: Boolean,
+    config: LyricsCardConfig,
+    palette: PlaylistPosterPalette,
     transparent: Boolean,
+    shareUrl: String?,
 ): CardLayout {
-    // ── Sizing ──────────────────────────────────────────────────────────────
-    // No room is reserved for the words to sit in: they get their own height,
-    // and the card is built down from that number. A chorus comes out a strip
-    // barely taller than its own text instead of a 9:16 sheet with a paragraph
-    // floating in the middle of it, and the size comes down only as far as the
-    // ladder goes — past that the frame gives rather than the type does.
-    // With no mark the passage starts at the same margin the footer keeps below.
-    val headTop = if (showLogo) HEADER_BOTTOM + GAP_ABOVE_BODY else FOOTER_PAD
-    val frameRoom = MAX_CARD_H - FOOTER_THUMB - FOOTER_PAD - GAP_BELOW_BODY - headTop
-    val plan = fittestPlan(type, card.lines, frameRoom)
-    val bodyTop = headTop
-    // The passage ends where its own rows end, and everything under it — the
-    // gap, the sleeve credit, the foot — hangs off that. Because the card is
-    // measured from the same sum the rows are drawn from, no line can ever
-    // land past the bottom by a rounding error and be replaced by a mark
-    // saying something was left out.
-    val bodyBottom = bodyTop + plan.content
-    val cardH = bodyBottom + GAP_BELOW_BODY + FOOTER_THUMB + FOOTER_PAD
+    val v = config.visibility
+    val qrActive = v.showQrCode && !shareUrl.isNullOrBlank()
+    val useGlassCard = config.style == LyricsCardStyle.LIQUID_GLASS && config.ratio.isFullFrame
 
-    val bitmap = Bitmap.createBitmap(CARD_W, cardH.roundToInt(), Bitmap.Config.ARGB_8888)
-    val canvas = Canvas(bitmap)
-    if (!transparent) drawPlayerBackdrop(canvas, card.backdrop, cardH)
-
-    // ── Header ──────────────────────────────────────────────────────────────
-    // The mark alone, at the top right — the same one the Replay carries, so
-    // two of these cards still read as one family. Nothing else goes above
-    // the passage: the picture is the verse, not a caption for it.
-    if (showLogo) {
-        val brand = type.heading(46f, 0xE6FFFFFF.toInt()).apply {
-            textAlign = Paint.Align.RIGHT
-        }
-        canvas.drawText(BRAND, CARD_W - CARD_MARGIN, HEADER_BASELINE, brand)
-        drawLogo(
-            canvas,
-            context,
-            CARD_W - CARD_MARGIN - brand.measureText(BRAND) - LOGO_GAP,
-            HEADER_BASELINE,
+    if (useGlassCard) {
+        return layoutGlassPanelFrame(
+            context = context,
+            type = type,
+            card = card,
+            displayLines = displayLines,
+            cover = cover,
+            config = config,
+            palette = palette,
+            transparent = transparent,
+            shareUrl = shareUrl.takeIf { qrActive },
         )
     }
 
-    // ── Footer ──────────────────────────────────────────────────────────────
-    // Which song this is — which only the backdrop had been saying until now.
-    val thumbY = cardH - FOOTER_PAD - FOOTER_THUMB
-    drawArtwork(canvas, cover, card.song.title, CARD_MARGIN, thumbY, FOOTER_THUMB, false)
-    val textX = CARD_MARGIN + FOOTER_THUMB + 34f
-    val room = CARD_W - CARD_MARGIN - textX
-    val title = type.body(50f, Color.WHITE, bold = true)
-    canvas.drawText(ellipsised(card.song.title, title, room), textX, thumbY + 74f, title)
-    val artist = type.body(42f, 0x99FFFFFF.toInt())
-    canvas.drawText(ellipsised(card.song.artist, artist, room), textX, thumbY + 132f, artist)
+    val isStory = config.ratio == LyricsCardRatio.STORY
+    val marginH = if (isStory) 80f else CARD_MARGIN
+    val padTop = when {
+        isStory -> 148f
+        config.ratio == LyricsCardRatio.PORTRAIT -> 84f
+        else -> 72f
+    }
+    val padBottom = when {
+        isStory -> 136f
+        config.ratio == LyricsCardRatio.PORTRAIT -> 78f
+        else -> 68f
+    }
+    val contentW = CARD_W - marginH * 2f
 
-    // ── The passage ─────────────────────────────────────────────────────────
-    // Every row that exists is drawn: the frame is measured from wherever
-    // these rows end, so there is never room to be short of and nothing that
-    // has to be cut to make it.
-    return CardLayout(bitmap.width, bitmap.height, bitmap, place(plan, CARD_MARGIN, bodyTop))
+    val hasHeaderLogo = v.showSonoraLogo
+    val headerReserve = if (hasHeaderLogo) 74f else 0f
+
+    val qrSize = if (qrActive) 124f else 0f
+    val footerArtSize = if (v.showArtwork) {
+        when (config.ratio) {
+            LyricsCardRatio.SQUARE -> 124f
+            LyricsCardRatio.FIT -> 140f
+            else -> 146f
+        }
+    } else 0f
+    val footerContentH = maxOf(
+        footerArtSize,
+        if (qrActive) qrSize + 24f else 0f,
+        if (v.showAlbum && !card.song.albumName.isNullOrBlank()) 136f else 98f,
+    )
+    val taglineH = if (v.showTagline) 42f else 0f
+    val footerBlockH = footerContentH + taglineH
+
+    val targetFrameH = config.ratio.fixedHeight?.toFloat()
+    val maxLyricRoom = ((targetFrameH ?: MAX_CARD_H) - padTop - headerReserve - padBottom - footerBlockH - 56f)
+        .coerceAtLeast(220f)
+    val quoteReserve = if (v.showQuoteMark) 68f else 0f
+
+    val plan = fittestPlan(
+        type = type,
+        lines = displayLines,
+        room = (maxLyricRoom - quoteReserve).coerceAtLeast(180f),
+        width = contentW,
+        ladder = when (config.ratio) {
+            LyricsCardRatio.SQUARE -> SQUARE_LADDER
+            LyricsCardRatio.PORTRAIT -> PORTRAIT_LADDER
+            else -> FIT_LADDER
+        },
+        primaryColor = palette.primaryText,
+        secondaryColor = withAlpha(palette.secondaryText, 224),
+        gapColor = withAlpha(palette.mutedText, 165),
+    )
+
+    val cardH = targetFrameH
+        ?: (padTop + headerReserve + quoteReserve + plan.content + 44f + footerBlockH + padBottom)
+            .coerceAtMost(MAX_CARD_H)
+
+    val bitmap = Bitmap.createBitmap(CARD_W, cardH.roundToInt(), Bitmap.Config.ARGB_8888)
+    val canvas = Canvas(bitmap)
+    if (!transparent) {
+        drawStyledLyricsBackdrop(canvas, context, card, cover, config, palette, cardH)
+    }
+
+    if (config.style == LyricsCardStyle.LINER_NOTES && !transparent) {
+        val framePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.STROKE
+            strokeWidth = 2f
+            color = palette.divider
+        }
+        val inset = 28f
+        val topInset = if (isStory) 104f else inset
+        val botInset = if (isStory) cardH - 104f else cardH - inset
+        canvas.drawRect(inset, topInset, CARD_W - inset, botInset, framePaint)
+    }
+
+    // Header brand + editorial divider if Editorial style
+    if (hasHeaderLogo) {
+        drawLyricsBrandMark(
+            canvas = canvas,
+            context = context,
+            type = type,
+            rightX = CARD_W - marginH,
+            baselineY = padTop + 40f,
+            palette = palette,
+        )
+    }
+    if (config.style == LyricsCardStyle.EDITORIAL) {
+        val rulePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = palette.divider
+            strokeWidth = 2f
+        }
+        val ruleY = padTop + if (hasHeaderLogo) 62f else 4f
+        canvas.drawLine(marginH, ruleY, CARD_W - marginH, ruleY, rulePaint)
+    }
+
+    val footerTop = cardH - padBottom - footerBlockH
+    val lyricAreaTop = padTop + headerReserve + 22f
+    val lyricAreaBottom = footerTop - 28f
+    val totalPassageH = quoteReserve + plan.content
+    val bodyStartY = if (targetFrameH != null && lyricAreaBottom - lyricAreaTop > totalPassageH) {
+        lyricAreaTop + (lyricAreaBottom - lyricAreaTop - totalPassageH) * 0.44f
+    } else {
+        lyricAreaTop
+    }
+
+    if (v.showQuoteMark) {
+        val quotePaint = type.heading(110f, withAlpha(palette.accent, 190)).apply {
+            if (config.alignment == LyricsTextAlignment.CENTERED) textAlign = Paint.Align.CENTER
+        }
+        val qx = if (config.alignment == LyricsTextAlignment.CENTERED) CARD_W * 0.5f else marginH - 4f
+        canvas.drawText("“", qx, bodyStartY + 62f, quotePaint)
+    }
+
+    val wordsTop = bodyStartY + quoteReserve
+
+    if (config.style == LyricsCardStyle.EDITORIAL) {
+        val rulePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = palette.divider
+            strokeWidth = 2f
+        }
+        canvas.drawLine(marginH, footerTop - 22f, CARD_W - marginH, footerTop - 22f, rulePaint)
+    }
+
+    // Footer metadata, artwork, vinyl disc, QR, tagline
+    drawSongFooter(
+        canvas = canvas,
+        context = context,
+        type = type,
+        card = card,
+        cover = cover,
+        config = config,
+        palette = palette,
+        leftX = marginH,
+        rightX = CARD_W - marginH,
+        topY = footerTop,
+        artSize = footerArtSize,
+        qrSize = qrSize,
+        shareUrl = shareUrl.takeIf { qrActive },
+    )
+
+    return CardLayout(
+        width = bitmap.width,
+        height = bitmap.height,
+        base = bitmap,
+        rows = place(plan, marginH, wordsTop, contentW, config.alignment),
+    )
 }
 
-/**
- * The story: the whole 9:16 frame is the song's blurred colours, and the
- * passage sits in a small frosted card in the middle of it with the song
- * under the words — the way Apple Music shares lyrics to a story — so the
- * story app's own furniture at the top and bottom never lands on the words.
- */
-private fun layoutStory(
+private fun layoutGlassPanelFrame(
     context: Context,
     type: Fonts,
     card: LyricsShareRequest,
+    displayLines: List<LyricsShareLine>,
     cover: Bitmap?,
-    showLogo: Boolean,
+    config: LyricsCardConfig,
+    palette: PlaylistPosterPalette,
     transparent: Boolean,
+    shareUrl: String?,
 ): CardLayout {
-    val height = MAX_CARD_H
-    val bitmap = Bitmap.createBitmap(CARD_W, height.roundToInt(), Bitmap.Config.ARGB_8888)
+    val v = config.visibility
+    val frameH = (config.ratio.fixedHeight ?: MAX_CARD_H.toInt()).toFloat()
+    val panelW = when (config.ratio) {
+        LyricsCardRatio.SQUARE -> 900f
+        LyricsCardRatio.PORTRAIT -> 860f
+        else -> STORY_PANEL_W
+    }
+    val panelPad = when (config.ratio) {
+        LyricsCardRatio.SQUARE -> 46f
+        else -> STORY_PAD
+    }
+    val left = (CARD_W - panelW) * 0.5f
+    val contentW = panelW - panelPad * 2f
+
+    val bandThumb = if (v.showArtwork) {
+        if (config.ratio == LyricsCardRatio.SQUARE) 112f else STORY_THUMB
+    } else 0f
+    val qrActive = v.showQrCode && !shareUrl.isNullOrBlank()
+    val qrSize = if (qrActive) 108f else 0f
+    val bandContentH = maxOf(bandThumb, qrSize, 94f)
+    val bandH = STORY_BAND_PAD * 1.7f + bandContentH
+    val maxPanelH = when (config.ratio) {
+        LyricsCardRatio.SQUARE -> 920f
+        LyricsCardRatio.PORTRAIT -> 1140f
+        else -> STORY_PANEL_MAX_H
+    }
+    val quoteReserve = if (v.showQuoteMark) 52f else 0f
+    val lyricRoom = (maxPanelH - panelPad * 2f - bandH - quoteReserve).coerceAtLeast(180f)
+
+    val plan = fittestPlan(
+        type = type,
+        lines = displayLines,
+        room = lyricRoom,
+        width = contentW,
+        ladder = if (config.ratio == LyricsCardRatio.SQUARE) GLASS_SQUARE_LADDER else STORY_LADDER,
+        primaryColor = palette.primaryText,
+        secondaryColor = withAlpha(palette.secondaryText, 224),
+        gapColor = withAlpha(palette.mutedText, 165),
+    )
+
+    val panelH = (panelPad + quoteReserve + plan.content + panelPad + bandH).coerceAtMost(maxPanelH)
+    val top = (frameH - panelH) * 0.5f
+    val panel = RectF(left, top, left + panelW, top + panelH)
+
+    val bitmap = Bitmap.createBitmap(CARD_W, frameH.roundToInt(), Bitmap.Config.ARGB_8888)
     val canvas = Canvas(bitmap)
-    if (!transparent) drawPlayerBackdrop(canvas, card.backdrop, height)
+    if (!transparent) {
+        drawStyledLyricsBackdrop(canvas, context, card, cover, config, palette, frameH)
+    }
 
-    val left = (CARD_W - STORY_PANEL_W) / 2f
-    val contentW = STORY_PANEL_W - STORY_PAD * 2
-    // The song sits on its own lighter band across the foot of the card.
-    val bandH = STORY_BAND_PAD * 2 + STORY_THUMB
-    val lyricRoom = STORY_PANEL_MAX_H - STORY_PAD * 2 - bandH
-    val plan = fittestPlan(type, card.lines, lyricRoom, contentW, STORY_LADDER)
-    val panelH = STORY_PAD + plan.content + STORY_PAD + bandH
-    val top = (height - panelH) / 2f
-    val panel = RectF(left, top, left + STORY_PANEL_W, top + panelH)
-
-    // Frosted glass, faked on a software canvas: the backdrop is already a
-    // blur, so a light grey veil — lighter than the frame, as Apple's is — and
-    // a hairline rim read as the same material.
+    // Translucent frosted panel
     val fill = Paint(Paint.ANTI_ALIAS_FLAG)
-    fill.color = 0x12000000
+    fill.color = if (transparent || palette.isDarkBackground) 0x26000000 else withAlpha(palette.surface, 220)
     canvas.drawRoundRect(panel, STORY_RADIUS, STORY_RADIUS, fill)
-    fill.color = 0x1FFFFFFF
-    canvas.drawRoundRect(panel, STORY_RADIUS, STORY_RADIUS, fill)
-    val rim = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        style = Paint.Style.STROKE
-        strokeWidth = 2f
-        color = 0x1FFFFFFF
+    if (transparent || palette.isDarkBackground) {
+        fill.color = 0x22FFFFFF
+        canvas.drawRoundRect(panel, STORY_RADIUS, STORY_RADIUS, fill)
     }
     val bandTop = panel.bottom - bandH
     canvas.save()
     canvas.clipPath(Path().apply { addRoundRect(panel, STORY_RADIUS, STORY_RADIUS, Path.Direction.CW) })
-    fill.color = 0x1AFFFFFF
+    fill.color = if (transparent || palette.isDarkBackground) 0x1AFFFFFF else withAlpha(palette.primaryText, 12)
     canvas.drawRect(panel.left, bandTop, panel.right, panel.bottom, fill)
     canvas.restore()
+
+    val rim = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        strokeWidth = 2f
+        color = if (transparent) 0x33FFFFFF else palette.border
+    }
     canvas.drawRoundRect(panel, STORY_RADIUS, STORY_RADIUS, rim)
 
-    val x = left + STORY_PAD
-
-    // The song, and under it the app it came from in place of Apple's "Music".
-    val thumbY = bandTop + STORY_BAND_PAD
-    drawArtwork(canvas, cover, card.song.title, x, thumbY, STORY_THUMB, false)
-    val textX = x + STORY_THUMB + 28f
-    val room = left + STORY_PANEL_W - STORY_PAD - textX
-    // Title and artist at one size and nearly one brightness, as in Apple's:
-    // the credit is read, not skimmed past.
-    val title = type.body(36f, Color.WHITE, bold = true)
-    val artist = type.body(36f, 0xE6FFFFFF.toInt())
-    val lines = if (showLogo) 3 else 2
-    // The credit's lines, centred as a block on the sleeve beside them.
-    val lineH = 44f
-    var baseline = thumbY + (STORY_THUMB - lineH * lines) / 2f + lineH - 10f
-    canvas.drawText(ellipsised(card.song.title, title, room), textX, baseline, title)
-    baseline += lineH
-    canvas.drawText(ellipsised(card.song.artist, artist, room), textX, baseline, artist)
-    if (showLogo) {
-        baseline += lineH
-        val brand = type.body(30f, 0x99FFFFFF.toInt(), bold = true)
-        val mark = runCatching { ResourcesCompat.getDrawable(context.resources, R.drawable.ic_logo, null) }.getOrNull()
-        var brandX = textX
-        if (mark != null) {
-            val markH = 22f
-            val markW = markH * mark.intrinsicWidth / mark.intrinsicHeight.coerceAtLeast(1)
-            mark.setTint(0x99FFFFFF.toInt())
-            mark.setBounds(
-                brandX.toInt(), (baseline - markH).toInt(),
-                (brandX + markW).toInt(), baseline.toInt(),
-            )
-            mark.draw(canvas)
-            brandX += markW + 8f
+    val x = left + panelPad
+    if (v.showQuoteMark) {
+        val quotePaint = type.heading(86f, withAlpha(palette.accent, 200)).apply {
+            if (config.alignment == LyricsTextAlignment.CENTERED) textAlign = Paint.Align.CENTER
         }
-        canvas.drawText(BRAND, brandX, baseline, brand)
+        val qx = if (config.alignment == LyricsTextAlignment.CENTERED) panel.centerX() else x - 2f
+        canvas.drawText("“", qx, top + panelPad + 50f, quotePaint)
     }
-    return CardLayout(bitmap.width, bitmap.height, bitmap, place(plan, x, top + STORY_PAD))
+
+    val thumbY = bandTop + (bandH - bandContentH) * 0.5f
+    var textX = x
+    if (v.showArtwork) {
+        drawArtwork(canvas, cover, card.song.title, x, thumbY, bandThumb, false)
+        textX = x + bandThumb + 24f
+    }
+    val rightEdge = left + panelW - panelPad
+    if (qrActive && !shareUrl.isNullOrBlank()) {
+        drawLyricsQr(canvas, shareUrl, rightEdge - qrSize, bandTop + (bandH - qrSize) * 0.5f, qrSize)
+    }
+    val qrReserve = if (qrActive) qrSize + 20f else 0f
+    val room = (rightEdge - qrReserve - textX).coerceAtLeast(140f)
+
+    val showArtist = v.showArtist && card.song.artist.isNotBlank()
+    val albumText = card.song.albumName?.takeIf { v.showAlbum && it.isNotBlank() }
+    val subCredit = listOfNotNull(
+        card.song.artist.takeIf { showArtist },
+        albumText,
+    ).joinToString(" · ")
+    val showSubCredit = subCredit.isNotEmpty()
+    val linesCount = 1 + (if (showSubCredit) 1 else 0) + (if (v.showSonoraLogo) 1 else 0)
+    val lineH = 40f
+    var baseline = bandTop + (bandH - lineH * linesCount) * 0.5f + lineH - 8f
+
+    val titlePaint = type.body(34f, palette.primaryText, bold = true)
+    drawSingleLineFitted(canvas, card.song.title, titlePaint, textX, baseline, room)
+
+    if (showSubCredit) {
+        baseline += lineH
+        val subPaint = type.body(30f, palette.secondaryText)
+        drawSingleLineFitted(canvas, subCredit, subPaint, textX, baseline, room)
+    }
+    if (v.showSonoraLogo) {
+        baseline += lineH
+        drawLyricsBrandInline(
+            canvas = canvas,
+            context = context,
+            type = type,
+            x = textX,
+            baselineY = baseline,
+            tint = withAlpha(palette.primaryText, 185),
+            tagline = if (v.showTagline) context.getString(R.string.sonora_canvas_tagline) else null,
+            taglineColor = palette.mutedText,
+            maxWidth = room,
+        )
+    }
+
+    return CardLayout(
+        width = bitmap.width,
+        height = bitmap.height,
+        base = bitmap,
+        rows = place(plan, x, top + panelPad + quoteReserve, contentW, config.alignment),
+    )
+}
+
+private fun drawSongFooter(
+    canvas: Canvas,
+    context: Context,
+    type: Fonts,
+    card: LyricsShareRequest,
+    cover: Bitmap?,
+    config: LyricsCardConfig,
+    palette: PlaylistPosterPalette,
+    leftX: Float,
+    rightX: Float,
+    topY: Float,
+    artSize: Float,
+    qrSize: Float,
+    shareUrl: String?,
+) {
+    val v = config.visibility
+    val discOffset = if (config.style == LyricsCardStyle.LINER_NOTES && v.showArtwork) artSize * 0.30f else 0f
+
+    if (v.showArtwork && artSize > 0f) {
+        if (config.style == LyricsCardStyle.LINER_NOTES) {
+            drawCompactVinylDisc(
+                canvas = canvas,
+                cx = leftX + artSize * 0.30f + artSize * 0.45f,
+                cy = topY + artSize * 0.5f,
+                radius = artSize * 0.45f,
+                labelColor = palette.vinylLabel,
+            )
+        }
+        drawArtwork(canvas, cover, card.song.title, leftX, topY, artSize, false)
+    }
+
+    if (!shareUrl.isNullOrBlank() && qrSize > 0f) {
+        val qrLeft = rightX - qrSize
+        drawLyricsQr(canvas, shareUrl, qrLeft, topY, qrSize)
+        val capPaint = type.label(18f, palette.mutedText, tracking = 0.03f).apply {
+            textAlign = Paint.Align.CENTER
+        }
+        canvas.drawText(
+            context.getString(R.string.sonora_canvas_scan_to_listen),
+            qrLeft + qrSize * 0.5f,
+            topY + qrSize + 20f,
+            capPaint,
+        )
+    }
+
+    val textX = if (v.showArtwork && artSize > 0f) leftX + artSize + discOffset + 30f else leftX
+    val qrReserve = if (!shareUrl.isNullOrBlank() && qrSize > 0f) qrSize + 26f else 0f
+    val maxTextW = (rightX - qrReserve - textX).coerceAtLeast(160f)
+
+    val artistText = card.song.artist.takeIf { v.showArtist && it.isNotBlank() }
+    val albumText = card.song.albumName?.takeIf { v.showAlbum && it.isNotBlank() }
+    val showTagline = v.showTagline
+
+    val titlePaint = type.body(44f, palette.primaryText, bold = true)
+    val subPaint = type.body(36f, palette.secondaryText)
+    val albumPaint = type.body(30f, palette.mutedText)
+
+    val totalTextLines = 1 + (if (artistText != null) 1 else 0) + (if (albumText != null) 1 else 0)
+    val lineStep = 48f
+    var baseline = if (artSize > 0f) {
+        topY + (artSize - totalTextLines * lineStep).coerceAtLeast(0f) * 0.5f + 40f
+    } else {
+        topY + 42f
+    }
+
+    drawSingleLineFitted(canvas, card.song.title, titlePaint, textX, baseline, maxTextW)
+    if (artistText != null) {
+        baseline += lineStep
+        drawSingleLineFitted(canvas, artistText, subPaint, textX, baseline, maxTextW)
+    }
+    if (albumText != null) {
+        baseline += 40f
+        drawSingleLineFitted(canvas, albumText, albumPaint, textX, baseline, maxTextW)
+    }
+    if (showTagline) {
+        val tagPaint = type.body(24f, palette.mutedText)
+        val tagY = topY + maxOf(artSize, 96f) + 34f
+        canvas.drawText(context.getString(R.string.sonora_canvas_tagline), leftX, tagY, tagPaint)
+    }
+}
+
+private fun drawLyricsBrandMark(
+    canvas: Canvas,
+    context: Context,
+    type: Fonts,
+    rightX: Float,
+    baselineY: Float,
+    palette: PlaylistPosterPalette,
+) {
+    val tint = if (palette.useLightLogo) 0xEBFFFFFF.toInt() else 0xEB141418.toInt()
+    val brand = type.heading(40f, tint).apply { textAlign = Paint.Align.RIGHT }
+    canvas.drawText(BRAND, rightX, baselineY, brand)
+    val wordW = brand.measureText(BRAND)
+    val mark = runCatching { ResourcesCompat.getDrawable(context.resources, R.drawable.ic_logo, null) }.getOrNull()
+        ?: return
+    val size = 42f
+    val markLeft = rightX - wordW - 14f - size
+    val markTop = baselineY - 36f
+    mark.mutate().setTint(tint)
+    mark.setBounds(markLeft.toInt(), markTop.toInt(), (markLeft + size).toInt(), (markTop + size).toInt())
+    mark.draw(canvas)
+}
+
+private fun drawLyricsBrandInline(
+    canvas: Canvas,
+    context: Context,
+    type: Fonts,
+    x: Float,
+    baselineY: Float,
+    tint: Int,
+    tagline: String?,
+    taglineColor: Int,
+    maxWidth: Float,
+) {
+    val brand = type.body(28f, tint, bold = true)
+    val mark = runCatching { ResourcesCompat.getDrawable(context.resources, R.drawable.ic_logo, null) }.getOrNull()
+    var cursorX = x
+    if (mark != null) {
+        val markH = 22f
+        val markW = markH * mark.intrinsicWidth / mark.intrinsicHeight.coerceAtLeast(1)
+        mark.mutate().setTint(tint)
+        mark.setBounds(
+            cursorX.toInt(), (baselineY - markH).toInt(),
+            (cursorX + markW).toInt(), baselineY.toInt(),
+        )
+        mark.draw(canvas)
+        cursorX += markW + 8f
+    }
+    val brandText = if (tagline != null) "$BRAND · $tagline" else BRAND
+    drawSingleLineFitted(
+        canvas = canvas,
+        text = brandText,
+        paint = if (tagline != null) type.body(26f, taglineColor, bold = true) else brand,
+        x = cursorX,
+        baselineY = baselineY,
+        maxWidth = (maxWidth - (cursorX - x)).coerceAtLeast(60f),
+    )
+}
+
+private fun drawLyricsQr(
+    canvas: Canvas,
+    url: String,
+    left: Float,
+    top: Float,
+    size: Float,
+) {
+    val matrix = runCatching {
+        QRCodeWriter().encode(
+            url,
+            BarcodeFormat.QR_CODE,
+            128,
+            128,
+            mapOf(
+                EncodeHintType.ERROR_CORRECTION to ErrorCorrectionLevel.M,
+                EncodeHintType.MARGIN to 0,
+                EncodeHintType.CHARACTER_SET to "UTF-8",
+            ),
+        )
+    }.getOrNull() ?: return
+
+    val modules = matrix.width
+    if (modules <= 0) return
+    val bgPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFFFDFDFD.toInt() }
+    canvas.drawRoundRect(RectF(left, top, left + size, top + size), 16f, 16f, bgPaint)
+
+    val pad = size * 0.11f
+    val inner = (size - pad * 2f).coerceAtLeast(16f)
+    val cell = inner / modules
+    val dot = cell * 0.88f
+    val radius = dot * 0.28f
+    val inset = (cell - dot) * 0.5f
+    val ox = left + pad
+    val oy = top + pad
+    val modPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFF111116.toInt() }
+    val r = RectF()
+    for (y in 0 until modules) {
+        for (x in 0 until modules) {
+            if (!matrix.get(x, y)) continue
+            val l = ox + x * cell + inset
+            val t = oy + y * cell + inset
+            r.set(l, t, l + dot, t + dot)
+            canvas.drawRoundRect(r, radius, radius, modPaint)
+        }
+    }
+}
+
+private fun drawCompactVinylDisc(canvas: Canvas, cx: Float, cy: Float, radius: Float, labelColor: Int) {
+    val disc = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFF151519.toInt() }
+    canvas.drawCircle(cx, cy, radius, disc)
+    val groove = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        strokeWidth = 1.5f
+        color = 0x26FFFFFF
+    }
+    canvas.drawCircle(cx, cy, radius * 0.78f, groove)
+    canvas.drawCircle(cx, cy, radius * 0.56f, groove)
+    val label = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = labelColor }
+    canvas.drawCircle(cx, cy, radius * 0.34f, label)
+    val hole = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFFEAEAEA.toInt() }
+    canvas.drawCircle(cx, cy, radius * 0.08f, hole)
+}
+
+private fun drawSingleLineFitted(
+    canvas: Canvas,
+    text: String,
+    paint: Paint,
+    x: Float,
+    baselineY: Float,
+    maxWidth: Float,
+) {
+    if (text.isEmpty() || maxWidth <= 1f) return
+    val fitted = TextUtils.ellipsize(text, TextPaint(paint), maxWidth, TextUtils.TruncateAt.END)
+    canvas.drawText(fitted, 0, fitted.length, x, baselineY, paint)
 }
 
 /**
@@ -499,6 +962,136 @@ internal fun renderLyricsShareBackdrop(card: LyricsShareRequest, height: Int): B
     return bitmap
 }
 
+internal suspend fun renderLyricsShareBackdrop(
+    context: Context,
+    card: LyricsShareRequest,
+    config: LyricsCardConfig,
+    height: Int,
+    appDarkTheme: Boolean = true,
+): Bitmap {
+    val cover = card.artworkUrl?.let { loadBitmap(context, it) }
+    val palette = resolveLyricsPalette(cover, config, transparent = false, appDarkTheme = appDarkTheme)
+    val bitmap = Bitmap.createBitmap(CARD_W, height, Bitmap.Config.ARGB_8888)
+    drawStyledLyricsBackdrop(Canvas(bitmap), context, card, cover, config, palette, height.toFloat())
+    return bitmap
+}
+
+private fun drawStyledLyricsBackdrop(
+    canvas: Canvas,
+    context: Context,
+    card: LyricsShareRequest,
+    cover: Bitmap?,
+    config: LyricsCardConfig,
+    palette: PlaylistPosterPalette,
+    height: Float,
+) {
+    val w = CARD_W.toFloat()
+    val paint = Paint(Paint.ANTI_ALIAS_FLAG)
+    when (config.style) {
+        LyricsCardStyle.LIQUID_GLASS -> {
+            canvas.drawColor(palette.ambientBottom)
+            if (cover != null && !cover.isRecycled) {
+                val blurred = PlaylistArtworkLoader.getOrCreateBlurredBackdrop(
+                    cover,
+                    card.artworkUrl ?: card.song.videoId,
+                )
+                val scale = maxOf(w / blurred.width.coerceAtLeast(1), height / blurred.height.coerceAtLeast(1))
+                val dx = (w - blurred.width * scale) * 0.5f
+                val dy = (height - blurred.height * scale) * 0.5f
+                val save = canvas.save()
+                canvas.translate(dx, dy)
+                canvas.scale(scale, scale)
+                canvas.drawBitmap(blurred, 0f, 0f, Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG))
+                canvas.restoreToCount(save)
+            } else if (card.backdrop != null) {
+                drawPlayerBackdrop(canvas, card.backdrop, height)
+            }
+            val veilTop = withAlpha(palette.ambientTop, if (palette.isDarkBackground) 140 else 176)
+            val veilBot = withAlpha(palette.ambientBottom, if (palette.isDarkBackground) 196 else 214)
+            paint.shader = LinearGradient(
+                0f, 0f, 0f, height,
+                intArrayOf(veilTop, veilBot),
+                floatArrayOf(0f, 1f),
+                Shader.TileMode.CLAMP,
+            )
+            canvas.drawRect(0f, 0f, w, height, paint)
+        }
+
+        LyricsCardStyle.AMBIENT -> {
+            if (config.colorMode == PlaylistColorMode.ARTWORK && card.backdrop != null) {
+                drawPlayerBackdrop(canvas, card.backdrop, height)
+                paint.shader = LinearGradient(
+                    0f, 0f, 0f, height,
+                    intArrayOf(withAlpha(palette.ambientTop, 92), withAlpha(palette.ambientBottom, 168)),
+                    floatArrayOf(0f, 1f),
+                    Shader.TileMode.CLAMP,
+                )
+                canvas.drawRect(0f, 0f, w, height, paint)
+            } else {
+                paint.shader = LinearGradient(
+                    0f, 0f, w * 0.35f, height,
+                    intArrayOf(palette.ambientTop, palette.ambientMid, palette.ambientBottom),
+                    floatArrayOf(0f, 0.52f, 1f),
+                    Shader.TileMode.CLAMP,
+                )
+                canvas.drawRect(0f, 0f, w, height, paint)
+            }
+            paint.shader = RadialGradient(
+                w * 0.28f, height * 0.25f, maxOf(w, height) * 0.72f,
+                intArrayOf(withAlpha(palette.radialGlow, if (palette.isDarkBackground) 128 else 90), 0),
+                floatArrayOf(0f, 1f),
+                Shader.TileMode.CLAMP,
+            )
+            canvas.drawRect(0f, 0f, w, height, paint)
+        }
+
+        LyricsCardStyle.EDITORIAL -> {
+            paint.shader = LinearGradient(
+                0f, 0f, 0f, height,
+                intArrayOf(palette.ambientTop, palette.ambientBottom),
+                floatArrayOf(0f, 1f),
+                Shader.TileMode.CLAMP,
+            )
+            canvas.drawRect(0f, 0f, w, height, paint)
+        }
+
+        LyricsCardStyle.LINER_NOTES -> {
+            paint.shader = LinearGradient(
+                0f, 0f, w, height,
+                intArrayOf(palette.ambientTop, palette.ambientMid, palette.ambientBottom),
+                floatArrayOf(0f, 0.50f, 1f),
+                Shader.TileMode.CLAMP,
+            )
+            canvas.drawRect(0f, 0f, w, height, paint)
+            paint.shader = null
+            val tile = getOrBuildLyricsGrainTile()
+            val grainPaint = Paint().apply {
+                alpha = if (palette.isDarkBackground) 15 else 18
+                shader = BitmapShader(tile, Shader.TileMode.REPEAT, Shader.TileMode.REPEAT)
+            }
+            canvas.drawRect(0f, 0f, w, height, grainPaint)
+        }
+    }
+}
+
+@Volatile
+private var lyricsGrainTile: Bitmap? = null
+
+private fun getOrBuildLyricsGrainTile(): Bitmap {
+    lyricsGrainTile?.takeIf { !it.isRecycled }?.let { return it }
+    val size = 128
+    val bmp = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
+    val pixels = IntArray(size * size)
+    val rng = Random(20261209)
+    for (i in pixels.indices) {
+        val luma = rng.nextInt(256)
+        pixels[i] = (0xFF shl 24) or (luma shl 16) or (luma shl 8) or luma
+    }
+    bmp.setPixels(pixels, 0, size, 0, 0, size, size)
+    lyricsGrainTile = bmp
+    return bmp
+}
+
 /**
  * The player's own backdrop — the one the lyrics were picked over — cropped to
  * fill the card from its middle, so the card is in the colours the player was.
@@ -577,38 +1170,37 @@ private fun fittestPlan(
     room: Float,
     width: Float = CARD_CONTENT_W,
     ladder: FloatArray = FIT_LADDER,
+    primaryColor: Int = Color.WHITE,
+    secondaryColor: Int = SUB_COLOR,
+    gapColor: Int = 0x66FFFFFF.toInt(),
 ): Plan {
     for (size in ladder) {
-        val plan = planAt(type, lines, size, width)
+        val plan = planAt(type, lines, size, width, primaryColor, secondaryColor, gapColor)
         if (plan.content <= room) return plan
     }
-    return planAt(type, lines, ladder.last(), width)
+    return planAt(type, lines, ladder.last(), width, primaryColor, secondaryColor, gapColor)
 }
 
 /**
  * The rows at one [size], set in the face the lyrics panel draws with.
- *
- * SF Pro Display Heavy with the panel's tight tracking and its line advance,
- * carried over as the same ratios the panel's 34sp headline uses — so the card
- * reads as a still of that panel rather than as a different app quoting it.
- * Compose's tracking is absolute and `Paint`'s is a fraction of the size, hence
- * the divisions: -0.7 over 34 for the words, -0.7 over 20 for the smaller line
- * the panel hangs underneath them.
  */
-private fun planAt(type: Fonts, lines: List<LyricsShareLine>, size: Float, width: Float): Plan {
-    val primary = type.heading(size, Color.WHITE).apply { letterSpacing = TRACKING }
+private fun planAt(
+    type: Fonts,
+    lines: List<LyricsShareLine>,
+    size: Float,
+    width: Float,
+    primaryColor: Int = Color.WHITE,
+    secondaryColor: Int = SUB_COLOR,
+    gapColor: Int = 0x66FFFFFF.toInt(),
+): Plan {
+    val primary = type.heading(size, primaryColor).apply { letterSpacing = TRACKING }
     val subSize = (size * SUB_RATIO).coerceAtLeast(SUB_FLOOR)
-    val secondary = type.heading(subSize, SUB_COLOR).apply { letterSpacing = SUB_TRACKING }
+    val secondary = type.heading(subSize, secondaryColor).apply { letterSpacing = SUB_TRACKING }
 
     val rows = mutableListOf<Row>()
     lines.forEachIndexed { index, line ->
         if (line.isGap) {
-            // The skipped lines, as "(...)" — the conventional editorial mark
-            // for an omission. Hung off the left edge with the words, smaller
-            // and a dim grey. Keep its row compact so the marker follows the
-            // preceding lyric closely; the regular gap on the next lyric line
-            // provides the separation below it.
-            val marker = type.body(size * 0.65f, 0x66FFFFFF.toInt())
+            val marker = type.body(size * 0.65f, gapColor)
             val markerHeight = marker.descent() - marker.ascent()
             rows += Row("(...)", marker, markerHeight, 0f, isGap = true, line = index)
             return@forEachIndexed
@@ -795,6 +1387,9 @@ private const val STORY_BAND_PAD = 40f
 
 /** Smaller than the card's: the story is a quote in a frame, not a poster of it. */
 private val STORY_LADDER = floatArrayOf(60f, 56f, 52f, 48f, 44f, 40f, 36f, 32f)
+private val PORTRAIT_LADDER = floatArrayOf(76f, 70f, 64f, 58f, 52f, 46f, 40f, 34f)
+private val SQUARE_LADDER = floatArrayOf(66f, 60f, 54f, 48f, 42f, 36f, 32f)
+private val GLASS_SQUARE_LADDER = floatArrayOf(54f, 50f, 46f, 42f, 38f, 34f, 30f)
 
 // ── The panel's type, as ratios ────────────────────────────────────────────
 // Every number here is one the lyrics panel uses, divided by the size it uses

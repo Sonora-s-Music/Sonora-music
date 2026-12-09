@@ -1165,7 +1165,9 @@ object InnertubeParser {
             header.o(field).runs().split('•', '·').map(String::trim)
         }
         val playlistAuthor = creditParts.firstOrNull {
-            it.isNotBlank() && it.lowercase(Locale.ROOT) !in TYPE_WORDS &&
+            val lower = it.lowercase(Locale.ROOT)
+            it.isNotBlank() && lower !in TYPE_WORDS &&
+                lower !in PLAYLIST_VISIBILITY_WORDS &&
                 !it.matches(TALLY) && !it.matches(YEAR) && !it.matches(DURATION)
         }
         val trackCount = (listOf(header.o("secondSubtitle").runs()) + creditParts)
@@ -1797,6 +1799,7 @@ object InnertubeParser {
         "song", "video", "album", "single", "ep", "artist",
         "playlist", "podcast", "episode",
     )
+    private val PLAYLIST_VISIBILITY_WORDS = setOf("unlisted", "private", "public")
     /**
      * Flags a browse card as video content: "50 videos" in a subtitle
      * (instead of "50 songs"), or the word right in a title like

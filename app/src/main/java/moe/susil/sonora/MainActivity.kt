@@ -62,6 +62,7 @@ import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.graphics.drawscope.ContentDrawScope
 import androidx.compose.foundation.layout.windowInsetsTopHeight
 import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
@@ -1078,6 +1079,15 @@ private fun SonoraApp(
     val downloadedReleases = remember(savedCollections, savedDownloads) {
         Downloads.savedReleases()
     }
+    val downloadedPlaylistIds = remember(downloadedReleases) {
+        buildSet {
+            downloadedReleases.forEach { release ->
+                add(release.id)
+                add(Downloads.pageIdFor(release.id))
+                if (!release.id.startsWith("VL")) add("VL${release.id}")
+            }
+        }
+    }
     // Playlists imported without (or instead of) a YouTube Music account live
     // in the app's own store, and sit on the same shelf as the downloaded ones.
     val localPlaylists by moe.susil.sonora.data.spotify.LocalPlaylistStore.playlists.collectAsStateWithLifecycle()
@@ -1377,6 +1387,7 @@ private fun SonoraApp(
     // layout and unable to consume scroll gestures. Keep one state per page
     // while it is on the navigation stack instead.
     val detailListStates = remember { mutableMapOf<String, LazyListState>() }
+    val libraryGridStates = remember { mutableMapOf<String, LazyGridState>() }
     val detailListState = topDetail?.browseId?.let { browseId ->
         detailListStates.getOrPut(browseId) { LazyListState() }
     } ?: remember { LazyListState() }
@@ -3199,7 +3210,7 @@ private fun SonoraApp(
                                 val isPlaylists = shelf.title == YtMusicRepository.PLAYLISTS_SHELF
                                 LibraryGridPage(
                                     shelf = if (isPlaylists) playlistsShelf else shelf,
-                                    gridState = rememberLazyGridState(),
+                                    gridState = libraryGridStates.getOrPut(shelf.title) { LazyGridState() },
                                     viewType = if (isPlaylists) playlistsViewType else LibraryViewType.GRID,
                                     onItemClick = onLibraryItemClick,
                                     onItemLongPress = onBrowseLongPress,
@@ -3210,6 +3221,12 @@ private fun SonoraApp(
                                     } else {
                                         null
                                     },
+                                    onImportSpotifyPlaylist = if (isPlaylists && signedIn) {
+                                        { showSpotifyImportDialog = true }
+                                    } else {
+                                        null
+                                    },
+                                    downloadedIds = if (isPlaylists) downloadedPlaylistIds else emptySet(),
                                     contentPadding = listPadding,
                                 )
                             }
@@ -3529,6 +3546,24 @@ private fun SonoraApp(
                             }
                             // This page's songs being rearranged, drawn in place of its list.
                             val reordering = reorderTarget?.takeIf { it.browseId == page.browseId }
+                            val pageSongs = (page.songs as? UiState.Success)?.data.orEmpty()
+                            val canDownloadPlaylist = page.type == BrowseType.PLAYLIST && folder == null &&
+                                (!page.browseId.startsWith("local:") || page.browseId.startsWith("local:playlist:sp_local_"))
+                            val activeDownloads by Downloads.active.collectAsStateWithLifecycle()
+                            val requestedDownloads by Downloads.requested.collectAsStateWithLifecycle()
+                            val playlistDownloading = if (canDownloadPlaylist) {
+                                requestedDownloads[page.browseId].orEmpty().any { id ->
+                                    when (activeDownloads[id]) {
+                                        is moe.susil.sonora.download.DownloadState.Queued,
+                                        is moe.susil.sonora.download.DownloadState.Running -> true
+                                        else -> false
+                                    }
+                                }
+                            } else {
+                                false
+                            }
+                            val playlistDownloaded = canDownloadPlaylist && !playlistDownloading &&
+                                pageSongs.isNotEmpty() && pageSongs.all { it.videoId in savedDownloads }
                             DetailScreen(
                                 page = page,
                                 currentSong = player.song,
@@ -3611,6 +3646,34 @@ private fun SonoraApp(
                                     null
                                 },
                                 songSort = songSort,
+                                onClearSort = if (songSort != SongSort.DEFAULT) {
+                                    { AppSettings.setDetailSongSort(page.browseId, SongSort.DEFAULT) }
+                                } else {
+                                    null
+                                },
+                                onDownloadPlaylist = if (canDownloadPlaylist && pageSongs.isNotEmpty()) {
+                                    {
+                                        startDownload(
+                                            pageSongs,
+                                            DownloadTarget(
+                                                id = page.browseId,
+                                                title = page.title,
+                                                subtitle = page.subtitle,
+                                                thumbnailUrl = page.thumbnailUrl,
+                                                playlist = true,
+                                            ),
+                                        )
+                                    }
+                                } else {
+                                    null
+                                },
+                                isPlaylistDownloaded = playlistDownloaded,
+                                isPlaylistDownloading = playlistDownloading,
+                                onShareCanvas = if (page.type == BrowseType.PLAYLIST && folder == null && pageSongs.isNotEmpty()) {
+                                    { playlistShareId = page.browseId }
+                                } else {
+                                    null
+                                },
                                 canEditDescription = page.descriptionEditable && (signedIn || page.browseId.startsWith("local:")),
                                 onSaveDescription = { description, onDone ->
                                     viewModel.updatePlaylistDescription(page.browseId, description, onDone)
@@ -4324,31 +4387,12 @@ private fun SonoraApp(
                                         )
                                     }
                                 }
-                                Box {
-                                    IconButton(onClick = { librarySortMenuOpen = true }) {
-                                        Icon(
-                                            Icons.Rounded.Sort,
-                                            contentDescription = stringResource(R.string.sort_library),
-                                            tint = MaterialTheme.colorScheme.onSurface,
-                                        )
-                                    }
-                                    DropdownMenu(
-                                        expanded = librarySortMenuOpen,
-                                        onDismissRequest = { librarySortMenuOpen = false },
-                                    ) {
-                                        LibrarySort.entries.forEach { option ->
-                                            DropdownMenuItem(
-                                                text = { Text(option.localizedLabel()) },
-                                                trailingIcon = if (option == librarySort) {
-                                                    { Icon(Icons.Rounded.Check, contentDescription = null) }
-                                                } else null,
-                                                onClick = {
-                                                    AppSettings.setLibrarySort(option)
-                                                    librarySortMenuOpen = false
-                                                },
-                                            )
-                                        }
-                                    }
+                                IconButton(onClick = { librarySortMenuOpen = true }) {
+                                    Icon(
+                                        Icons.Rounded.Sort,
+                                        contentDescription = stringResource(R.string.sort_library),
+                                        tint = MaterialTheme.colorScheme.onSurface,
+                                    )
                                 }
                             }
                             // Sort, only on an album or playlist page or a device
@@ -5241,18 +5285,26 @@ private fun SonoraApp(
                 val songs = (page?.songs as? UiState.Success)?.data
                 if (page != null && songs != null) {
                     val total = page.playlistTrackCount
-                    moe.susil.sonora.ui.replay.PlaylistShareSheet(
-                        data = moe.susil.sonora.ui.replay.PlaylistPosterData(
+                    moe.susil.sonora.ui.canvas.SonoraCanvasScreen(
+                        data = moe.susil.sonora.ui.canvas.PlaylistPosterData(
+                            browseId = id,
                             title = page.title,
-                            author = page.playlistAuthor ?: account?.name?.takeIf {
-                                page.descriptionEditable && !id.startsWith("local:")
-                            },
+                            author = page.playlistAuthor
+                                ?.takeUnless {
+                                    it.equals("Unlisted", ignoreCase = true) ||
+                                        it.equals("Private", ignoreCase = true) ||
+                                        it.equals("Public", ignoreCase = true)
+                                }
+                                ?: account?.name?.takeIf {
+                                    page.descriptionEditable && !id.startsWith("local:")
+                                },
+                            subtitle = page.subtitle,
                             description = page.description,
                             coverUrl = page.thumbnailUrl ?: songs.firstNotNullOfOrNull { it.thumbnailUrl },
                             trackCount = maxOf(songs.size, total ?: 0),
                             countIsComplete = total != null ||
                                 (page.continuation == null && !id.startsWith(SPOTIFY_PAGE_PREFIX)),
-                            tracks = songs.take(moe.susil.sonora.ui.replay.PLAYLIST_PREVIEW_TRACKS),
+                            tracks = songs,
                         ),
                         onDismiss = { playlistShareId = null },
                     )
@@ -5545,7 +5597,10 @@ private fun SonoraApp(
             // Rename and Delete are absent until the answer says they apply, so
             // the sheet's worst moment is a beat without them on the user's own
             // playlist, rather than offering to delete a stranger's.
-            LaunchedEffect(target.browseId) {
+            LaunchedEffect(target.browseId, signedIn, playlists.isEmpty()) {
+                if (signedIn && playlists.isEmpty()) {
+                    viewModel.loadPlaylists()
+                }
                 viewModel.resolvePlaylistOwnership(target.browseId)
             }
             // Spelt out here rather than left to MainViewModel.editablePlaylist,
@@ -6041,6 +6096,25 @@ private fun SonoraApp(
                     },
                     onDismiss = { folderMenuOpen = false },
                 )
+            }
+
+            if (librarySortMenuOpen && route is AppRoute.LibraryShowAll) {
+                BackHandler { librarySortMenuOpen = false }
+                FrostedMenuPanel(
+                    hazeState = hazeState,
+                    onDismiss = { librarySortMenuOpen = false },
+                ) {
+                    LibrarySort.entries.forEach { option ->
+                        FrostedMenuRow(
+                            label = option.localizedLabel(),
+                            checked = option == librarySort,
+                            onClick = {
+                                AppSettings.setLibrarySort(option)
+                                librarySortMenuOpen = false
+                            },
+                        )
+                    }
+                }
             }
 
             if (showAccountSelector) {
