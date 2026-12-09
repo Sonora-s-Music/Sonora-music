@@ -52,6 +52,12 @@ val listenTogetherServer: String = (
         ?: "https://sonora-listen-together.onrender.com"
     ).trim().trimEnd('/')
 
+val secretMixtapeUrl: String = (
+    localProps.getProperty("SECRET_MIXTAPE_URL")
+        ?: System.getenv("SECRET_MIXTAPE_URL")
+        ?: ""
+    ).trim()
+
 /*
  * Bump this by hand before cutting each sideloaded test build ("beta2",
  * "beta3", ...) and blank it out before cutting the real release. Marks the
@@ -107,6 +113,11 @@ android {
         // TV has no addons; AddonAuth only reaches the compiler through the
         // shared phone sources, so it gets no server.
         buildConfigField("String", "ADDON_AUTH_URL", "\"\"")
+        buildConfigField(
+            "String",
+            "SECRET_MIXTAPE_URL",
+            "\"${secretMixtapeUrl.replace("\\", "\\\\").replace("\"", "\\\"")}\"",
+        )
         // The TV APKs share a GitHub release with the phone ones and are told
         // apart by name (SonoraTV-v1.8.apk, SonoraTV-v1.8_x86_64.apk), so
         // the updater installs the TV app here, never the phone app. See
