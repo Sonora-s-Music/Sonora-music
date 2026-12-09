@@ -105,6 +105,7 @@ import moe.susil.sonora.data.settings.AppSettings
 import moe.susil.sonora.ui.haptics.Haptic
 import moe.susil.sonora.ui.haptics.rememberHaptics
 import moe.susil.sonora.ui.icons.SfIcons
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.Request
 
 internal data class MixtapeEntry(
@@ -160,6 +161,21 @@ internal fun mixtapeQueue(
 
 internal fun resolveMixtapeSong(song: Song, metadata: Map<String, Song>): Song =
     metadata[song.videoId]?.takeIf { it.videoId == song.videoId } ?: song
+
+/**
+ * Accepts either the full `/api/mixtape` endpoint or a bare Vercel deployment
+ * origin (which would otherwise return the HTML editor instead of JSON).
+ */
+internal fun normalizeMixtapeEndpointUrl(raw: String): String? {
+    val trimmed = raw.trim()
+    if (trimmed.isEmpty()) return null
+    val parsed = trimmed.toHttpUrlOrNull() ?: return trimmed
+    return if (parsed.pathSegments.all { it.isEmpty() }) {
+        parsed.newBuilder().addPathSegments("api/mixtape").build().toString()
+    } else {
+        parsed.toString()
+    }
+}
 
 internal fun parseRemoteMixtapeJson(raw: String): SecretMixtapeState? = runCatching {
     val payload = MixtapeJson.decodeFromString(RemoteMixtapePayload.serializer(), raw)
@@ -279,7 +295,7 @@ internal object SecretMixtapeRepository {
     ) {
         preloadMutex.withLock {
             val current = _state.value
-            val remote = endpointUrl.trim().takeIf { it.isNotEmpty() }?.let { url ->
+            val remote = normalizeMixtapeEndpointUrl(endpointUrl)?.let { url ->
                 try {
                     fetchRemote(url)?.let(::parseRemoteMixtapeJson)
                 } catch (cancelled: CancellationException) {
@@ -326,7 +342,11 @@ internal object SecretMixtapeRepository {
         val client = Http.transportClient.newBuilder()
             .callTimeout(REMOTE_FETCH_TIMEOUT_SECONDS, TimeUnit.SECONDS)
             .build()
-        val request = Request.Builder().url(url).get().build()
+        val request = Request.Builder()
+            .url(url)
+            .header("Cache-Control", "no-cache")
+            .get()
+            .build()
         client.newCall(request).execute().use { response ->
             if (!response.isSuccessful) return@withContext null
             response.body.string()

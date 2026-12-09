@@ -115,4 +115,21 @@ class SecretMixtapeTest {
         assertEquals(1, current.entries.size)
         assertEquals("cover-url", current.metadata["remote12345"]?.thumbnailUrl)
     }
+
+    @Test
+    fun `normalizeMixtapeEndpointUrl appends api mixtape for bare vercel origin`() {
+        assertNull(normalizeMixtapeEndpointUrl("   "))
+        assertEquals(
+            "https://sonora-mixtape.vercel.app/api/mixtape",
+            normalizeMixtapeEndpointUrl("https://sonora-mixtape.vercel.app"),
+        )
+        assertEquals(
+            "https://sonora-mixtape.vercel.app/api/mixtape",
+            normalizeMixtapeEndpointUrl("https://sonora-mixtape.vercel.app/"),
+        )
+        assertEquals(
+            "https://sonora-mixtape.vercel.app/api/mixtape",
+            normalizeMixtapeEndpointUrl("https://sonora-mixtape.vercel.app/api/mixtape"),
+        )
+    }
 }

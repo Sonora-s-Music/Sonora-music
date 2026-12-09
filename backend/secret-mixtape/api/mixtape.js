@@ -45,7 +45,11 @@ async function readStoredMixtape() {
   }
   const body = await res.json();
   if (!body || body.result == null) return null;
-  return typeof body.result === 'string' ? JSON.parse(body.result) : body.result;
+  let parsed = body.result;
+  for (let i = 0; i < 2 && typeof parsed === 'string'; i += 1) {
+    parsed = JSON.parse(parsed);
+  }
+  return parsed && typeof parsed === 'object' ? parsed : null;
 }
 
 async function writeStoredMixtape(payload) {
@@ -56,16 +60,17 @@ async function writeStoredMixtape(payload) {
     );
   }
 
-  const res = await fetch(`${cfg.url}/set/${encodeURIComponent(STORAGE_KEY)}`, {
+  const res = await fetch(cfg.url, {
     method: 'POST',
     headers: {
       Authorization: `Bearer ${cfg.token}`,
       'Content-Type': 'application/json',
     },
-    body: JSON.stringify(JSON.stringify(payload)),
+    body: JSON.stringify(['SET', STORAGE_KEY, JSON.stringify(payload)]),
   });
-  if (!res.ok) {
-    throw new Error(`Storage write failed (${res.status})`);
+  const body = await res.json().catch(() => null);
+  if (!res.ok || (body && body.error)) {
+    throw new Error((body && body.error) || `Storage write failed (${res.status})`);
   }
 }
 
@@ -81,6 +86,10 @@ function extractVideoId(input) {
     if (u.hostname.includes('youtu.be')) {
       const seg = u.pathname.replace(/^\/+/, '').split('/')[0];
       if (/^[A-Za-z0-9_-]{11}$/.test(seg)) return seg;
+    }
+    const parts = u.pathname.replace(/^\/+/, '').split('/');
+    if (parts.length >= 2 && ['shorts', 'embed', 'live'].includes(parts[0])) {
+      if (/^[A-Za-z0-9_-]{11}$/.test(parts[1])) return parts[1];
     }
   } catch {
     // Fall through cleanly if input wasn't a URL.
@@ -127,8 +136,10 @@ function authorized(req) {
   if (!secret) return false;
   const header = req.headers.authorization || '';
   const token = header.startsWith('Bearer ') ? header.slice(7).trim() : '';
-  if (!token || token.length !== secret.length) return false;
-  return crypto.timingSafeEqual(Buffer.from(token), Buffer.from(secret));
+  const tokenBuf = Buffer.from(token);
+  const secretBuf = Buffer.from(secret);
+  if (!token || tokenBuf.length !== secretBuf.length) return false;
+  return crypto.timingSafeEqual(tokenBuf, secretBuf);
 }
 
 module.exports = async function handler(req, res) {
@@ -138,19 +149,15 @@ module.exports = async function handler(req, res) {
   }
 
   if (req.method === 'GET') {
+    res.setHeader('Cache-Control', 'no-store, max-age=0');
     try {
       const stored = await readStoredMixtape();
-      const payload = stored && Array.isArray(stored.tracks) && stored.tracks.length > 0
-        ? stored
-        : DEFAULT_MIXTAPE;
-      const fresh = req.query && req.query.fresh === '1';
-      res.setHeader(
-        'Cache-Control',
-        fresh ? 'no-store' : 'public, s-maxage=30, stale-while-revalidate=120',
-      );
+      const hasStored = stored && Array.isArray(stored.tracks) && stored.tracks.length > 0;
+      const payload = hasStored ? stored : DEFAULT_MIXTAPE;
+      res.setHeader('X-Mixtape-Source', hasStored ? 'stored' : 'default');
       res.status(200).json(payload);
     } catch {
-      res.setHeader('Cache-Control', 'no-store');
+      res.setHeader('X-Mixtape-Source', 'fallback-error');
       res.status(200).json(DEFAULT_MIXTAPE);
     }
     return;
