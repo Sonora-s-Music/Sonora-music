@@ -8,6 +8,8 @@ on:
 jobs:
   build-universal-release:
     runs-on: ubuntu-latest
+    env:
+      SECRET_MIXTAPE_URL: ${{ secrets.SECRET_MIXTAPE_URL || vars.SECRET_MIXTAPE_URL }}
 
     steps:
     - name: Checkout Repository

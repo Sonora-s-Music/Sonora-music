@@ -38,6 +38,8 @@ jobs:
   tv:
     name: Android TV
     runs-on: ubuntu-latest
+    env:
+      SECRET_MIXTAPE_URL: ${{ secrets.SECRET_MIXTAPE_URL || vars.SECRET_MIXTAPE_URL }}
     steps:
       - uses: actions/checkout@v4
 

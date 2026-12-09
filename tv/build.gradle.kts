@@ -53,10 +53,10 @@ val listenTogetherServer: String = (
     ).trim().trimEnd('/')
 
 val secretMixtapeUrl: String = (
-    localProps.getProperty("SECRET_MIXTAPE_URL")
-        ?: System.getenv("SECRET_MIXTAPE_URL")
+    localProps.getProperty("SECRET_MIXTAPE_URL")?.trim()?.takeIf { it.isNotEmpty() }
+        ?: System.getenv("SECRET_MIXTAPE_URL")?.trim()?.takeIf { it.isNotEmpty() }
         ?: ""
-    ).trim()
+    )
 
 /*
  * Bump this by hand before cutting each sideloaded test build ("beta2",

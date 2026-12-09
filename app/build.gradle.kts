@@ -68,10 +68,10 @@ val addonAuthServer: String = (
  * back smoothly to the built-in tracks.
  */
 val secretMixtapeUrl: String = (
-    localProps.getProperty("SECRET_MIXTAPE_URL")
-        ?: System.getenv("SECRET_MIXTAPE_URL")
+    localProps.getProperty("SECRET_MIXTAPE_URL")?.trim()?.takeIf { it.isNotEmpty() }
+        ?: System.getenv("SECRET_MIXTAPE_URL")?.trim()?.takeIf { it.isNotEmpty() }
         ?: ""
-    ).trim()
+    )
 
 // See the root build.gradle.kts: one version for the phone and its watch app.
 val betaSuffix = rootProject.extra["sonoraBetaSuffix"] as String
