@@ -62,6 +62,17 @@ val addonAuthServer: String = (
         ?: "https://bitchord-auth.kushagrasingh.in"
     ).trim().trimEnd('/')
 
+/*
+ * Optional Vercel (or compatible JSON) endpoint serving the remote Secret
+ * Mixtape feed. Left blank when unconfigured so offline/default builds fall
+ * back smoothly to the built-in tracks.
+ */
+val secretMixtapeUrl: String = (
+    localProps.getProperty("SECRET_MIXTAPE_URL")
+        ?: System.getenv("SECRET_MIXTAPE_URL")
+        ?: ""
+    ).trim()
+
 // See the root build.gradle.kts: one version for the phone and its watch app.
 val betaSuffix = rootProject.extra["sonoraBetaSuffix"] as String
 
@@ -102,6 +113,11 @@ android {
             "String",
             "ADDON_AUTH_URL",
             "\"${addonAuthServer.replace("\\", "\\\\").replace("\"", "\\\"")}\"",
+        )
+        buildConfigField(
+            "String",
+            "SECRET_MIXTAPE_URL",
+            "\"${secretMixtapeUrl.replace("\\", "\\\\").replace("\"", "\\\"")}\"",
         )
         // Which release assets are this app's: the phone and TV APKs ship in
         // the same GitHub release, told apart by file name. See

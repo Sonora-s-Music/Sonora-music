@@ -1,0 +1,9 @@
+{
+  "name": "sonora-secret-mixtape",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Remote Secret Mixtape endpoint and editor for Sonora Android",
+  "engines": {
+    "node": ">=18"
+  }
+}

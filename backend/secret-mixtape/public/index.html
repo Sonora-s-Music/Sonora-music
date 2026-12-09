@@ -1,0 +1,258 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Sonora · Secret Mixtape Editor</title>
+  <style>
+    :root {
+      color-scheme: dark;
+      --bg: #0d0a0b;
+      --card: #171114;
+      --card-2: #22161b;
+      --border: #47323a;
+      --text: #ffffff;
+      --muted: #d9c8cf;
+      --accent: #ff8da1;
+      --accent-bg: #2b171e;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      background: radial-gradient(circle at top, #28131a 0%, var(--bg) 55%);
+      color: var(--text);
+      min-height: 100vh;
+      padding: 28px 16px 64px;
+    }
+    main { max-width: 720px; margin: 0 auto; display: grid; gap: 18px; }
+    .badge {
+      display: inline-flex; align-items: center; gap: 6px;
+      padding: 6px 12px; border-radius: 999px;
+      background: var(--accent-bg); border: 1px solid #5d3441;
+      color: #ffc5d0; font-size: 12px; font-weight: 600; letter-spacing: .06em;
+      text-transform: uppercase; width: fit-content;
+    }
+    h1 { margin: 8px 0 4px; font-size: 28px; }
+    p.sub { margin: 0; color: var(--muted); line-height: 1.5; }
+    .card {
+      background: var(--card); border: 1px solid var(--border);
+      border-radius: 20px; padding: 18px; display: grid; gap: 14px;
+    }
+    label { display: grid; gap: 6px; font-size: 13px; color: var(--muted); font-weight: 500; }
+    input, textarea {
+      width: 100%; border-radius: 12px; border: 1px solid var(--border);
+      background: var(--bg); color: var(--text); padding: 11px 12px;
+      font: inherit; font-size: 14px;
+    }
+    textarea { min-height: 76px; resize: vertical; }
+    .track {
+      background: var(--card-2); border: 1px solid var(--border);
+      border-radius: 16px; padding: 14px; display: grid; gap: 10px;
+    }
+    .track-head {
+      display: flex; align-items: center; justify-content: space-between; gap: 8px;
+      font-size: 12px; font-weight: 600; color: var(--accent); text-transform: uppercase; letter-spacing: .06em;
+    }
+    .track-actions { display: flex; gap: 6px; }
+    button {
+      border: 0; border-radius: 999px; cursor: pointer; font: inherit; font-weight: 600;
+      padding: 10px 16px; transition: opacity .15s ease;
+    }
+    button:hover { opacity: .9; }
+    button.primary { background: #fff; color: #0d0a0b; padding: 13px 20px; }
+    button.secondary { background: var(--accent-bg); color: #ffc5d0; border: 1px solid #5d3441; }
+    button.ghost { background: transparent; color: var(--muted); border: 1px solid var(--border); padding: 6px 10px; font-size: 12px; }
+    .row { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; }
+    .status { font-size: 14px; min-height: 20px; color: #ffc5d0; }
+    .status.err { color: #ff9ca8; }
+  </style>
+</head>
+<body>
+  <main>
+    <div>
+      <span class="badge">Sonora · Secret Mixtape</span>
+      <h1>Remote Mixtape Control</h1>
+      <p class="sub">Edit the secret songs live on Vercel. Sonora preloads this feed when opening the developer profile.</p>
+    </div>
+
+    <section class="card">
+      <label>
+        Admin Secret (Vercel env: ADMIN_SECRET)
+        <input id="secret" type="password" placeholder="Paste your ADMIN_SECRET" autocomplete="current-password" />
+      </label>
+      <label>
+        Title
+        <input id="title" type="text" />
+      </label>
+      <label>
+        Subtitle
+        <input id="subtitle" type="text" />
+      </label>
+      <label>
+        Intro Note
+        <textarea id="intro"></textarea>
+      </label>
+      <label>
+        Caption
+        <input id="caption" type="text" />
+      </label>
+    </section>
+
+    <section class="card">
+      <div class="row" style="justify-content: space-between;">
+        <strong>Tracks (swipeable inside Sonora)</strong>
+        <button type="button" class="secondary" id="addTrack">+ Add Track</button>
+      </div>
+      <div id="tracks" style="display: grid; gap: 12px;"></div>
+    </section>
+
+    <div class="row">
+      <button type="button" class="primary" id="save">Save Mixtape</button>
+      <button type="button" class="secondary" id="reload">Reload Live JSON</button>
+      <span class="status" id="status"></span>
+    </div>
+  </main>
+
+  <script>
+    const els = {
+      secret: document.getElementById('secret'),
+      title: document.getElementById('title'),
+      subtitle: document.getElementById('subtitle'),
+      intro: document.getElementById('intro'),
+      caption: document.getElementById('caption'),
+      tracks: document.getElementById('tracks'),
+      status: document.getElementById('status'),
+    };
+    let state = { tracks: [] };
+
+    function setStatus(msg, isError = false) {
+      els.status.textContent = msg;
+      els.status.className = isError ? 'status err' : 'status';
+    }
+
+    function renderTracks() {
+      els.tracks.innerHTML = '';
+      state.tracks.forEach((track, i) => {
+        const div = document.createElement('div');
+        div.className = 'track';
+        div.innerHTML = `
+          <div class="track-head">
+            <span>Track ${String(i + 1).padStart(2, '0')}</span>
+            <div class="track-actions">
+              <button type="button" class="ghost" data-up="${i}">↑</button>
+              <button type="button" class="ghost" data-down="${i}">↓</button>
+              <button type="button" class="ghost" data-del="${i}">Remove</button>
+            </div>
+          </div>
+          <label>YouTube / YouTube Music URL or 11-char Video ID
+            <input data-field="videoId" data-i="${i}" value="${escapeAttr(track.videoId || '')}" placeholder="https://music.youtube.com/watch?v=..." />
+          </label>
+          <label>Song Title
+            <input data-field="title" data-i="${i}" value="${escapeAttr(track.title || '')}" />
+          </label>
+          <label>Artist(s)
+            <input data-field="artist" data-i="${i}" value="${escapeAttr(track.artist || '')}" />
+          </label>
+          <label>Optional Card Note (overrides default note for this track)
+            <input data-field="note" data-i="${i}" value="${escapeAttr(track.note || '')}" placeholder="Leave blank to use default intro note" />
+          </label>
+        `;
+        els.tracks.appendChild(div);
+      });
+    }
+
+    function escapeAttr(str) {
+      return String(str).replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;');
+    }
+
+    els.tracks.addEventListener('input', (e) => {
+      const i = Number(e.target.dataset.i);
+      const field = e.target.dataset.field;
+      if (!Number.isNaN(i) && field && state.tracks[i]) {
+        state.tracks[i][field] = e.target.value;
+      }
+    });
+
+    els.tracks.addEventListener('click', (e) => {
+      const up = e.target.dataset.up;
+      const down = e.target.dataset.down;
+      const del = e.target.dataset.del;
+      if (up !== undefined) {
+        const i = Number(up);
+        if (i > 0) {
+          [state.tracks[i - 1], state.tracks[i]] = [state.tracks[i], state.tracks[i - 1]];
+          renderTracks();
+        }
+      } else if (down !== undefined) {
+        const i = Number(down);
+        if (i < state.tracks.length - 1) {
+          [state.tracks[i + 1], state.tracks[i]] = [state.tracks[i], state.tracks[i + 1]];
+          renderTracks();
+        }
+      } else if (del !== undefined && state.tracks.length > 1) {
+        state.tracks.splice(Number(del), 1);
+        renderTracks();
+      }
+    });
+
+    document.getElementById('addTrack').addEventListener('click', () => {
+      state.tracks.push({ videoId: '', title: '', artist: '', note: '' });
+      renderTracks();
+    });
+
+    async function loadMixtape() {
+      setStatus('Loading…');
+      try {
+        const res = await fetch('/api/mixtape?fresh=1');
+        const data = await res.json();
+        state = data;
+        els.title.value = data.title || '';
+        els.subtitle.value = data.subtitle || '';
+        els.intro.value = data.intro || '';
+        els.caption.value = data.caption || '';
+        renderTracks();
+        setStatus('Loaded.');
+      } catch (err) {
+        setStatus('Could not load mixtape.', true);
+      }
+    }
+
+    document.getElementById('reload').addEventListener('click', loadMixtape);
+
+    document.getElementById('save').addEventListener('click', async () => {
+      const secret = els.secret.value.trim();
+      if (!secret) {
+        setStatus('Enter your ADMIN_SECRET first.', true);
+        return;
+      }
+      setStatus('Saving…');
+      try {
+        const res = await fetch('/api/mixtape', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${secret}`,
+          },
+          body: JSON.stringify({
+            title: els.title.value,
+            subtitle: els.subtitle.value,
+            intro: els.intro.value,
+            caption: els.caption.value,
+            tracks: state.tracks,
+          }),
+        });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.error || 'Save failed');
+        state = data.mixtape;
+        renderTracks();
+        setStatus('Saved! Sonora will pick it up next time the developer profile opens.');
+      } catch (err) {
+        setStatus(err.message || 'Save failed', true);
+      }
+    });
+
+    loadMixtape();
+  </script>
+</body>
+</html>

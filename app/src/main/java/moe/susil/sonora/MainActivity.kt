@@ -1952,8 +1952,7 @@ private fun SonoraApp(
         }
     }
 
-    val playSecretMixtape: suspend (List<Song>) -> Boolean = play@{ songs ->
-        val opener = songs.firstOrNull() ?: return@play false
+    val playSecretMixtape: suspend (Song) -> Boolean = play@{ song ->
         val c = controller ?: return@play false
         if (refusedByHost()) return@play false
         if (!c.isCommandAvailable(Player.COMMAND_CHANGE_MEDIA_ITEMS) ||
@@ -1964,18 +1963,29 @@ private fun SonoraApp(
 
         playRequestGeneration++
         activeRadioSeed = null
-        val currentTimeline = player.queue.takeIf { it.size == c.mediaItemCount }
-            ?: (0 until c.mediaItemCount).map { c.getMediaItemAt(it).toSong() }
-        val currentIndex = c.currentMediaItemIndex
-        val source = QueueSource(opener.title, PlaybackSourceType.SHARED_LINK, opener.videoId)
-        val result = QueueCoordinator.buildContextQueue(
-            currentTimeline = currentTimeline,
-            currentIndex = currentIndex,
-            newContextSongs = songs,
-            selectedIndex = 0,
-            contextSource = source,
-        )
-        c.playSongs(result.timeline, result.startIndex)
+        val source = QueueSource(song.title, PlaybackSourceType.SHARED_LINK, song.videoId)
+        val timeline = if (ListenTogether.state.value.inParty) {
+            val party = ListenTogether.state.value
+            val partyQueue = party.queue.items
+            val partyIndex = partyQueueIndexOf(party.queue, party.playback, party.playback.track?.videoId)
+            val upcomingPartyTracks = if (partyIndex >= 0) partyQueue.drop(partyIndex + 1) else emptyList()
+            QueueCoordinator.buildPartyPlaybackQueue(
+                tappedSong = song,
+                source = source,
+                upcomingPartyTracks = upcomingPartyTracks,
+            )
+        } else {
+            val currentTimeline = player.queue.takeIf { it.size == c.mediaItemCount }
+                ?: (0 until c.mediaItemCount).map { c.getMediaItemAt(it).toSong() }
+            val currentIndex = c.currentMediaItemIndex
+            QueueCoordinator.buildOneOffQueue(
+                currentTimeline = currentTimeline,
+                currentIndex = currentIndex,
+                tappedSong = song,
+                source = source,
+            )
+        }
+        c.playSongs(timeline, 0)
         true
     }
 

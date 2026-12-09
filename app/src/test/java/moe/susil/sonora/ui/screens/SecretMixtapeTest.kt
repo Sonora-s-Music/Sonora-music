@@ -52,4 +52,67 @@ class SecretMixtapeTest {
 
         assertNull(queue)
     }
+
+    @Test
+    fun `parseRemoteMixtapeJson parses custom tracks and notes`() {
+        val json = """
+            {
+              "title": "Late Night Mix",
+              "subtitle": "Fresh pick",
+              "intro": "Custom intro",
+              "caption": "Custom caption",
+              "tracks": [
+                { "videoId": "abc123def45", "title": "Track One", "artist": "Artist A", "note": "Track note" },
+                { "videoId": "   ", "title": "Skipped", "artist": "Nobody" },
+                { "videoId": "xyz987uvw65", "title": "Track Two", "artist": "Artist B" }
+              ]
+            }
+        """.trimIndent()
+
+        val parsed = parseRemoteMixtapeJson(json)
+        assertNotNull(parsed)
+        assertEquals("Late Night Mix", parsed!!.title)
+        assertEquals(2, parsed.entries.size)
+        assertEquals("abc123def45", parsed.entries[0].song.videoId)
+        assertEquals("Track note", parsed.entries[0].note)
+        assertNull(parsed.entries[1].note)
+    }
+
+    @Test
+    fun `prepareMixtapeTrack enriches missing art and verifies stream`() = runBlocking {
+        val seed = Song("lkMHudxfO0M", "Naan Un", "A.R. Rahman", null)
+        val enriched = Song("lkMHudxfO0M", "Naan Un", "A.R. Rahman, Arijit Singh", "art-url")
+
+        val resolved = prepareMixtapeTrack(
+            song = seed,
+            metadata = emptyMap(),
+            fetchSong = { id -> if (id == "lkMHudxfO0M") enriched else null },
+            verifyStream = { id -> id == "lkMHudxfO0M" },
+        )
+
+        assertSame(enriched, resolved)
+    }
+
+    @Test
+    fun `SecretMixtapeRepository preload fetches remote feed and metadata`() = runBlocking {
+        SecretMixtapeRepository.preload(
+            endpointUrl = "https://example.vercel.app/api/mixtape",
+            fetchRemote = {
+                """
+                {
+                  "title": "Remote Tape",
+                  "tracks": [
+                    { "videoId": "remote12345", "title": "Remote Song", "artist": "Dev Pick" }
+                  ]
+                }
+                """.trimIndent()
+            },
+            fetchSong = { id -> Song(id, "Remote Song", "Dev Pick", "cover-url") },
+        )
+
+        val current = SecretMixtapeRepository.state.value
+        assertEquals("Remote Tape", current.title)
+        assertEquals(1, current.entries.size)
+        assertEquals("cover-url", current.metadata["remote12345"]?.thumbnailUrl)
+    }
 }

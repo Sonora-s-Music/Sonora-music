@@ -73,7 +73,6 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -137,7 +136,7 @@ fun AboutScreen(
     contentPadding: PaddingValues,
     onOpenSupport: () -> Unit,
     onShowUpdateDialog: () -> Unit,
-    onPlayMixtape: suspend (List<Song>) -> Boolean,
+    onPlayMixtape: suspend (Song) -> Boolean,
     modifier: Modifier = Modifier,
 ) {
     val colors = MaterialTheme.colorScheme
@@ -255,12 +254,10 @@ fun AboutScreen(
             AboutLibraries()
         }
 
-        Row(
+        Box(
             modifier = Modifier.fillMaxWidth().padding(horizontal = GROUP_INSET, vertical = 20.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
+            contentAlignment = Alignment.Center,
         ) {
-            MiniEqualizer(animate = false, bars = 3)
             Text(
                 text = stringResource(R.string.about_made_with_love),
                 style = MaterialTheme.typography.labelMedium,
@@ -285,8 +282,8 @@ fun AboutScreen(
                     showMixtape = false
                     if (playedMixtape) showDeveloper = false
                 },
-                onPlayMixtape = { songs ->
-                    onPlayMixtape(songs).also { started -> if (started) playedMixtape = true }
+                onPlayTrack = { song ->
+                    onPlayMixtape(song).also { started -> if (started) playedMixtape = true }
                 },
             )
         }
@@ -429,7 +426,6 @@ private fun AboutIdentity(modifier: Modifier = Modifier, centered: Boolean = fal
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(7.dp),
         ) {
-            MiniEqualizer(color = AccentRed, animate = !reduceMotion, bars = 3)
             Text(
                 text = stringResource(R.string.about_version, BuildConfig.VERSION_NAME),
                 style = MaterialTheme.typography.labelMedium,
@@ -642,14 +638,12 @@ private fun DeveloperProfileSheet(
     mixtapeOpen: Boolean,
     onRevealMixtape: () -> Unit,
 ) {
-    val context = LocalContext.current
     val uriHandler = LocalUriHandler.current
     val haptics = rememberHaptics()
     val reduceMotion = rememberMixtapeReduceMotion()
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val accessibility = LocalAccessibilityManager.current
     var avatarTapCount by remember { mutableIntStateOf(0) }
-    var activeToast by remember { mutableStateOf<Toast?>(null) }
     val tapScale = remember { Animatable(1f) }
     val pulseProgress = remember { Animatable(1f) }
     val idleTransition = rememberInfiniteTransition(label = "idleAvatarGlow")
@@ -665,10 +659,6 @@ private fun DeveloperProfileSheet(
         )
     } else {
         remember { mutableStateOf(0.55f) }
-    }
-
-    DisposableEffect(Unit) {
-        onDispose { activeToast?.cancel() }
     }
 
     val segment1 by animateFloatAsState(
@@ -698,6 +688,12 @@ private fun DeveloperProfileSheet(
                 1f,
                 spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessMedium),
             )
+        }
+    }
+
+    LaunchedEffect(avatarTapCount >= 1) {
+        if (avatarTapCount >= 1) {
+            SecretMixtapeRepository.preload()
         }
     }
 
@@ -813,14 +809,6 @@ private fun DeveloperProfileSheet(
                                         else -> Haptic.Slam
                                     },
                                 )
-                                val toastMsgRes = when (avatarTapCount) {
-                                    1 -> R.string.about_avatar_hint_first
-                                    2 -> R.string.about_avatar_hint_second
-                                    else -> R.string.about_avatar_hint_third
-                                }
-                                activeToast?.cancel()
-                                activeToast = Toast.makeText(context, toastMsgRes, Toast.LENGTH_SHORT)
-                                activeToast?.show()
                             }
                         },
                 ) {

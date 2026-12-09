@@ -1,10 +1,17 @@
 package moe.susil.sonora.ui.components
 
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.widget.Toast
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.ContentCopy
+import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -14,7 +21,9 @@ import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.SubcomposeLayout
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -28,8 +37,8 @@ import moe.susil.sonora.data.SongInfo
 import moe.susil.sonora.data.SongInfoRepository
 import moe.susil.sonora.data.compactCount
 import moe.susil.sonora.data.model.Song
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.KeyboardArrowDown
+import moe.susil.sonora.ui.haptics.Haptic
+import moe.susil.sonora.ui.haptics.rememberHaptics
 
 // Body height adapts to the 5 standard rows (measured), so it fits any phone/font like before.
 
@@ -172,6 +181,60 @@ private fun SongInfoStandardRows(info: SongInfo?, song: Song) {
             SongInfoRow(
                 label = stringResource(label),
                 value = value ?: unavailable.takeIf { info != null },
+            )
+        }
+        val songId = song.videoId.trim()
+        if (songId.isNotEmpty()) {
+            AlertRule(Modifier.padding(start = 16.dp))
+            SongInfoIdRow(songId = songId)
+        }
+    }
+}
+
+@Composable
+private fun SongInfoIdRow(songId: String) {
+    val context = LocalContext.current
+    val haptics = rememberHaptics()
+    val onSurface = MaterialTheme.colorScheme.onSurface
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .heightIn(min = ACTION_HEIGHT)
+            .clickable {
+                haptics.play(Haptic.Tap)
+                val clipboard = context.getSystemService(ClipboardManager::class.java)
+                clipboard?.setPrimaryClip(ClipData.newPlainText("Song ID", songId))
+                Toast.makeText(context, R.string.song_info_id_copied, Toast.LENGTH_SHORT).show()
+            }
+            .padding(horizontal = 16.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            text = stringResource(R.string.song_info_id),
+            style = MaterialTheme.typography.bodyLarge.copy(fontSize = 15.sp),
+            color = onSurface.copy(alpha = 0.6f),
+        )
+        Spacer(Modifier.width(12.dp))
+        Row(
+            modifier = Modifier.weight(1f),
+            horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.End),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                text = songId,
+                style = MaterialTheme.typography.bodyMedium.copy(
+                    fontSize = 13.5.sp,
+                    fontFamily = FontFamily.Monospace,
+                ),
+                color = onSurface,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Icon(
+                imageVector = Icons.Rounded.ContentCopy,
+                contentDescription = stringResource(R.string.song_info_id),
+                tint = onSurface.copy(alpha = 0.55f),
+                modifier = Modifier.size(15.dp),
             )
         }
     }
