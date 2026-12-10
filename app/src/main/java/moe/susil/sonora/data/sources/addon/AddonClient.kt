@@ -509,6 +509,11 @@ class AddonClient(rawBaseUrl: String, private val pickedQuality: String? = null)
         streams.clearCompleted()
     }
 
+    internal fun forgetStreamUrl(url: String) {
+        streams.forgetCompleted { it.url.trim() == url }
+        searches.forgetCompleted { result -> result.tracks.any { it.streamURL?.trim() == url } }
+    }
+
     /** Parts joined length-prefixed, so no byte a part may contain can act as a delimiter. */
     private fun keyOf(vararg parts: String) = parts.joinToString("|") { "${it.length}:$it" }
 

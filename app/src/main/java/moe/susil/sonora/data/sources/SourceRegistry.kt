@@ -387,6 +387,10 @@ object SourceRegistry {
 
     fun instance(configId: String): MusicSource? = instances[configId]
 
+    internal fun forgetAddonStreamUrl(url: String) {
+        instances.values.filterIsInstance<AddonSource>().forEach { it.forgetStreamUrl(url) }
+    }
+
     fun config(configId: String): SourceConfig? = configs.value.firstOrNull { it.id == configId }
 
     /**

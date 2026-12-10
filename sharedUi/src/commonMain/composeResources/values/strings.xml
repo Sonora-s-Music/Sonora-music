@@ -350,4 +350,5 @@
     <string name="no_playlists_in_filter">No playlists here yet</string>
     <string name="pinned_section_title">Pinned</string>
     <string name="all_playlists_section_title">All playlists</string>
+    <string name="player_lyrics_label">Lyrics</string>
 </resources>

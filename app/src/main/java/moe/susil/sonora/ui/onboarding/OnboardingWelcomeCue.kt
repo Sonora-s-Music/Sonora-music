@@ -97,20 +97,17 @@ internal class OnboardingWelcomeCueController(
 ) {
     private var playJob: Job? = null
     private var activePlayer: MediaPlayer? = null
-    private var prepared = false
     private var triggered = false
 
-    fun preload(alreadyPlayedInSession: Boolean, alreadyPlayedPersisted: Boolean) {
+    fun startOnce(alreadyPlayed: () -> Boolean, onMarkPlayed: () -> Unit) {
         if (triggered || activePlayer != null) return
-        val env = readWelcomeCueEnvironment(context, alreadyPlayedInSession, alreadyPlayedPersisted)
+        val env = readWelcomeCueEnvironment(context, triggered, alreadyPlayed())
         if (!shouldPlayOnboardingWelcomeCue(env)) return
 
         val player = runCatching { MediaPlayer() }.getOrNull() ?: return
         activePlayer = player
         runCatching {
-            player.setOnPreparedListener {
-                if (activePlayer === it) prepared = true
-            }
+            player.setOnPreparedListener { playPrepared(it, alreadyPlayed, onMarkPlayed) }
             player.setOnCompletionListener(::releasePlayer)
             player.setOnErrorListener { failed, _, _ ->
                 releasePlayer(failed)
@@ -130,24 +127,9 @@ internal class OnboardingWelcomeCueController(
         }.onFailure { releasePlayer(player) }
     }
 
-    fun triggerOnce(
-        alreadyPlayedInSession: Boolean,
-        alreadyPlayedPersisted: Boolean,
-        onMarkPlayed: () -> Unit,
-    ) {
-        if (triggered) return
-        triggered = true
-        val env = readWelcomeCueEnvironment(
-            context = context,
-            alreadyPlayedInSession = alreadyPlayedInSession,
-            alreadyPlayedPersisted = alreadyPlayedPersisted,
-        )
-        // Mark played before gating on sound settings so toggling ringer/volume
-        // or rotating later on the welcome screen does not replay the cue.
-        onMarkPlayed()
-        val player = activePlayer ?: return
-        // Play only if preloading finished before the tap.
-        if (!prepared || !shouldPlayOnboardingWelcomeCue(env)) {
+    private fun playPrepared(player: MediaPlayer, alreadyPlayed: () -> Boolean, onMarkPlayed: () -> Unit) {
+        if (activePlayer !== player) return
+        if (!shouldPlayOnboardingWelcomeCue(readWelcomeCueEnvironment(context, triggered, alreadyPlayed()))) {
             releasePlayer(player)
             return
         }
@@ -161,6 +143,8 @@ internal class OnboardingWelcomeCueController(
             releasePlayer(player)
             return
         }
+        triggered = true
+        onMarkPlayed()
         playJob = scope.launch {
             val stepDelay = WELCOME_CUE_FADE_IN_MILLIS / WELCOME_CUE_FADE_STEPS
             for (step in 2..WELCOME_CUE_FADE_STEPS) {
@@ -181,7 +165,6 @@ internal class OnboardingWelcomeCueController(
     private fun releasePlayer(player: MediaPlayer) {
         if (activePlayer !== player) return
         activePlayer = null
-        prepared = false
         runCatching { player.release() }
     }
 }

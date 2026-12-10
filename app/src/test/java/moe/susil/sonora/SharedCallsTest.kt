@@ -92,6 +92,18 @@ class SharedCallsTest {
     }
 
     @Test
+    fun `forgetting a refused answer keeps other cached answers`() = runBlocking {
+        val shared = shared<String>(ttlMs = 60_000)
+        shared.get("first", { "" }) { Result.success("expired") }
+        shared.get("second", { "" }) { Result.success("valid") }
+
+        shared.forgetCompleted { it == "expired" }
+
+        assertEquals("refreshed", shared.get("first", { "" }) { Result.success("refreshed") }.getOrThrow())
+        assertEquals("valid", shared.get("second", { "" }) { Result.success("unexpected") }.getOrThrow())
+    }
+
+    @Test
     fun `an explicit refresh keeps a request already in flight`() = runBlocking {
         val calls = AtomicInteger()
         val joined = AtomicInteger()

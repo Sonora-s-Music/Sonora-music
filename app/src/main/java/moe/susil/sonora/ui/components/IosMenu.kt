@@ -393,7 +393,7 @@ fun IosMenuRow(
                     color = colors.secondaryLabel.copy(alpha = colors.secondaryLabel.alpha * alpha),
                     fontSize = 14.sp,
                     lineHeight = 17.sp,
-                    maxLines = 1,
+                    maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
                 )
             }

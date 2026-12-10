@@ -92,7 +92,6 @@ import moe.susil.sonora.data.listentogether.JamInviteLink
 import moe.susil.sonora.data.listentogether.ListenTogether
 import moe.susil.sonora.data.listentogether.PartyActivity
 import moe.susil.sonora.data.listentogether.PartyMember
-import moe.susil.sonora.data.listentogether.ServerConnectionState
 import moe.susil.sonora.data.listentogether.ServerUrlError
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -148,7 +147,7 @@ fun ListenTogetherScreen(
 
     val state by ListenTogether.state.collectAsStateWithLifecycle()
     val customServer by ListenTogether.customServerUrl.collectAsStateWithLifecycle()
-    val connectionState by ListenTogether.serverConnectionState.collectAsStateWithLifecycle()
+    val serverStatus by ListenTogether.serverStatus.collectAsStateWithLifecycle()
     val activity by ListenTogether.activity.collectAsStateWithLifecycle()
 
     var codeInput by remember(inviteCode) { mutableStateOf(inviteCode.orEmpty()) }
@@ -219,11 +218,18 @@ fun ListenTogetherScreen(
     val openPartyPreview: (String, String?) -> Unit = { previewCode, previewServer ->
         busy = true
         failure = null
+        val originatingSheet = sheet
         scope.launch {
-            ListenTogether.previewParty(previewCode, previewServer)
-                .onSuccess { sheet = PartySheet.Confirm(it, previewServer) }
-                .onFailure { failure = it.message }
-            busy = false
+            val target = previewServer ?: ListenTogether.effectiveIdleServerBase()
+            try {
+                val result = ListenTogether.previewParty(previewCode, target)
+                if (sheet == originatingSheet) {
+                    result.onSuccess { sheet = PartySheet.Confirm(it, target) }
+                        .onFailure { failure = it.message }
+                }
+            } finally {
+                busy = false
+            }
         }
     }
 
@@ -245,15 +251,10 @@ fun ListenTogetherScreen(
         if (!signedIn || busy) return@LaunchedEffect
 
         val activeServer = (ListenTogether.activePartyServerBase() ?: ListenTogether.effectiveIdleServerBase()).trim().trimEnd('/')
-        val targetServer = inviteServer?.trim()?.trimEnd('/')
+        val targetServer = inviteServer?.trim()?.trimEnd('/') ?: ListenTogether.defaultServer
 
-        if (!targetServer.isNullOrBlank()) {
-            if (!targetServer.equals(activeServer, ignoreCase = true)) {
-                pendingServerSwitchInvite = code to targetServer
-                return@LaunchedEffect
-            }
-        } else if (customServer.isNotBlank()) {
-            pendingServerSwitchInvite = code to ""
+        if (targetServer != activeServer) {
+            pendingServerSwitchInvite = code to targetServer
             return@LaunchedEffect
         }
 
@@ -271,7 +272,7 @@ fun ListenTogetherScreen(
     }
 
     pendingServerSwitchInvite?.let { (codeToJoin, serverToSet) ->
-        val isSwitchToOfficial = serverToSet.isBlank()
+        val isSwitchToOfficial = serverToSet == ListenTogether.defaultServer
         AlertDialog(
             onDismissRequest = {
                 pendingServerSwitchInvite = null
@@ -292,10 +293,10 @@ fun ListenTogetherScreen(
             text = {
                 Text(
                     if (isSwitchToOfficial) {
-                        stringResource(R.string.listen_together_official_server_dialog_message, codeToJoin)
+                        stringResource(R.string.listen_together_default_preview_message, codeToJoin)
                     } else {
                         stringResource(
-                            R.string.listen_together_custom_server_dialog_message,
+                            R.string.listen_together_external_preview_message,
                             serverToSet,
                             codeToJoin,
                         )
@@ -312,12 +313,12 @@ fun ListenTogetherScreen(
                         // Same next step as any other invite: the confirm
                         // sheet, not an immediate join. This dialog is only
                         // consent to talk to a different server at all.
-                        openPartyPreview(toJoin, toSet.ifBlank { null })
+                        openPartyPreview(toJoin, toSet)
                         onInviteHandled()
                     },
                 ) {
                     Text(
-                        stringResource(R.string.listen_together_custom_server_switch_and_join),
+                        stringResource(R.string.listen_together_preview_room),
                         color = MaterialTheme.colorScheme.primary,
                         fontWeight = FontWeight.Bold,
                     )
@@ -409,31 +410,16 @@ fun ListenTogetherScreen(
                         busy = true
                         failure = null
                         scope.launch {
-                            // A server named on the invite itself always wins,
-                            // whether this device is idle or already live: it
-                            // is the one place the target the preview came
-                            // from is actually known. Otherwise, already being
-                            // in a party means a switch, which keeps this
-                            // device where it is if the new party turns it
-                            // away.
-                            val problem = if (open.server != null || state.inParty) {
-                                val target = ListenTogether.resolveSwitchTarget(open.server, customServer)
-                                when (
-                                    val switched = ListenTogether.switchPartyWithRecovery(
-                                        target,
-                                        open.preview.code,
-                                        nickname,
-                                    )
-                                ) {
-                                    is ListenTogether.SwitchPartyResult.Success -> null
-                                    is ListenTogether.SwitchPartyResult.TargetFailedRecovered ->
-                                        switched.targetError
-                                    is ListenTogether.SwitchPartyResult.TargetFailedNoParty ->
-                                        switched.targetError
-                                }
-                            } else {
-                                ListenTogether.joinParty(open.preview.code, nickname)
-                                    .exceptionOrNull()?.message
+                            val problem = when (
+                                val switched = ListenTogether.switchPartyWithRecovery(
+                                    open.server,
+                                    open.preview.code,
+                                    nickname,
+                                )
+                            ) {
+                                is ListenTogether.SwitchPartyResult.Success -> null
+                                is ListenTogether.SwitchPartyResult.TargetFailedRecovered -> switched.targetError
+                                is ListenTogether.SwitchPartyResult.TargetFailedNoParty -> switched.targetError
                             }
                             failure = problem
                             busy = false
@@ -503,7 +489,6 @@ fun ListenTogetherScreen(
                 state = state,
                 onCopy = { clipboard.setText(AnnotatedString(state.code.orEmpty())) },
                 onShare = { sheet = PartySheet.Invite },
-                onShareLink = shareInvite,
                 onLeave = { scope.launch { ListenTogether.leaveParty() } },
                 onSetCapacity = ListenTogether::setMaxMembers,
                 onSetHostOnlyControl = ListenTogether::setHostOnlyControl,
@@ -531,47 +516,17 @@ fun ListenTogetherScreen(
             }
         }
 
-        // Last, and empty by default. Nobody setting up a party needs to think
-        // about an address — there is one built in — so this is where somebody
-        // running their own server comes looking, rather than the first thing
-        // everybody else has to read past.
-        //
-        // A row and a dialog rather than a box sitting open on the page. An
-        // address is typed once and then never again, and a field left on
-        // screen has to explain itself continuously: what the Save beside it
-        // applies to, why it greys out, what becomes of a half-typed address
-        // when the page is scrolled away from. Behind a row there is nothing
-        // half-typed to explain — the same shape as the ListenBrainz token.
-        SettingsGroup(
-            header = stringResource(R.string.listen_together_custom_server),
-            footer = stringResource(R.string.listen_together_custom_server_footer),
-        ) {
-            SettingsRow(
-                icon = SfIcons.Dns,
-                title = stringResource(R.string.listen_together_custom_server),
-                subtitleContent = {
-                    Text(
-                        text = customServer.ifBlank {
-                            stringResource(R.string.listen_together_using_default)
-                        },
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                    if (customServer.isNotBlank()) {
-                        Spacer(Modifier.height(4.dp))
-                        ServerConnectionLine(connectionState)
-                    }
-                },
-                // Locked while in a party: changing the address under a live
-                // membership would leave this device holding a token for a
-                // server it no longer talks to, and the party unable to say
-                // why it went quiet.
-                enabled = !state.inParty && !busy,
-                onClick = onEditServer,
-                trailing = if (busy) ({ Spinner() }) else null,
-            )
+        if (!state.inParty) {
+            ServerHealthRow(serverStatus, onRecheck = { ListenTogether.refreshServerHealth(showChecking = true) })
+            SettingsGroup(footer = stringResource(R.string.listen_together_server_settings_hint)) {
+                SettingsRow(
+                    icon = SfIcons.Dns,
+                    title = stringResource(R.string.listen_together_custom_server),
+                    subtitle = customServer.ifBlank { stringResource(R.string.listen_together_using_default) },
+                    enabled = !busy,
+                    onClick = onEditServer,
+                )
+            }
         }
 
         Spacer(Modifier.height(32.dp))
@@ -618,59 +573,8 @@ private fun ServerHealthRow(
                     stringResource(R.string.listen_together_server_unknown)
             },
             trailing = if (status.health == ListenTogether.Health.CHECKING) ({ Spinner() }) else null,
+            enabled = status.health != ListenTogether.Health.CHECKING,
             onClick = onRecheck,
-        )
-    }
-}
-
-/**
- * Whether the address that was typed is actually answering.
- *
- * Under the address rather than in a toast, because the interesting case is the
- * one nobody is watching for: a server that answered when it was saved and has
- * since gone quiet. A toast for that would have to fire at a moment nobody
- * asked anything, so it does not fire at all — this line simply reads
- * differently the next time the page is opened.
- */
-@Composable
-private fun ServerConnectionLine(connection: ServerConnectionState) {
-    val (icon, tint, label) = when (connection) {
-        ServerConnectionState.Checking -> Triple(
-            null,
-            MaterialTheme.colorScheme.onSurfaceVariant,
-            stringResource(R.string.listen_together_server_checking),
-        )
-        is ServerConnectionState.CustomOnline -> Triple(
-            SfIcons.CloudDone,
-            MaterialTheme.colorScheme.primary,
-            stringResource(R.string.listen_together_status_custom_online, connection.latencyMs),
-        )
-        is ServerConnectionState.CustomFallback -> Triple(
-            SfIcons.CloudOff,
-            MaterialTheme.colorScheme.error,
-            stringResource(R.string.listen_together_status_custom_fallback, connection.latencyMs),
-        )
-        ServerConnectionState.Offline -> Triple(
-            SfIcons.CloudOff,
-            MaterialTheme.colorScheme.error,
-            stringResource(R.string.listen_together_status_all_offline),
-        )
-        // Nothing to say: the row above already reads "using the built-in one".
-        is ServerConnectionState.DefaultOnline -> return
-    }
-    Row(verticalAlignment = Alignment.CenterVertically) {
-        if (icon == null) {
-            Spinner(modifier = Modifier.size(14.dp))
-        } else {
-            Icon(icon, contentDescription = null, tint = tint, modifier = Modifier.size(14.dp))
-        }
-        Spacer(Modifier.width(6.dp))
-        Text(
-            text = label,
-            style = MaterialTheme.typography.bodySmall,
-            color = tint,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
         )
     }
 }
@@ -830,7 +734,6 @@ private fun InAParty(
     state: ListenTogether.State,
     onCopy: () -> Unit,
     onShare: () -> Unit,
-    onShareLink: () -> Unit,
     onLeave: () -> Unit,
     onSetCapacity: (Int) -> Unit,
     onSetHostOnlyControl: (Boolean) -> Unit,
@@ -854,6 +757,13 @@ private fun InAParty(
                 .fillMaxWidth()
                 .padding(top = 18.dp, bottom = 14.dp),
         )
+        Text(
+            text = connectionLine(state),
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            textAlign = TextAlign.Center,
+            modifier = Modifier.fillMaxWidth().padding(bottom = 12.dp),
+        )
         RowDivider()
         SettingsRow(
             icon = SfIcons.ContentCopy,
@@ -863,7 +773,7 @@ private fun InAParty(
         RowDivider()
         SettingsRow(
             icon = SfIcons.Share,
-            title = stringResource(R.string.share),
+            title = stringResource(R.string.listen_together_invite_friends),
             onClick = onShare,
         )
     }
@@ -946,10 +856,6 @@ private fun NowPlayingInTheParty(state: ListenTogether.State) {
         } while (true)
     }
 
-    // Both read before the row is built: they are [stringResource] lookups, and
-    // a composable call belongs at a composable call site rather than buried
-    // inside the string building below it.
-    val connection = connectionLine(state)
     val nothingPlaying = stringResource(R.string.listen_together_nothing_playing)
 
     SettingsGroup(header = stringResource(R.string.listen_together_now_playing)) {
@@ -957,7 +863,7 @@ private fun NowPlayingInTheParty(state: ListenTogether.State) {
             icon = SfIcons.MusicNote,
             title = track?.title?.takeIf { it.isNotBlank() } ?: nothingPlaying,
             subtitle = if (track == null) {
-                connection
+                null
             } else {
                 buildString {
                     if (track.artist.isNotBlank()) {
@@ -969,8 +875,6 @@ private fun NowPlayingInTheParty(state: ListenTogether.State) {
                         append(" / ")
                         append(elapsed(it))
                     }
-                    append("\n")
-                    append(connection)
                 }
             },
         )

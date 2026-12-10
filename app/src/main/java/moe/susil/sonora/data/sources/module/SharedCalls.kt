@@ -2,6 +2,7 @@ package moe.susil.sonora.data.sources.module
 
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Deferred
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.async
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -113,6 +114,15 @@ internal class SharedCalls<T>(
      */
     fun clearCompleted() {
         entries.entries.removeIf { !it.value.work.isActive }
+    }
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    fun forgetCompleted(predicate: (T) -> Boolean) {
+        entries.entries.removeIf { (_, entry) ->
+            val work = entry.work
+            work.isCompleted && !work.isCancelled &&
+                work.getCompleted().getOrNull()?.let(predicate) == true
+        }
     }
 
     /** For tests and diagnostics: how many answers are being held. */

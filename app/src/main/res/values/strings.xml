@@ -1,6 +1,10 @@
 <resources>
     <string name="app_name">Sonora</string>
     <string name="playback_channel_name">Now playing</string>
+    <string name="playback_track_unavailable">This track is unavailable. You can play another track.</string>
+    <string name="playback_check_connection">Check your connection, then tap Play to retry.</string>
+    <string name="playback_check_source">Check the track’s source in Settings, then tap Play to retry.</string>
+    <string name="playback_try_again">Playback stopped. Tap Play to retry.</string>
     <string name="download_channel_name">Downloads</string>
     <string name="download_channel_description">Songs being saved to your Music folder</string>
     <string name="download_notification_title">Downloading</string>
@@ -1060,8 +1064,8 @@
     <string name="listen_together_away">Away — their slot is held</string>
     <string name="listen_together_landing_title">Start a party</string>
     <string name="listen_together_landing_subtitle">Because music sounds better together. Invite friends to listen and add songs in real time, wherever they are.</string>
-    <string name="listen_together_create_action">Create a party</string>
-    <string name="listen_together_join_existing">Join existing</string>
+    <string name="listen_together_create_action">Start a room</string>
+    <string name="listen_together_join_existing">Join with a code</string>
     <string name="listen_together_create_sheet_subtitle">Pick how you’ll show up, and how many can join.</string>
     <string name="listen_together_creating">Creating…</string>
     <string name="listen_together_joining">Joining…</string>
@@ -1742,4 +1746,23 @@
         <item quantity="one">%1$d playlist</item>
         <item quantity="other">%1$d playlists</item>
     </plurals>
+    <string name="listen_together_server_settings_hint">Tap Server to check the connection. Set a custom address if you host your own server.</string>
+    <string name="listen_together_preview_room">Preview room</string>
+    <string name="listen_together_invite_friends">Invite friends</string>
+    <string name="listen_together_server_editor_hint">Enter the base address of your Listen Together server. Test it before saving. Use the default server to clear your custom address.</string>
+    <string name="listen_together_default_preview_message">Room %1$s is hosted on the default Sonora server.</string>
+    <string name="listen_together_external_preview_message">Room %2$s is hosted on %1$s.</string>
+    <string name="listen_together_using_default_action">Use default server</string>
+    <string name="about_avatar_mixtape_hint">Tap the portrait for a clue.</string>
+    <string name="secret_mixtape_previous_track">Previous track</string>
+    <string name="secret_mixtape_next_track">Next track</string>
+    <string name="secret_mixtape_host_locked">Only the room host can change playback.</string>
+    <string name="secret_mixtape_retry">Try again</string>
+    <string name="onboarding_youtube_optional">Connect YouTube Music to sync your library, get personalized mixes, and join listening rooms. You can connect later in Settings.</string>
+    <string name="onboarding_connect_music">Connect YouTube Music</string>
+    <string name="listen_together_display_name_optional">Display name (optional)</string>
+    <string name="listen_together_display_name_help">People in the room see this name. If you leave it blank, Sonora uses your account name.</string>
+    <string name="onboarding_replay_vinyl">Replay vinyl animation</string>
+    <string name="open_now_playing">Open Now Playing</string>
+    <string name="sources_current_stream">Current stream source</string>
 </resources>

@@ -273,12 +273,15 @@ object StreamResolver {
      * starting a track, and ExoPlayer asks again for every re-open: each seek
      * outside the buffer, and each range the cache fills in.
      */
-    suspend fun resolve(videoId: String): String {
+    suspend fun resolve(videoId: String): String = resolveStream(videoId).url
+
+    /** The same playback rendition with the format selected by the resolver. */
+    suspend fun resolveStream(videoId: String): Stream {
         init
 
         recent[videoId]
             ?.takeIf { MonotonicClock.nowMs() - it.at < URL_TTL_MS }
-            ?.let { return it.url }
+            ?.let { return it.stream }
 
         // A verdict, not a failure: asking again cannot change the answer, so
         // every caller after the first is told so without a request being sent.
@@ -291,8 +294,8 @@ object StreamResolver {
         // real figure is ever known.
         NerdStats.onStreamPicked(videoId, stream.kbps)
         stream.loudnessDb?.let { loudness[videoId] = it }
-        remember(videoId, stream.url)
-        return stream.url
+        remember(videoId, stream)
+        return stream
     }
 
     /** Per-track loudness, read once and kept for as long as the process runs. */
@@ -959,13 +962,14 @@ object StreamResolver {
         // Only googlevideo's URLs say anything about the client that minted
         // them. A module's stream URL answering 404 is that server's business,
         // and must not bench a YouTube client.
-        if (url.toHttpUrlOrNull()?.host?.endsWith("googlevideo.com") != true) return
+        val host = url.toHttpUrlOrNull()?.host ?: return
+        if (host != "googlevideo.com" && !host.endsWith(".googlevideo.com")) return
         val videoId = InnerTubeXResolver.onRefused(url)
             // The map is a latency cache of a few dozen entries, so finding the
             // way back from a URL costs nothing worth measuring.
-            ?: recent.entries.firstOrNull { it.value.url == url }?.key
+            ?: recent.entries.firstOrNull { it.value.stream.url == url }?.key
             ?: return
-        recent.remove(videoId)
+        recent[videoId]?.takeIf { it.stream.url == url }?.let { recent.remove(videoId, it) }
     }
 
     // ---- Failsafe -----------------------------------------------------------
@@ -1227,7 +1231,7 @@ object StreamResolver {
     suspend fun contentLength(videoId: String): Long? =
         resolve(videoId).toHttpUrlOrNull()?.queryParameter("clen")?.toLongOrNull()
 
-    private class Resolved(val url: String, val at: Long)
+    private class Resolved(val stream: Stream, val at: Long)
 
     /**
      * Stream URLs already resolved, by videoId — and, since [resolve] only ever
@@ -1247,12 +1251,12 @@ object StreamResolver {
     /** Enough for the queue in hand; this is a latency cache, not a store. */
     private const val MAX_REMEMBERED = 32
 
-    private fun remember(videoId: String, url: String) {
+    private fun remember(videoId: String, stream: Stream) {
         if (recent.size >= MAX_REMEMBERED) {
             val cutoff = MonotonicClock.nowMs() - URL_TTL_MS
             recent.entries.removeAll { it.value.at < cutoff }
             if (recent.size >= MAX_REMEMBERED) recent.clear()
         }
-        recent[videoId] = Resolved(url, MonotonicClock.nowMs())
+        recent[videoId] = Resolved(stream, MonotonicClock.nowMs())
     }
 }

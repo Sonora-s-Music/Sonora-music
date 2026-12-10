@@ -332,10 +332,10 @@ class AddonSource(
                 if (failure !is AddonNotFound) {
                     TrackLog.w(TAG, "${config.displayName}: stream failed for $trackId — ${failure?.message}")
                 }
-                return@withContext fromRow(trackId, tier)
+                return@withContext fromRow(trackId, tier, stereoOnly)
             }
 
-            val url = answer.url.ifBlank { null } ?: run {
+            val url = answer.url.trim().ifBlank { null } ?: run {
                 // The addon answered, and said it has nothing for this one. Its
                 // own words when it gave any: some report a backend that came
                 // up empty, others a credential the user has to go and set on
@@ -346,18 +346,11 @@ class AddonSource(
                     "${config.displayName}: no stream for $trackId" +
                         (answer.error?.ifBlank { null }?.let { " — $it" } ?: ""),
                 )
-                return@withContext fromRow(trackId, tier)
+                return@withContext fromRow(trackId, tier, stereoOnly)
             }
 
-            openable(url, answer, trackId, tier).also { stream ->
-                if (stereoOnly && stream?.format?.isDolbyAtmos == true) {
-                    TrackLog.w(
-                        TAG,
-                        "${config.displayName}: asked for the stereo mix of $trackId with no Atmos hint " +
-                            "and was sent Atmos anyway",
-                    )
-                }
-            }
+            val stream = openable(url, answer, trackId, tier, stereoOnly)
+            stream ?: fromRow(trackId, tier, stereoOnly, rejectedUrl = url)
         }
 
     /**
@@ -371,11 +364,22 @@ class AddonSource(
      * addon that serves permanent direct links and treats `/stream` as optional
      * is otherwise unplayable here for no good reason.
      */
-    private fun fromRow(trackId: String, tier: String): SourceStream? {
+    private fun fromRow(
+        trackId: String,
+        tier: String,
+        stereoOnly: Boolean,
+        rejectedUrl: String? = null,
+    ): SourceStream? {
         val row = rows[trackId] ?: return null
-        val url = row.streamURL?.ifBlank { null } ?: return null
+        val url = row.streamURL?.trim()?.takeIf { it.isNotEmpty() && it != rejectedUrl } ?: return null
         TrackLog.d(TAG, "${config.displayName}: using the search row's own URL for $trackId")
-        return openable(url, AddonStream(url = url, format = row.format), trackId, tier)
+        val answer = AddonStream(
+            url = url,
+            format = row.format,
+            audioQuality = row.audioQuality,
+            audioMode = if (row.isDolbyAtmos) "Dolby Atmos" else row.audioMode,
+        )
+        return openable(url, answer, trackId, tier, stereoOnly)
     }
 
     /**
@@ -393,11 +397,17 @@ class AddonSource(
      *    the *only* one offered for a track, so there is no lower sibling to
      *    fall back to and refusing is what lets another source be heard.
      */
-    private fun openable(url: String, answer: AddonStream, trackId: String, tier: String): SourceStream? {
+    private fun openable(
+        url: String,
+        answer: AddonStream,
+        trackId: String,
+        tier: String,
+        stereoOnly: Boolean,
+    ): SourceStream? {
         if (ModuleSource.malformed(url)) {
             TrackLog.w(
                 TAG,
-                "${config.displayName}: malformed URL for $trackId; skipping it — ${url.take(120)}",
+                "${config.displayName}: malformed URL for $trackId; skipping it",
             )
             return null
         }
@@ -410,6 +420,10 @@ class AddonSource(
         }
 
         val format = formatOf(answer, url, tier)
+        if (stereoOnly && format.isDolbyAtmos) {
+            TrackLog.w(TAG, "${config.displayName}: sent Atmos for the stereo mix of $trackId")
+            return null
+        }
         if (ModuleSource.unplayable(format, atmosAllowed = DeviceCodecs.atmosWanted)) {
             val why = DeviceCodecs.atmosRefusal()
             TrackLog.w(
@@ -497,6 +511,15 @@ class AddonSource(
     /** Forces the next completed track lookup back onto the network. */
     fun clearCompletedTrackCalls() {
         client.clearCompletedTrackCalls()
+    }
+
+    internal fun forgetStreamUrl(url: String) {
+        client.forgetStreamUrl(url)
+        synchronized(rows) {
+            rows.replaceAll { _, row ->
+                if (row.streamURL?.trim() == url) row.copy(streamURL = null) else row
+            }
+        }
     }
 
     private companion object {

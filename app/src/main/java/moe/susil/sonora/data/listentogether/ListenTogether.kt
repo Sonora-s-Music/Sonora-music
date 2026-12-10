@@ -53,6 +53,7 @@ import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
@@ -612,9 +613,10 @@ object ListenTogether {
                 timeout { requestTimeoutMillis = timeoutMs }
             }
             if (!response.status.isSuccess()) return@runCatching false
-            val body = runCatching { response.bodyAsText() }.getOrDefault("")
-            body.contains("\"ok\":true")
+            json.parseToJsonElement(response.bodyAsText())
+                .jsonObject["ok"] == JsonPrimitive(true)
         }.getOrElse {
+            if (it is CancellationException) throw it
             Log.w(TAG, "health check failed for ${redact(raw)}: ${redact(it.message)}")
             false
         }
@@ -711,10 +713,12 @@ object ListenTogether {
 
         val code = prefs.getString(KEY_CODE, null)
         val saved = readStoredToken()
-        prefs.edit().remove(KEY_CODE).apply()
+        val savedServer = prefs.getString(KEY_PARTY_SERVER, null)
+        prefs.edit().remove(KEY_CODE).remove(KEY_PARTY_SERVER).apply()
         writeStoredToken(null)
         if (!code.isNullOrBlank() && !saved.isNullOrBlank()) {
-            releaseStaleSlot(code, saved)
+            if (savedServer == null) releaseStaleSlot(code, saved)
+            else releaseStaleSlotOnServer(savedServer, code, saved)
         }
 
         val manager = context.getSystemService(ConnectivityManager::class.java)
@@ -866,7 +870,8 @@ object ListenTogether {
         withContext(NonCancellable) {
             activePartyServerBase = serverBase
             token = membership.token
-            prefs.edit().putString(KEY_CODE, membership.code).apply()
+            prefs.edit().putString(KEY_CODE, membership.code)
+                .putString(KEY_PARTY_SERVER, serverBase).apply()
             writeStoredToken(membership.token)
             clock.reset()
             _state.value = State(
@@ -874,6 +879,7 @@ object ListenTogether {
                 you = membership.you,
                 members = membership.party.members,
                 maxMembers = membership.party.maxMembers,
+                hostOnlyControl = membership.party.hostOnlyControl,
                 playback = membership.party.playback,
                 queue = membership.party.queue,
                 connection = Connection.CONNECTING,
@@ -916,13 +922,14 @@ object ListenTogether {
         val membership = post(
             "$serverBase/api/parties/$cleaned/join",
             JoinRequest(who.userId, who.deviceId, who.name, who.avatar),
-            storedTokenFor(cleaned),
+            storedTokenFor(cleaned, serverBase),
         )
 
         withContext(NonCancellable) {
             activePartyServerBase = serverBase
             token = membership.token
-            prefs.edit().putString(KEY_CODE, membership.code).apply()
+            prefs.edit().putString(KEY_CODE, membership.code)
+                .putString(KEY_PARTY_SERVER, serverBase).apply()
             writeStoredToken(membership.token)
             clock.reset()
             _state.value = State(
@@ -930,6 +937,7 @@ object ListenTogether {
                 you = membership.you,
                 members = membership.party.members,
                 maxMembers = membership.party.maxMembers,
+                hostOnlyControl = membership.party.hostOnlyControl,
                 playback = membership.party.playback,
                 queue = membership.party.queue,
                 connection = Connection.CONNECTING,
@@ -1021,11 +1029,12 @@ object ListenTogether {
                 post(
                     "$targetBase/api/parties/$cleanedTargetCode/join",
                     JoinRequest(who.userId, who.deviceId, who.name, who.avatar),
-                    storedTokenFor(cleanedTargetCode),
+                    storedTokenFor(cleanedTargetCode, targetBase),
                 )
             }
 
             val membership = targetJoinResult.getOrElse { failure ->
+                if (failure is CancellationException) throw failure
                 Log.w(TAG, "failed to join target party: ${redact(failure.message)}")
                 val errorMsg = failure.displayMessage()
                 return@withContext if (oldCode != null) {
@@ -1052,12 +1061,10 @@ object ListenTogether {
                 // Commit active party server authority
                 activePartyServerBase = targetBase
 
-                // Commit new server URL setting
-                setCustomServerUrl(normTarget)
-
                 // Commit new party session
                 token = membership.token
-                prefs.edit().putString(KEY_CODE, membership.code).apply()
+                prefs.edit().putString(KEY_CODE, membership.code)
+                    .putString(KEY_PARTY_SERVER, targetBase).apply()
                 writeStoredToken(membership.token)
                 clock.reset()
                 _state.value = State(
@@ -1065,6 +1072,7 @@ object ListenTogether {
                     you = membership.you,
                     members = membership.party.members,
                     maxMembers = membership.party.maxMembers,
+                    hostOnlyControl = membership.party.hostOnlyControl,
                     playback = membership.party.playback,
                     queue = membership.party.queue,
                     connection = Connection.CONNECTING,
@@ -1090,7 +1098,7 @@ object ListenTogether {
             clock.reset()
             token = null
             activePartyServerBase = null
-            prefs.edit().remove(KEY_CODE).apply()
+            prefs.edit().remove(KEY_CODE).remove(KEY_PARTY_SERVER).apply()
             writeStoredToken(null)
             _state.value = State()
             if (code != null && held != null) {
@@ -1693,7 +1701,11 @@ object ListenTogether {
             }
             response.body<PartyPreview>()
         }.onFailure {
+            if (it is CancellationException) throw it
             Log.w(TAG, "could not look up a party: ${redact(it.message)}")
+        }.recoverCatching { failure ->
+            if (failure is PartyException) throw failure
+            throw PartyException("preview_failed", failure.displayMessage())
         }
     }
 
@@ -1702,7 +1714,8 @@ object ListenTogether {
      * on screen. Rejoining is authenticated with it: the server no longer hands
      * a membership to whoever presents its device id.
      */
-    private fun storedTokenFor(code: String): String? {
+    private fun storedTokenFor(code: String, serverBase: String): String? {
+        if (activePartyServerBase != serverBase) return null
         if (prefs.getString(KEY_CODE, null) != code) return null
         // The live membership's token first. Where the Keystore is unusable
         // the token is deliberately never persisted, so reading storage alone
@@ -1801,6 +1814,7 @@ object ListenTogether {
 
     private val ABSOLUTE_URL = Regex("""(?:https?|wss?)://[^\s,;)\]}'\"]+""", RegexOption.IGNORE_CASE)
     private const val KEY_CODE = "party_code"
+    private const val KEY_PARTY_SERVER = "party_server"
     private const val KEY_TOKEN = "party_token"
     private const val KEY_DEVICE = "device_id"
     private const val KEY_PSEUDONYM_SECRET = "pseudonym_secret"

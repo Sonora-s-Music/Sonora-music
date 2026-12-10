@@ -105,7 +105,7 @@ fun PartyServerEditor(hazeState: HazeState, onDismiss: () -> Unit) {
     AddonEditorAlert(
         hazeState = hazeState,
         title = stringResource(R.string.listen_together_custom_server),
-        description = stringResource(R.string.listen_together_custom_server_footer),
+        description = stringResource(R.string.listen_together_server_editor_hint),
         urlValue = input,
         // A result describes the address it was run against, so the moment that
         // address is edited it stops being true and is cleared. Left up, it
@@ -121,7 +121,7 @@ fun PartyServerEditor(hazeState: HazeState, onDismiss: () -> Unit) {
         status = status?.first,
         statusIsGood = status?.second == true,
         testing = busy,
-        canSubmit = input.isNotBlank(),
+        canSubmit = input.isNotBlank() && !party.inParty,
         onTest = {
             when (val validation = ListenTogether.parseAndNormalizeServerUrl(input)) {
                 is ServerUrlValidationResult.Invalid ->
@@ -150,7 +150,7 @@ fun PartyServerEditor(hazeState: HazeState, onDismiss: () -> Unit) {
         // is live on it: changing the address under a live membership would
         // leave this device holding a token for a server it no longer talks to.
         onRemove = remove.takeIf { customServer.isNotBlank() && !party.inParty },
-        removeLabel = stringResource(R.string.listen_together_remove_server),
+        removeLabel = stringResource(R.string.listen_together_using_default_action),
         onDismiss = onDismiss,
     )
 }

@@ -19,12 +19,15 @@ import androidx.core.net.toUri
 import androidx.core.os.bundleOf
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
+import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.common.Timeline
 import androidx.media3.session.MediaController
 import androidx.media3.session.SessionCommand
 import androidx.media3.session.SessionResult
 import androidx.media3.session.SessionToken
+import moe.susil.sonora.R
+import moe.susil.sonora.data.innertube.StreamResolver
 import moe.susil.sonora.data.model.ArtistRef
 import moe.susil.sonora.data.model.NOTIFICATION_ART_PX
 import moe.susil.sonora.data.model.PlaybackSourceType
@@ -415,11 +418,12 @@ private suspend fun MediaController.acknowledgedQueueEdit(action: String, args: 
 /** Mirrors the controller into Compose state, polling position while playing. */
 @Composable
 fun rememberPlayerState(controller: MediaController?): PlayerState {
+    val context = LocalContext.current
     val position = remember { PlaybackPosition() }
     var state by remember { mutableStateOf(PlayerState(position = position)) }
     val queueRefreshRevision = queueSnapshotRefreshRevision.longValue
 
-    DisposableEffect(controller, queueRefreshRevision) {
+    DisposableEffect(controller, queueRefreshRevision, context) {
         val player = controller ?: return@DisposableEffect onDispose {}
 
         // A MediaController reads each item across the session boundary. Keep
@@ -442,7 +446,6 @@ fun rememberPlayerState(controller: MediaController?): PlayerState {
         var authoritativeQueueChange = false
 
         fun sync(
-            error: String? = null,
             rebuildQueue: Boolean = false,
             refreshCurrentQueueItem: Boolean = false,
         ) {
@@ -468,7 +471,21 @@ fun rememberPlayerState(controller: MediaController?): PlayerState {
                 song = item?.toSong(),
                 isPlaying = playing,
                 durationMs = player.duration.coerceAtLeast(0L),
-                error = error,
+                error = player.playerError?.let { error ->
+                    val uri = item?.localConfiguration?.uri
+                    val message = when {
+                        error.permanentPlaybackReason() != null -> R.string.playback_track_unavailable
+                        (uri?.scheme == "sonora" && AudioCache.isOffline()) ||
+                            error.errorCode == PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_FAILED ||
+                            error.errorCode == PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_TIMEOUT ->
+                            R.string.playback_check_connection
+                        uri?.authority == "source" ||
+                            item?.mediaId?.let(SourceRegistry::parseTrackKey) != null ->
+                            R.string.playback_check_source
+                        else -> R.string.playback_try_again
+                    }
+                    context.getString(message)
+                },
                 isLoading = player.playbackState == Player.STATE_BUFFERING,
                 repeatMode = player.repeatMode,
                 queue = queueSnapshot,
@@ -528,13 +545,9 @@ fun rememberPlayerState(controller: MediaController?): PlayerState {
                 authoritativeQueueChange = false
                 val rebuildQueue = queueChanged.also { queueChanged = false }
                 sync(
-                    error = state.error,
                     rebuildQueue = rebuildQueue,
                     refreshCurrentQueueItem = events.contains(Player.EVENT_MEDIA_METADATA_CHANGED),
                 )
-            }
-            override fun onPlayerErrorChanged(error: androidx.media3.common.PlaybackException?) {
-                sync(error?.let { "Playback failed: ${it.errorCodeName}" })
             }
         }
         player.addListener(listener)
@@ -558,6 +571,14 @@ fun rememberPlayerState(controller: MediaController?): PlayerState {
         }
     }
     return state
+}
+
+internal fun Throwable.permanentPlaybackReason(): String? {
+    return generateSequence(this) { it.cause }
+        .take(10)
+        .filterIsInstance<StreamResolver.PermanentlyUnplayableException>()
+        .firstOrNull()
+        ?.let { it.message ?: "This track cannot be played" }
 }
 
 /**

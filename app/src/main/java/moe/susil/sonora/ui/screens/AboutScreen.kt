@@ -64,7 +64,6 @@ import androidx.compose.material.icons.rounded.SystemUpdate
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -81,6 +80,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -93,7 +93,6 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.platform.LocalAccessibilityManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalUriHandler
@@ -110,6 +109,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import moe.susil.sonora.BuildConfig
 import moe.susil.sonora.R
@@ -125,7 +125,6 @@ private const val ISSUES_URL = "https://github.com/susil0311/Sonora-music/issues
 private const val LICENSE_URL = "https://github.com/susil0311/Sonora-music/blob/main/LICENSE"
 private const val TELEGRAM_URL = "https://t.me/mikey3op"
 private const val INSTAGRAM_URL = "https://www.instagram.com/susil.archive_"
-private const val AVATAR_HINT_TIMEOUT_MS = 4_500L
 private const val MIXTAPE_REVEAL_DELAY_MS = 650L
 private const val AVATAR_TAP_TARGET = 3
 
@@ -254,6 +253,18 @@ fun AboutScreen(
             AboutLibraries()
         }
 
+        FlowRow(
+            modifier = Modifier.fillMaxWidth().padding(horizontal = GROUP_INSET, vertical = 12.dp),
+            horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            FeatureChip(SfIcons.GraphicEq, stringResource(R.string.about_chip_lossless))
+            FeatureChip(SfIcons.Notes, stringResource(R.string.about_chip_lyrics))
+            FeatureChip(Icons.Rounded.Palette, stringResource(R.string.sonora_canvas_title))
+            FeatureChip(SfIcons.Groups, stringResource(R.string.about_chip_together))
+            FeatureChip(SfIcons.AutoAwesome, stringResource(R.string.about_chip_automix))
+        }
+
         Box(
             modifier = Modifier.fillMaxWidth().padding(horizontal = GROUP_INSET, vertical = 20.dp),
             contentAlignment = Alignment.Center,
@@ -324,22 +335,6 @@ private fun AboutHero() {
                         AboutLogo()
                         AboutIdentity(modifier = Modifier.weight(1f))
                     }
-                }
-
-                HorizontalDivider(color = colors.outlineVariant)
-                FlowRow(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(
-                        6.dp,
-                        if (stacked) Alignment.CenterHorizontally else Alignment.Start,
-                    ),
-                    verticalArrangement = Arrangement.spacedBy(6.dp),
-                ) {
-                    FeatureChip(SfIcons.GraphicEq, stringResource(R.string.about_chip_lossless))
-                    FeatureChip(SfIcons.Notes, stringResource(R.string.about_chip_lyrics))
-                    FeatureChip(Icons.Rounded.Palette, stringResource(R.string.sonora_canvas_title))
-                    FeatureChip(SfIcons.Groups, stringResource(R.string.about_chip_together))
-                    FeatureChip(SfIcons.AutoAwesome, stringResource(R.string.about_chip_automix))
                 }
             }
         }
@@ -642,8 +637,8 @@ private fun DeveloperProfileSheet(
     val haptics = rememberHaptics()
     val reduceMotion = rememberMixtapeReduceMotion()
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-    val accessibility = LocalAccessibilityManager.current
-    var avatarTapCount by remember { mutableIntStateOf(0) }
+    var avatarTapCount by rememberSaveable { mutableIntStateOf(0) }
+    var preloadRequested by rememberSaveable { mutableStateOf(mixtapeOpen) }
     val tapScale = remember { Animatable(1f) }
     val pulseProgress = remember { Animatable(1f) }
     val idleTransition = rememberInfiniteTransition(label = "idleAvatarGlow")
@@ -691,8 +686,8 @@ private fun DeveloperProfileSheet(
         }
     }
 
-    LaunchedEffect(avatarTapCount >= 1) {
-        if (avatarTapCount >= 1) {
+    LaunchedEffect(preloadRequested) {
+        if (preloadRequested) {
             SecretMixtapeRepository.preload()
         }
     }
@@ -700,16 +695,9 @@ private fun DeveloperProfileSheet(
     LaunchedEffect(avatarTapCount, mixtapeOpen) {
         when {
             mixtapeOpen -> avatarTapCount = 0
-            avatarTapCount in 1 until AVATAR_TAP_TARGET -> {
-                delay(accessibility?.calculateRecommendedTimeoutMillis(
-                    originalTimeoutMillis = AVATAR_HINT_TIMEOUT_MS,
-                    containsText = true,
-                    containsControls = true,
-                ) ?: AVATAR_HINT_TIMEOUT_MS)
-                avatarTapCount = 0
-            }
             avatarTapCount >= AVATAR_TAP_TARGET -> {
-                delay(MIXTAPE_REVEAL_DELAY_MS)
+                if (!reduceMotion) delay(MIXTAPE_REVEAL_DELAY_MS)
+                snapshotFlow { sheetState.currentValue }.first { it == SheetValue.Expanded }
                 if (sheetState.targetValue == SheetValue.Expanded) onRevealMixtape()
             }
         }
@@ -801,6 +789,7 @@ private fun DeveloperProfileSheet(
                             onClickLabel = stringResource(R.string.about_avatar_action),
                         ) {
                             if (avatarTapCount < AVATAR_TAP_TARGET && !mixtapeOpen) {
+                                preloadRequested = true
                                 avatarTapCount++
                                 haptics.play(
                                     when (avatarTapCount) {
@@ -851,7 +840,7 @@ private fun DeveloperProfileSheet(
                     1 -> stringResource(R.string.about_avatar_hint_first)
                     2 -> stringResource(R.string.about_avatar_hint_second)
                     3 -> stringResource(R.string.about_avatar_hint_third)
-                    else -> stringResource(R.string.about_avatar_subtitle)
+                    else -> stringResource(R.string.about_avatar_mixtape_hint)
                 }
                 Text(
                     text = hintText,

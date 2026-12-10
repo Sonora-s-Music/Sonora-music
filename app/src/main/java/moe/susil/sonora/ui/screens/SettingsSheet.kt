@@ -677,7 +677,7 @@ fun SettingsScreen(
             footer = stringResource(R.string.bit_perfect_bypassed_footer).takeIf { bitPerfectReady },
         ) {
             val outputPrecisionTitle = stringResource(R.string.output_precision)
-            row(outputPrecisionTitle, "pcm", "bit depth", "sample rate", "dac") {
+            row(outputPrecisionTitle, "advanced", "pcm", "bit depth", "sample rate", "dac") {
                 SettingsRow(
                     icon = SfIcons.GraphicEq,
                     title = outputPrecisionTitle,
@@ -699,7 +699,7 @@ fun SettingsScreen(
                 )
             }
             val preferUsbDacTitle = stringResource(R.string.prefer_usb_dac)
-            row(preferUsbDacTitle, "headphone", "output") {
+            row(preferUsbDacTitle, "advanced", "headphone", "output") {
                 SettingsSubRow(
                     title = preferUsbDacTitle,
                     checked = preferUsbDac,
@@ -708,7 +708,7 @@ fun SettingsScreen(
                 )
             }
             val bitPerfectTitle = stringResource(R.string.bit_perfect_output)
-            row(bitPerfectTitle, "usb", "dac", "exclusive", "hi-res", "bitperfect") {
+            row(bitPerfectTitle, "advanced", "usb", "dac", "exclusive", "hi-res", "bitperfect") {
                 // The mode and the device it names can both be long, so they
                 // go under the title rather than beside it, where they left
                 // the title and status no room.
@@ -2549,14 +2549,15 @@ private class SettingsSearch(
     // Trimmed, because a trailing space is a typo rather than a search for
     // something ending in one — and on a phone keyboard it is one keystroke
     // away from every word typed.
-    private val needle = query.trim()
+    private val terms = query.trim().split(Regex("\\s+")).filter(String::isNotEmpty)
 
     var anyMatch = false
         private set
 
     fun matches(vararg keywords: String?): Boolean {
-        val hit = needle.isEmpty() ||
-            keywords.any { it?.contains(needle, ignoreCase = true) == true }
+        val hit = terms.all { term ->
+            keywords.any { it?.contains(term, ignoreCase = true) == true }
+        }
         if (hit) anyMatch = true
         return hit
     }

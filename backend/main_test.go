@@ -577,3 +577,21 @@ func TestWebSocketTokenAsSubprotocol(t *testing.T) {
 		t.Fatalf("expected 401 for a wrong subprotocol token, got %v", err)
 	}
 }
+
+func TestRootServesDashboardAndJSON(t *testing.T) {
+	for _, tc := range []struct{ accept, mediaType, body string }{
+		{"text/html", "text/html", "Active rooms"},
+		{"application/json", "application/json", "sonora-listen-together"},
+		{"", "application/json", "sonora-listen-together"},
+	} {
+		req := httptest.NewRequest(http.MethodGet, "/", nil)
+		req.Header.Set("Accept", tc.accept)
+		res := httptest.NewRecorder()
+		handleRoot(res, req)
+		if res.Code != http.StatusOK ||
+			!strings.HasPrefix(res.Header().Get("Content-Type"), tc.mediaType) ||
+			!strings.Contains(res.Body.String(), tc.body) {
+			t.Errorf("Accept %q: got HTTP %d, %q", tc.accept, res.Code, res.Header().Get("Content-Type"))
+		}
+	}
+}

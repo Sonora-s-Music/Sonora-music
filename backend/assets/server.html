@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#101114">
+  <title>Listen Together · Sonora</title>
+  <style>
+    :root { color-scheme: dark; font: 16px/1.5 system-ui, sans-serif; background: #101114; color: #f4f4f6; }
+    * { box-sizing: border-box; }
+    body { margin: 0; background: radial-gradient(ellipse at top, #302338 0, #101114 32rem); }
+    main { max-width: 42rem; margin: auto; padding: clamp(2rem, 8vw, 5rem) 1.25rem; }
+    header { display: flex; align-items: center; gap: .8rem; }
+    img { width: 3rem; height: 3rem; object-fit: contain; }
+    h1 { font-size: clamp(2rem, 7vw, 3.2rem); line-height: 1.1; margin: 1.5rem 0 .75rem; }
+    p { color: #c9c3cf; }
+    .online { margin-left: auto; color: #a5e5bd; }
+    dl { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .75rem; margin: 2rem 0; }
+    dl div { background: #1e1b24; border: 1px solid #463c51; padding: 1rem; border-radius: 1rem; }
+    dt { color: #c9c3cf; }
+    dd { margin: .25rem 0 0; font-size: 2rem; font-variant-numeric: tabular-nums; }
+    nav { display: flex; gap: 1rem; flex-wrap: wrap; }
+    a { color: #f2bcea; text-underline-offset: .2em; }
+  </style>
+</head>
+<body>
+  <main>
+    <header>
+      <img src="/assets/sonora-logo.png" width="48" height="48" alt="">
+      <strong>Sonora</strong>
+      <span class="online">Online</span>
+    </header>
+    <h1>Listen Together</h1>
+    <p>Start a room in Sonora or open an invite link to join friends.</p>
+    <dl aria-label="Server activity at page load">
+      <div><dt>Active rooms</dt><dd>{{.Parties}}</dd></div>
+      <div><dt>Room members</dt><dd>{{.Members}}</dd></div>
+    </dl>
+    <nav aria-label="Server diagnostics">
+      <a href="/healthz">Health check</a>
+      <a href="/api/stats/live">Listening stats</a>
+    </nav>
+  </main>
+</body>
+</html>

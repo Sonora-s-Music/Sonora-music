@@ -194,6 +194,19 @@ fun HomeScreen(
             if (title != null) {
                 item { HomeTitle(greetingName = greetingName, seed = greetingSeed) }
             }
+            val leadRecents = (state as? UiState.Success)?.data?.firstOrNull()
+                ?.takeIf { it.title.equals(RECENTS_TITLE, ignoreCase = true) }
+            if (leadRecents != null) {
+                item(key = leadRecents.title + 0) {
+                    RecentShelf(
+                        shelf = leadRecents,
+                        onItemClick = { onItemClick(it, leadRecents.title) },
+                        onItemLongPress = onItemLongPress,
+                        currentSong = currentSong,
+                        isPlaying = isPlaying,
+                    )
+                }
+            }
             if (!signedIn && onSignIn != null) {
                 item {
                     // Read in this item, so a scroll starting or ending
@@ -201,7 +214,8 @@ fun HomeScreen(
                     SignInBanner(
                         onSignIn = onSignIn,
                         modifier = Modifier.padding(bottom = 8.dp),
-                        motion = LocalArtworkMotion.current && !listState.isScrollInProgress,
+                        motion = false,
+                        compact = true,
                     )
                 }
             }
@@ -234,6 +248,7 @@ fun HomeScreen(
                     }
                     itemsIndexedShelves(
                         shelves = state.data,
+                        skipLeadRecents = leadRecents != null,
                         onMoodClick = onMoodClick,
                         onMoodsShowAll = onMoodsShowAll,
                         onItemClick = onItemClick,
@@ -279,8 +294,10 @@ private fun androidx.compose.foundation.lazy.LazyListScope.itemsIndexedShelves(
     isPlaying: Boolean,
     onMoodClick: ((TopPickMood, String) -> Unit)? = null,
     onMoodsShowAll: () -> Unit = {},
+    skipLeadRecents: Boolean = false,
 ) {
     shelves.forEachIndexed { index, shelf ->
+        if (index == 0 && skipLeadRecents) return@forEachIndexed
         // Find Your Mood follows the lead shelf, as on Apple Music's Home.
         if (index == 1 && onMoodClick != null) {
             item(key = "find-your-mood") { FindYourMoodShelf(onMoodClick, onMoodsShowAll) }

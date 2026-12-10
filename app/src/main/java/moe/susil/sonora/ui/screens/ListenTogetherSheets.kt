@@ -77,7 +77,7 @@ internal sealed interface PartySheet {
      * server, and the join that follows has to go to the same place the
      * preview came from.
      */
-    data class Confirm(val preview: PartyPreview, val server: String?) : PartySheet
+    data class Confirm(val preview: PartyPreview, val server: String) : PartySheet
 
     /** A link and a square, for getting somebody else in. */
     data object Invite : PartySheet
@@ -326,12 +326,18 @@ internal fun CreatePartySheet(
             PillTextField(
                 value = nickname,
                 onValueChange = onNicknameChange,
-                placeholder = stringResource(R.string.listen_together_nickname_hint),
+                placeholder = stringResource(R.string.listen_together_display_name_optional),
                 container = MaterialTheme.colorScheme.surfaceVariant,
                 enabled = enabled,
                 keyboardOptions = KeyboardOptions(imeAction = androidx.compose.ui.text.input.ImeAction.Done),
             )
         }
+        Text(
+            text = stringResource(R.string.listen_together_display_name_help),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(top = 6.dp),
+        )
         Spacer(Modifier.height(18.dp))
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -591,12 +597,18 @@ internal fun JoinConfirmSheet(
             PillTextField(
                 value = nickname,
                 onValueChange = onNicknameChange,
-                placeholder = stringResource(R.string.listen_together_nickname_hint),
+                placeholder = stringResource(R.string.listen_together_display_name_optional),
                 container = MaterialTheme.colorScheme.surfaceVariant,
                 enabled = !busy,
                 keyboardOptions = KeyboardOptions(imeAction = androidx.compose.ui.text.input.ImeAction.Done),
             )
         }
+        Text(
+            text = stringResource(R.string.listen_together_display_name_help),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(top = 6.dp),
+        )
         Spacer(Modifier.height(20.dp))
         Button(
             onClick = onJoin,

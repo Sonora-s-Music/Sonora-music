@@ -58,12 +58,6 @@ fun libraryLinks(signedIn: Boolean): List<LibraryLink> {
     )
     return listOfNotNull(
         link(
-            stringResource(R.string.auto_liked),
-            "",
-            if (signedIn) YtMusicRepository.LIKED_MUSIC else OfflinePlaylists.PREFIX + OfflinePlaylists.LIKED_ID,
-            Icons.Rounded.Favorite,
-        ),
-        link(
             stringResource(R.string.playlists),
             "",
             PLAYLISTS_BROWSE_ID,
@@ -78,6 +72,12 @@ fun libraryLinks(signedIn: Boolean): List<LibraryLink> {
             stringResource(R.string.local_music),
             stringResource(R.string.audio_files_on_device),
             "local:all",
+        ),
+        link(
+            stringResource(R.string.auto_liked),
+            "",
+            if (signedIn) YtMusicRepository.LIKED_MUSIC else OfflinePlaylists.PREFIX + OfflinePlaylists.LIKED_ID,
+            Icons.Rounded.Favorite,
         ),
         // Can be hidden in Settings → Storage. Shows what the cache holds from
         // YouTube and JioSaavn. See [moe.susil.sonora.playback.AudioCache.cachedSongs].

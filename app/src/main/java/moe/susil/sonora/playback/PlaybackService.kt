@@ -37,6 +37,7 @@ import androidx.media3.common.util.UnstableApi
 import androidx.media3.decoder.ffmpeg.FfmpegAudioRenderer
 import androidx.media3.decoder.ffmpeg.FfmpegLibrary
 import androidx.media3.datasource.DefaultDataSource
+import androidx.media3.datasource.HttpDataSource
 import androidx.media3.datasource.ResolvingDataSource
 import androidx.media3.datasource.okhttp.OkHttpDataSource
 import androidx.media3.exoplayer.DecoderReuseEvaluation
@@ -1003,22 +1004,7 @@ class PlaybackService : MediaLibraryService() {
             // The player this fired on, which is by definition the one the
             // session is currently pointed at.
             val exoPlayer = player ?: return
-            // The only number that describes what a listener actually
-            // waits through. Every other timing in this app measures one
-            // leg of getting a track started — a resolve, a client walk, an
-            // extraction — and a leg being fast has repeatedly turned out
-            // to say nothing about whether sound arrived quickly, because
-            // the legs that were measured were the ones running in the
-            // background for tracks nobody was waiting on.
             if (isPlaying) {
-                trackSelectedAt?.let {
-                    TrackLog.d(
-                        "Sonora",
-                        "TIMING first audio: ${SystemClock.elapsedRealtime() - it}ms since track selected",
-                        about = exoPlayer.currentMediaItem?.mediaId,
-                    )
-                    trackSelectedAt = null
-                }
                 // Sound is out of the speaker, so whatever happens to this track
                 // from here is a failure mid-song. Also the one thing that can
                 // say the queue is not simply unplayable end to end.
@@ -1085,6 +1071,12 @@ class PlaybackService : MediaLibraryService() {
          * on the audio, which is what the media notification shows too.
          */
         override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
+            val mediaId = player?.currentMediaItem?.mediaId
+            if (!playWhenReady) {
+                trackSelectedAt = null
+            } else if (mediaId != null && mediaId != audibleMediaId && trackSelectedAt == null) {
+                trackSelectedAt = SystemClock.elapsedRealtime()
+            }
             // The audio controller may use an end-of-item hold to hand off late.
             if (!playWhenReady && reason != Player.PLAY_WHEN_READY_CHANGE_REASON_END_OF_MEDIA_ITEM) {
                 crossfade?.cancelAutoMixVisual()
@@ -1352,6 +1344,18 @@ class PlaybackService : MediaLibraryService() {
             eventTime: AnalyticsListener.EventTime,
             playoutStartSystemTimeMs: Long,
         ) {
+            val mediaId = eventTime.mediaId()
+            if (mediaId != null && mediaId == player?.currentMediaItem?.mediaId) {
+                trackSelectedAt?.let { startedAt ->
+                    trackSelectedAt = null
+                    val source = NerdStats.exactSourceFor(mediaId)?.let { " via $it" }.orEmpty()
+                    TrackLog.d(
+                        "Sonora",
+                        "TIMING first audio: ${SystemClock.elapsedRealtime() - startedAt}ms$source",
+                        about = mediaId,
+                    )
+                }
+            }
             val cutAt = swapCutAt ?: return
             swapCutAt = null
             TrackLog.d(
@@ -1567,14 +1571,18 @@ class PlaybackService : MediaLibraryService() {
                 mediaIdIn(dataSpec.uri)?.let { id -> runBlocking(about) { DirectSourceGate.awaitOpen(id) } }
                 val directYouTube =
                     dataSpec.uri.getQueryParameter(DIRECT_YOUTUBE_PARAMETER) == "1"
-                val stream = runBlocking(about) {
-                    withTimeout(RESOLVE_TIMEOUT_MS) {
-                        if (directYouTube) {
-                            SourceResolver.youtubeFallback(SourceResolver.targetIn(dataSpec.uri))
-                        } else {
-                            SourceResolver.resolve(dataSpec.uri)
+                val stream = try {
+                    runBlocking(about) {
+                        withTimeout(RESOLVE_TIMEOUT_MS) {
+                            if (directYouTube) {
+                                SourceResolver.youtubeFallback(SourceResolver.targetIn(dataSpec.uri))
+                            } else {
+                                SourceResolver.resolve(dataSpec.uri)
+                            }
                         }
                     }
+                } catch (e: TimeoutCancellationException) {
+                    throw java.io.IOException("Source resolution timed out for ${dataSpec.uri.getQueryParameter("n")}", e)
                 } ?: throw java.io.IOException(
                     if (directYouTube) {
                         "No YouTube audio fallback matched ${dataSpec.uri.getQueryParameter("n")}"
@@ -1599,10 +1607,7 @@ class PlaybackService : MediaLibraryService() {
                 NerdStats.recordSource(trackParam, sourceName)
                 return@Resolver dataSpec.buildUpon()
                     .setUri(Uri.parse(stream.url))
-                    .setHttpRequestHeaders(
-                        if (directYouTube) StreamResolver.mediaHeadersFor(stream.url)
-                        else stream.headers,
-                    )
+                    .setHttpRequestHeaders(stream.headers)
                     .build()
             }
             val videoId = dataSpec.uri.getQueryParameter("v")
@@ -2054,6 +2059,11 @@ class PlaybackService : MediaLibraryService() {
         player,
         crossfade,
         onUserIntent = { invalidateQueueUndo(); partySync?.onLocalIntent() },
+        onPlaybackRetry = {
+            recoveries.clear()
+            consecutiveErrorSkips = 0
+            trackSelectedAt = SystemClock.elapsedRealtime()
+        },
         onQueueUndoRouteChanged = { queueUndoRouteRevision++; invalidateQueueUndo() },
         deferPlayToParty = { partySync?.shouldDeferPlay() == true },
         lockedTransport = { playing -> partySync?.onLockedTransport(playing) == true },
@@ -4461,18 +4471,19 @@ class PlaybackService : MediaLibraryService() {
         // unplayable track. [retryingMediaId] is the one case that must not
         // reset; everything else still does.
         val becameCurrent = mediaItem?.mediaId
-        if (becameCurrent == null || becameCurrent != retryingMediaId) {
+        val recoveringCurrent = becameCurrent != null && becameCurrent == retryingMediaId
+        if (!recoveringCurrent) {
             recoveries.clear()
         }
         retryingMediaId = null
 
-        // Where the wait starts, for the log in onIsPlayingChanged — unless
-        // there was no wait. A crossfaded track has been audible for as long as
-        // it has been current, so `onIsPlayingChanged` will never fire for it
-        // and an armed timer would sit there until some unrelated buffering
-        // blip tripped it, reporting a wait of seconds for a track that started
-        // instantly. Measured one at 16871ms.
-        trackSelectedAt = if (alreadyAudible) null else SystemClock.elapsedRealtime()
+        if (!recoveringCurrent) {
+            trackSelectedAt = if (!alreadyAudible && becameCurrent != null && exoPlayer.playWhenReady) {
+                SystemClock.elapsedRealtime()
+            } else {
+                null
+            }
+        }
         if (alreadyAudible) {
             TrackLog.d(
                 "Sonora",
@@ -4741,6 +4752,14 @@ class PlaybackService : MediaLibraryService() {
             error,
             about = mediaId,
         )
+        val refusal = generateSequence<Throwable>(error) { it.cause }
+            .filterIsInstance<HttpDataSource.InvalidResponseCodeException>()
+            .firstOrNull()
+        if (refusal != null && refusal.responseCode in setOf(401, 403, 404, 410)) {
+            val refusedUrl = refusal.dataSpec.uri.toString()
+            StreamResolver.onPlaybackRefused(refusedUrl, refusal.responseCode)
+            SourceRegistry.forgetAddonStreamUrl(refusedUrl)
+        }
         // A local file that is not there is the one failure retrying cannot
         // touch, and the only one where the fix is to stop asking for the file.
         //
@@ -4777,7 +4796,8 @@ class PlaybackService : MediaLibraryService() {
         // again. Rebuild it as an explicit YouTube request instead. This also
         // clears a DASH/HLS MIME left on an upgraded item, which otherwise makes
         // Media3 parse YouTube's WebM bytes as a manifest forever.
-        if (fallbackFailedAlternativeToYouTube(item, uri, position, error)) return
+        val offline = uri?.scheme == "sonora" && AudioCache.isOffline()
+        if (!offline && fallbackFailedAlternativeToYouTube(item, uri, position, error)) return
         // Giving up on the *retry*, not on everything below it.
         //
         // A track that has exhausted its attempts is not finished with.
@@ -4804,8 +4824,8 @@ class PlaybackService : MediaLibraryService() {
         // track, so the two further attempts this would otherwise spend are two
         // more full walks for an answer already in hand — and in the report they
         // were exactly that, at roughly seventeen youtubei requests each.
-        val verdict = permanentReason(error)
-        val givingUp = verdict != null || attempts > MAX_RECOVERIES
+        val verdict = error.permanentPlaybackReason()
+        val givingUp = verdict != null || offline || attempts > MAX_RECOVERIES
         // A track that has never made a sound has *failed to start*, whatever
         // the error was, and the queue should move past it once the attempts are
         // spent — see [skipReason]. Read here rather than after the delay below,
@@ -4882,7 +4902,9 @@ class PlaybackService : MediaLibraryService() {
             // Long enough for the released source to let go of the cache keys
             // about to be removed, short enough to read as a stutter.
             delay(RECOVERY_DELAY_MS)
+            if (this@PlaybackService.player?.playerError !== error) return@launch
             uri?.let { withContext(Dispatchers.IO) { AudioCache.discard(it, keepComplete = networkFault) } }
+            if (this@PlaybackService.player?.playerError !== error) return@launch
             // The bytes go even when nothing is going to be prepared after
             // them. A half-filled entry whose owner has just been forgotten is
             // the seam this file's [StreamChoice] note is about: the next play
@@ -4897,14 +4919,15 @@ class PlaybackService : MediaLibraryService() {
                 // the outside that is indistinguishable from a hung app — which
                 // is what the report describes and what "it was stuck on my
                 // phone too" means. Moving on is the only honest answer.
-                skipReason(verdict, error, neverStarted, attempts)?.let { reason ->
-                    withContext(Dispatchers.Main) { skipPastUnplayable(mediaId, reason) }
+                val reason = if (offline) null else skipReason(verdict, error, neverStarted, attempts)
+                reason?.let {
+                    withContext(Dispatchers.Main) { skipPastUnplayable(mediaId, it) }
                 }
                 return@launch
             }
             withContext(Dispatchers.Main) {
                 val player = this@PlaybackService.player ?: return@withContext
-                if (player.currentMediaItem?.mediaId != mediaId) return@withContext
+                if (player.currentMediaItem?.mediaId != mediaId || player.playerError !== error) return@withContext
                 TrackLog.d("Sonora", "retrying $mediaId from ${position}ms")
                 // Claimed before the seek, so the transition it may fire is
                 // recognised as this retry rather than read as a fresh start and
@@ -5224,27 +5247,6 @@ class PlaybackService : MediaLibraryService() {
         // resumes exactly as far as the listener had asked for. Calling play()
         // would un-pause a queue they had paused.
         exoPlayer.prepare()
-    }
-
-    /**
-     * Why [error] means "never", or null if it only means "not just now".
-     *
-     * Unwrapped by hand because the classification is the resolver's and the
-     * exception has been through Media3's loader by the time it arrives:
-     * `ExoPlaybackException` wrapping `Loader.UnexpectedLoaderException` wrapping
-     * what the resolver actually threw. A shallow `is` check sees only the
-     * outermost of those three.
-     */
-    private fun permanentReason(error: Throwable?): String? {
-        var cause = error
-        var depth = 0
-        while (cause != null && depth++ < PERMANENT_CAUSE_DEPTH) {
-            if (cause is StreamResolver.PermanentlyUnplayableException) {
-                return cause.message ?: "This track cannot be played"
-            }
-            cause = cause.cause?.takeIf { it !== cause }
-        }
-        return null
     }
 
     /**
@@ -8898,6 +8900,7 @@ class PlaybackService : MediaLibraryService() {
          * a listener's action from its own corrections. See [PartySync].
          */
         private val onUserIntent: () -> Unit,
+        private val onPlaybackRetry: () -> Unit,
         /** @see PartySync.shouldDeferPlay */
         private val deferPlayToParty: () -> Boolean,
         /** @see PartySync.onLockedTransport */
@@ -9229,7 +9232,13 @@ class PlaybackService : MediaLibraryService() {
                 cast.play()
                 return
             }
+            if (wrappedPlayer.playerError != null) prepare()
             super.play()
+        }
+
+        override fun prepare() {
+            if (wrappedPlayer.playerError != null) onPlaybackRetry()
+            super.prepare()
         }
 
         override fun pause() {
@@ -9287,6 +9296,7 @@ class PlaybackService : MediaLibraryService() {
                 if (playWhenReady) cast.play() else cast.pause()
                 return
             }
+            if (playWhenReady && wrappedPlayer.playerError != null) prepare()
             super.setPlayWhenReady(playWhenReady)
         }
 
@@ -10814,13 +10824,6 @@ class PlaybackService : MediaLibraryService() {
          * only failing because there is no connection behind it.
          */
         const val MAX_CONSECUTIVE_SKIPS = 4
-
-        /**
-         * How far into an exception's causes a resolver verdict is looked for.
-         * Media3 wraps twice on this path and the coroutine machinery may add
-         * one; nothing nests deeper. See [permanentReason].
-         */
-        const val PERMANENT_CAUSE_DEPTH = 8
 
         /**
          * The pause before a retry. Media3 refuses to remove a cache entry a

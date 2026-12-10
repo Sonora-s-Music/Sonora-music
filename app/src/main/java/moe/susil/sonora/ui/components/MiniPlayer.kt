@@ -417,7 +417,7 @@ fun MiniPlayer(
             // Deliberately silent: the whole bar is the target, so it catches
             // stray taps meant for the page behind it, and the sheet rising is
             // its own confirmation. The glyphs on it still buzz.
-            .clickable(onClick = onExpand),
+            .clickable(onClickLabel = stringResource(R.string.open_now_playing), onClick = onExpand),
     ) {
         Row(
             modifier = Modifier

@@ -307,7 +307,7 @@ fun SongActionsMenu(
                 ActionRow(
                     icon = SfIcons.RemoveFromPlaylist,
                     label = stringResource(R.string.remove_from_playlist),
-                    accent = palette.accent,
+                    tint = MaterialTheme.colorScheme.error,
                     onClick = it,
                 )
             }
@@ -342,7 +342,7 @@ fun SongActionsMenu(
             ActionRow(
                 icon = SfIcons.Trash,
                 label = stringResource(R.string.remove_from_cache),
-                accent = palette.accent,
+                tint = MaterialTheme.colorScheme.error,
                 onClick = it,
             )
         }
@@ -351,7 +351,7 @@ fun SongActionsMenu(
             ActionRow(
                 icon = SfIcons.History,
                 label = stringResource(R.string.remove_from_history),
-                accent = palette.accent,
+                tint = MaterialTheme.colorScheme.error,
                 onClick = it,
             )
         }

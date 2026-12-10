@@ -2204,10 +2204,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         _history.value = UiState.Loading
         viewModelScope.launch {
             val next = YtMusicRepository.history().fold(
-                onSuccess = { songs ->
-                    if (songs.isEmpty()) UiState.Error(text(R.string.history_empty))
-                    else UiState.Success(songs)
-                },
+                onSuccess = { songs -> UiState.Success(songs) },
                 onFailure = { UiState.Error(it.friendly()) },
             )
             if (identity == listenerKey()) _history.value = next

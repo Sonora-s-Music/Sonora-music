@@ -69,6 +69,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import moe.susil.sonora.R
+import moe.susil.sonora.data.NerdStats
 import moe.susil.sonora.data.settings.AppSettings
 import moe.susil.sonora.data.settings.permits
 import moe.susil.sonora.data.smb.SmbRepository
@@ -128,6 +129,7 @@ fun SourcesScreen(
 ) {
     val context = LocalContext.current
     val configs by SourceRegistry.configs.collectAsStateWithLifecycle()
+    val streamStats by NerdStats.current.collectAsStateWithLifecycle()
     val wifiQuality by AppSettings.audioQualityWifi.collectAsStateWithLifecycle()
     val cellularQuality by AppSettings.audioQualityCellular.collectAsStateWithLifecycle()
     val metered by AppSettings.meteredConnection.collectAsStateWithLifecycle()
@@ -202,6 +204,15 @@ fun SourcesScreen(
             .padding(contentPadding),
     ) {
         SettingsPageTitle(stringResource(R.string.source))
+
+        streamStats?.sourceName?.takeIf(String::isNotBlank)?.let { source ->
+            SettingsGroup(topSpacing = 8.dp) {
+                SettingsRow(
+                    title = stringResource(R.string.sources_current_stream),
+                    subtitle = source,
+                )
+            }
+        }
 
         SettingsGroup(
             header = stringResource(R.string.sources_order_header),

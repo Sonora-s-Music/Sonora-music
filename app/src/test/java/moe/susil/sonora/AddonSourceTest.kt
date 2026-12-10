@@ -1064,6 +1064,33 @@ class AddonSourceTest {
     }
 
     @Test
+    fun `a stereo row can play its own URL when the stream endpoint sends Atmos`() = runBlocking {
+        route("/manifest.json", manifest())
+        route("/search", json("""{"tracks":[{"id":"t1","title":"S","streamURL":"https://cdn/stereo.flac"}]}"""))
+        route("/stream/t1", json("""{"url":"https://cdn/atmos.mpd","codec":"eac3-joc","manifest":"dash"}"""))
+        val source = AddonSource(config())
+        source.search("s", limit = 5)
+
+        val stream = source.stream("t1", StreamRequest.Lossless, stereoOnly = true)
+
+        assertEquals("https://cdn/stereo.flac", stream?.url)
+        assertEquals("flac", stream?.format?.codec)
+    }
+
+    @Test
+    fun `the next request refreshes a refused stream URL`() = runBlocking {
+        route("/manifest.json", manifest())
+        route("/stream/t1", json("""{"url":"https://cdn/old.flac"}"""))
+        val source = AddonSource(config())
+        assertEquals("https://cdn/old.flac", source.stream("t1", StreamRequest.Lossless)?.url)
+
+        source.forgetStreamUrl("https://cdn/old.flac")
+        route("/stream/t1", json("""{"url":"https://cdn/fresh.flac"}"""))
+
+        assertEquals("https://cdn/fresh.flac", source.stream("t1", StreamRequest.Lossless)?.url)
+    }
+
+    @Test
     fun `with no row remembered and no stream answer there is nothing to play`() = runBlocking {
         route("/manifest.json", manifest())
         assertNull(AddonSource(config()).stream("unknown", StreamRequest.Best))

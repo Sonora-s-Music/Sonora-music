@@ -1322,13 +1322,6 @@ private fun ReleaseHeader(
                         )
                     }
                 } else {
-                    CircleIconButton(
-                        icon = SonoraIcons.Shuffle,
-                        contentDescription = stringResource(R.string.shuffle),
-                        onClick = onShuffle,
-                        haptic = Haptic.Resume,
-                        size = RELEASE_SIDE_BUTTON,
-                    )
                     ActionPill(
                         icon = SonoraIcons.Play,
                         label = stringResource(R.string.play),
@@ -1336,6 +1329,13 @@ private fun ReleaseHeader(
                         filled = true,
                         size = RELEASE_SIDE_BUTTON,
                         modifier = Modifier.weight(1f),
+                    )
+                    CircleIconButton(
+                        icon = SonoraIcons.Shuffle,
+                        contentDescription = stringResource(R.string.shuffle),
+                        onClick = onShuffle,
+                        haptic = Haptic.Resume,
+                        size = RELEASE_SIDE_BUTTON,
                     )
                 }
                 if (onDevice) return@Row

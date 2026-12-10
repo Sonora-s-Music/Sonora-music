@@ -122,7 +122,7 @@ fun MixesScreen(
             // Every mix here is made from an account's listening; signed out
             // there is nothing to show but the way in.
             if (!signedIn) {
-                item(key = "sign-in") { SignInBanner(onSignIn = onSignIn) }
+                item(key = "sign-in") { SignInBanner(onSignIn = onSignIn, compact = true) }
                 return@LazyColumn
             }
             when (state) {

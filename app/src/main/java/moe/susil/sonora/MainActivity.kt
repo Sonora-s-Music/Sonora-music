@@ -384,6 +384,7 @@ import moe.susil.sonora.ui.screens.MoodGenrePlaylistsScreen
 import moe.susil.sonora.ui.screens.SearchScreen
 import moe.susil.sonora.data.settings.SongSort
 import moe.susil.sonora.ui.onboarding.OnboardingScreen
+import moe.susil.sonora.ui.onboarding.rememberOnboardingReduceMotion
 import moe.susil.sonora.ui.replay.ReplayScreen
 import moe.susil.sonora.ui.replay.cards
 import moe.susil.sonora.ui.replay.ReplayShareSheet
@@ -1199,6 +1200,13 @@ private fun SonoraApp(
     val showQueueNotice: (String) -> Unit = { message ->
         queueNoticeId += 1
         queueNotice = QueueActionNotice(queueNoticeId, message)
+    }
+    LaunchedEffect(appForeground, player.error, player.song?.videoId, player.queueIndex) {
+        if (!appForeground) return@LaunchedEffect
+        val error = player.error ?: return@LaunchedEffect
+        // Give automatic recovery a chance to clear the error first.
+        delay(1_000)
+        Toast.makeText(context, error, Toast.LENGTH_LONG).show()
     }
     LaunchedEffect(queueNotice?.id) {
         val shown = queueNotice ?: return@LaunchedEffect
@@ -3213,6 +3221,10 @@ private fun SonoraApp(
                                 },
                                 onSongSwipe = onSongSwipe,
                                 onRetry = viewModel::loadHistory,
+                                onOpenHome = {
+                                    navigator.clear()
+                                    selectedTab = 0
+                                },
                                 contentPadding = listPadding,
                             )
                         } else if (pageRoute is AppRoute.LibraryShowAll) {
@@ -5898,10 +5910,11 @@ private fun SonoraApp(
         // ---- Welcome (once; under the sign-in WebView it can open) ----
         // There from the first frame, so no way in; on the way out it drops
         // like a dismissed sheet onto the app it was standing in front of.
+        val reduceOnboardingMotion = rememberOnboardingReduceMotion()
         AnimatedVisibility(
             visibleState = onboardingShown,
             enter = EnterTransition.None,
-            exit = slideOutVertically(
+            exit = if (reduceOnboardingMotion) ExitTransition.None else slideOutVertically(
                 tween<IntOffset>(durationMillis = 560, easing = OnboardingDismissEasing),
             ) { it },
         ) {
@@ -5910,7 +5923,7 @@ private fun SonoraApp(
                 initialName = remember {
                     ListenTogether.nickname().ifBlank { account?.name.orEmpty() }
                 },
-                onNameChosen = ListenTogether::setNickname,
+                reduceMotion = reduceOnboardingMotion,
                 onSignIn = { webSession = WebSessionMode.SIGN_IN },
                 onFinish = AppSettings::setOnboardingComplete,
             )

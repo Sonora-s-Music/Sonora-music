@@ -1,5 +1,7 @@
 package moe.susil.sonora.ui.components
 
+import androidx.compose.material3.OutlinedButton
+
 import androidx.compose.ui.layout.ContentScale
 import moe.susil.sonora.ui.LocalPullToRefreshEnabled
 import moe.susil.sonora.ui.AppUiHost
@@ -876,7 +878,15 @@ fun SignInBanner(
      * under a scroll, or under the player where nobody sees it.
      */
     motion: Boolean = true,
+    compact: Boolean = false,
 ) {
+    if (compact) {
+        OutlinedButton(
+            onClick = onSignIn,
+            modifier = modifier.fillMaxWidth().padding(horizontal = PAGE_GUTTER),
+        ) { Text(stringResource(Res.string.sign_in_youtube_music)) }
+        return
+    }
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
     val scale by animateFloatAsState(if (pressed) 0.98f else 1f, spring(stiffness = 900f), label = "signInScale")

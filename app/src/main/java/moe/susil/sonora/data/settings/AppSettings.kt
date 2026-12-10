@@ -478,7 +478,6 @@ object AppSettings {
      */
     val onboardingComplete = MutableStateFlow(false)
 
-    /** Whether the one-time welcome audio cue has already played on this device. */
     val onboardingWelcomeCuePlayed = MutableStateFlow(false)
 
     /** Requests a sustained high-refresh UI. Off keeps Android's automatic policy. */

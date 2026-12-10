@@ -31,6 +31,11 @@ import (
 //go:embed assets/sonora-logo.png
 var sonoraLogoPNG []byte
 
+//go:embed assets/server.html
+var serverPageHTML string
+
+var serverPage = template.Must(template.New("server").Parse(serverPageHTML))
+
 var (
 	store    = party.NewPartyStore()
 	hubInst  = hub.NewHub()
@@ -280,15 +285,23 @@ func parseSocketToken(r *http.Request) string {
 // REST Handlers
 
 func handleRoot(w http.ResponseWriter, r *http.Request) {
+	w.Header().Add("Vary", "Accept")
 	if r.URL.Path != "/" {
 		http.NotFound(w, r)
 		return
 	}
+	// Keep the machine-readable root for API clients and uptime checks.
+	if strings.Contains(r.Header.Get("Accept"), "text/html") {
+		w.Header().Set("Content-Type", "text/html; charset=utf-8")
+		w.Header().Set("Cache-Control", "no-store")
+		_ = serverPage.Execute(w, struct{ Parties, Members int }{store.Len(), store.MemberCount()})
+		return
+	}
 	jsonResponse(w, http.StatusOK, map[string]interface{}{
-		"service":    "sonora-listen-together",
-		"members":    store.MemberCount(),
-		"parties":    store.Len(),
-		"serverMs":   clock.NowMs(),
+		"service":  "sonora-listen-together",
+		"members":  store.MemberCount(),
+		"parties":  store.Len(),
+		"serverMs": clock.NowMs(),
 	})
 }
 

@@ -1,5 +1,6 @@
 const crypto = require('node:crypto');
 
+const STORAGE_TIMEOUT_MS = 5000;
 const STORAGE_KEY = 'sonora:secret_mixtape:v1';
 
 const DEFAULT_MIXTAPE = {
@@ -39,6 +40,7 @@ async function readStoredMixtape() {
 
   const res = await fetch(`${cfg.url}/get/${encodeURIComponent(STORAGE_KEY)}`, {
     headers: { Authorization: `Bearer ${cfg.token}` },
+    signal: AbortSignal.timeout(STORAGE_TIMEOUT_MS),
   });
   if (!res.ok) {
     throw new Error(`Storage read failed (${res.status})`);
@@ -62,6 +64,7 @@ async function writeStoredMixtape(payload) {
 
   const res = await fetch(cfg.url, {
     method: 'POST',
+    signal: AbortSignal.timeout(STORAGE_TIMEOUT_MS),
     headers: {
       Authorization: `Bearer ${cfg.token}`,
       'Content-Type': 'application/json',
@@ -69,7 +72,7 @@ async function writeStoredMixtape(payload) {
     body: JSON.stringify(['SET', STORAGE_KEY, JSON.stringify(payload)]),
   });
   const body = await res.json().catch(() => null);
-  if (!res.ok || (body && body.error)) {
+  if (!res.ok || body?.result !== 'OK') {
     throw new Error((body && body.error) || `Storage write failed (${res.status})`);
   }
 }
@@ -81,12 +84,14 @@ function extractVideoId(input) {
   if (/^[A-Za-z0-9_-]{11}$/.test(trimmed)) return trimmed;
   try {
     const u = new URL(trimmed);
-    const v = u.searchParams.get('v');
-    if (v && /^[A-Za-z0-9_-]{11}$/.test(v)) return v;
-    if (u.hostname.includes('youtu.be')) {
+    if (u.protocol !== 'https:' && u.protocol !== 'http:') return '';
+    if (u.hostname === 'youtu.be') {
       const seg = u.pathname.replace(/^\/+/, '').split('/')[0];
       if (/^[A-Za-z0-9_-]{11}$/.test(seg)) return seg;
     }
+    if (u.hostname !== 'youtube.com' && !u.hostname.endsWith('.youtube.com')) return '';
+    const v = u.pathname === '/watch' ? u.searchParams.get('v') : null;
+    if (v && /^[A-Za-z0-9_-]{11}$/.test(v)) return v;
     const parts = u.pathname.replace(/^\/+/, '').split('/');
     if (parts.length >= 2 && ['shorts', 'embed', 'live'].includes(parts[0])) {
       if (/^[A-Za-z0-9_-]{11}$/.test(parts[1])) return parts[1];
@@ -104,7 +109,10 @@ function sanitizeMixtape(raw) {
   if (!Array.isArray(raw.tracks) || raw.tracks.length === 0) {
     throw new Error('At least one track is required.');
   }
-  const tracks = raw.tracks.slice(0, 12).map((t, index) => {
+  if (raw.tracks.length > 12) {
+    throw new Error('A mixtape can have up to 12 tracks.');
+  }
+  const tracks = raw.tracks.map((t, index) => {
     const videoId = extractVideoId(t && (t.videoId || t.url || t.id));
     if (!videoId) {
       throw new Error(`Track ${index + 1} has an invalid YouTube videoId or URL.`);
@@ -164,21 +172,31 @@ module.exports = async function handler(req, res) {
   }
 
   if (req.method === 'POST' || req.method === 'PUT') {
+    res.setHeader('Cache-Control', 'no-store');
     if (!authorized(req)) {
       res.status(401).json({ error: 'Unauthorized. Check ADMIN_SECRET in Vercel.' });
       return;
     }
+    let cleaned;
     try {
       const body = typeof req.body === 'string' ? JSON.parse(req.body) : req.body;
-      const cleaned = sanitizeMixtape(body);
-      await writeStoredMixtape(cleaned);
-      res.setHeader('Cache-Control', 'no-store');
-      res.status(200).json({ ok: true, mixtape: cleaned });
+      cleaned = sanitizeMixtape(body);
+      if (Buffer.byteLength(JSON.stringify(cleaned)) > 256 * 1024) {
+        throw new Error('Shorten the notes or track details before publishing.');
+      }
     } catch (err) {
       res.status(400).json({ error: err.message || 'Invalid mixtape payload.' });
+      return;
+    }
+    try {
+      await writeStoredMixtape(cleaned);
+      res.status(200).json({ ok: true, mixtape: cleaned });
+    } catch {
+      res.status(503).json({ error: 'Storage could not save the mixtape. Check the Redis configuration and retry.' });
     }
     return;
   }
 
+  res.setHeader('Allow', 'GET, POST, PUT, OPTIONS');
   res.status(405).json({ error: 'Method not allowed' });
 };

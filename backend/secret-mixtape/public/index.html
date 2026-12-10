@@ -25,14 +25,8 @@
       min-height: 100vh;
       padding: 28px 16px 64px;
     }
-    main { max-width: 720px; margin: 0 auto; display: grid; gap: 18px; }
-    .badge {
-      display: inline-flex; align-items: center; gap: 6px;
-      padding: 6px 12px; border-radius: 999px;
-      background: var(--accent-bg); border: 1px solid #5d3441;
-      color: #ffc5d0; font-size: 12px; font-weight: 600; letter-spacing: .06em;
-      text-transform: uppercase; width: fit-content;
-    }
+    main { max-width: 840px; margin: 0 auto; display: grid; gap: 18px; }
+
     h1 { margin: 8px 0 4px; font-size: 28px; }
     p.sub { margin: 0; color: var(--muted); line-height: 1.5; }
     .card {
@@ -66,19 +60,27 @@
     .row { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; }
     .status { font-size: 14px; min-height: 20px; color: #ffc5d0; }
     .status.err { color: #ff9ca8; }
+    h2 { margin: 0; font-size: 17px; }
+    fieldset { margin: 0; padding: 0; border: 0; min-width: 0; display: grid; gap: 16px; }
+    .publication { color: var(--muted); font-size: 14px; }
+    .toolbar { position: sticky; bottom: 0; z-index: 1; padding: 14px; background: var(--card); border: 1px solid var(--border); border-radius: 16px; }
+    button:disabled { opacity: .45; cursor: default; }
+    :focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
+    @media (max-width: 520px) { .track-head { align-items: flex-start; flex-direction: column; } input, textarea { font-size: 16px; } }
   </style>
 </head>
 <body>
   <main>
     <div>
-      <span class="badge">Sonora · Secret Mixtape</span>
-      <h1>Remote Mixtape Control</h1>
-      <p class="sub">Edit the secret songs live on Vercel. Sonora preloads this feed when opening the developer profile.</p>
+      <h1>Secret Mixtape</h1>
+      <p class="sub">Edit the tracks and notes shown in Sonora’s developer profile.</p>
+      <p class="publication" id="publication" role="status"></p>
     </div>
 
-    <section class="card">
+    <fieldset id="editor" disabled>
+    <section class="card" aria-label="Mixtape details">
       <label>
-        Admin Secret (Vercel env: ADMIN_SECRET)
+        Admin secret
         <input id="secret" type="password" placeholder="Paste your ADMIN_SECRET" autocomplete="current-password" />
       </label>
       <label>
@@ -101,16 +103,17 @@
 
     <section class="card">
       <div class="row" style="justify-content: space-between;">
-        <strong>Tracks (swipeable inside Sonora)</strong>
+        <h2>Tracks <span id="count"></span></h2>
         <button type="button" class="secondary" id="addTrack">+ Add Track</button>
       </div>
       <div id="tracks" style="display: grid; gap: 12px;"></div>
     </section>
 
-    <div class="row">
-      <button type="button" class="primary" id="save">Save Mixtape</button>
-      <button type="button" class="secondary" id="reload">Reload Live JSON</button>
-      <span class="status" id="status"></span>
+    </fieldset>
+    <div class="row toolbar">
+      <button type="button" class="primary" id="save" disabled>Publish mixtape</button>
+      <button type="button" class="secondary" id="reload">Reload published version</button>
+      <span class="status" id="status" role="status"></span>
     </div>
   </main>
 
@@ -124,7 +127,60 @@
       tracks: document.getElementById('tracks'),
       status: document.getElementById('status'),
     };
+    const editor = document.getElementById('editor');
+    const publish = document.getElementById('save');
+    const reload = document.getElementById('reload');
+    const addTrack = document.getElementById('addTrack');
+    const publication = document.getElementById('publication');
+    const count = document.getElementById('count');
     let state = { tracks: [] };
+    let loaded = false;
+    let busy = false;
+    let dirty = false;
+
+    function updateControls() {
+      editor.disabled = busy || !loaded;
+      publish.disabled = busy || !loaded || !dirty;
+      reload.disabled = busy;
+      addTrack.disabled = state.tracks.length >= 12;
+      count.textContent = `(${state.tracks.length}/12)`;
+    }
+
+    function markDirty() {
+      dirty = true;
+      setStatus('Unpublished changes');
+      updateControls();
+    }
+
+    function showMixtape(data, source) {
+      if (!Array.isArray(data?.tracks) || !data.tracks.length) throw new Error('Invalid mixtape response.');
+      state = data;
+      for (const field of ['title', 'subtitle', 'intro', 'caption']) {
+        els[field].value = data[field] || '';
+      }
+      publication.textContent = source === 'stored'
+        ? 'Showing the published mixtape.'
+        : 'Showing the built-in mixtape.';
+      loaded = true;
+      dirty = false;
+      renderTracks();
+    }
+
+    async function requestMixtape(options) {
+      const response = await fetch('/api/mixtape', { cache: 'no-store', signal: AbortSignal.timeout(12000), ...options });
+      const data = await response.json().catch(() => null);
+      if (!response.ok || !data) throw new Error(data?.error || `Request failed (${response.status}).`);
+      return { data, source: response.headers.get('X-Mixtape-Source') };
+    }
+
+    for (const field of ['title', 'subtitle', 'intro', 'caption']) {
+      els[field].addEventListener('input', markDirty);
+    }
+    window.addEventListener('beforeunload', (event) => {
+      if (!dirty) return;
+      event.preventDefault();
+      event.returnValue = '';
+    });
 
     function setStatus(msg, isError = false) {
       els.status.textContent = msg;
@@ -140,9 +196,9 @@
           <div class="track-head">
             <span>Track ${String(i + 1).padStart(2, '0')}</span>
             <div class="track-actions">
-              <button type="button" class="ghost" data-up="${i}">↑</button>
-              <button type="button" class="ghost" data-down="${i}">↓</button>
-              <button type="button" class="ghost" data-del="${i}">Remove</button>
+              <button type="button" class="ghost" data-up="${i}" ${i === 0 ? 'disabled' : ''}>Move up</button>
+              <button type="button" class="ghost" data-down="${i}" ${i === state.tracks.length - 1 ? 'disabled' : ''}>Move down</button>
+              <button type="button" class="ghost" data-del="${i}" ${state.tracks.length === 1 ? 'disabled' : ''}>Remove</button>
             </div>
           </div>
           <label>YouTube / YouTube Music URL or 11-char Video ID
@@ -171,6 +227,7 @@
       const field = e.target.dataset.field;
       if (!Number.isNaN(i) && field && state.tracks[i]) {
         state.tracks[i][field] = e.target.value;
+        markDirty();
       }
     });
 
@@ -183,57 +240,64 @@
         if (i > 0) {
           [state.tracks[i - 1], state.tracks[i]] = [state.tracks[i], state.tracks[i - 1]];
           renderTracks();
+          markDirty();
         }
       } else if (down !== undefined) {
         const i = Number(down);
         if (i < state.tracks.length - 1) {
           [state.tracks[i + 1], state.tracks[i]] = [state.tracks[i], state.tracks[i + 1]];
           renderTracks();
+          markDirty();
         }
       } else if (del !== undefined && state.tracks.length > 1) {
         state.tracks.splice(Number(del), 1);
         renderTracks();
+        markDirty();
       }
     });
 
-    document.getElementById('addTrack').addEventListener('click', () => {
+    addTrack.addEventListener('click', () => {
+      if (state.tracks.length >= 12) return;
       state.tracks.push({ videoId: '', title: '', artist: '', note: '' });
       renderTracks();
+      markDirty();
+      els.tracks.lastElementChild.querySelector('input').focus();
     });
 
     async function loadMixtape() {
-      setStatus('Loading…');
+      if (busy || (dirty && !window.confirm('Discard your unpublished changes?'))) return;
+      busy = true;
+      updateControls();
+      setStatus('Loading mixtape…');
       try {
-        const res = await fetch('/api/mixtape?fresh=1');
-        const data = await res.json();
-        state = data;
-        els.title.value = data.title || '';
-        els.subtitle.value = data.subtitle || '';
-        els.intro.value = data.intro || '';
-        els.caption.value = data.caption || '';
-        renderTracks();
-        setStatus('Loaded.');
-      } catch (err) {
-        setStatus('Could not load mixtape.', true);
+        const { data, source } = await requestMixtape();
+        if (source === 'fallback-error') throw new Error('Storage is unavailable. Reload when the connection recovers.');
+        showMixtape(data, source);
+        setStatus('');
+      } catch (error) {
+        setStatus(error.message || 'Could not load the mixtape.', true);
+      } finally {
+        busy = false;
+        updateControls();
       }
     }
 
-    document.getElementById('reload').addEventListener('click', loadMixtape);
-
-    document.getElementById('save').addEventListener('click', async () => {
+    reload.addEventListener('click', loadMixtape);
+    publish.addEventListener('click', async () => {
+      if (busy || !loaded || !dirty) return;
       const secret = els.secret.value.trim();
       if (!secret) {
-        setStatus('Enter your ADMIN_SECRET first.', true);
+        setStatus('Enter the admin secret to publish.', true);
+        els.secret.focus();
         return;
       }
-      setStatus('Saving…');
+      busy = true;
+      updateControls();
+      setStatus('Publishing…');
       try {
-        const res = await fetch('/api/mixtape', {
+        const { data } = await requestMixtape({
           method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-            Authorization: `Bearer ${secret}`,
-          },
+          headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${secret}` },
           body: JSON.stringify({
             title: els.title.value,
             subtitle: els.subtitle.value,
@@ -242,13 +306,13 @@
             tracks: state.tracks,
           }),
         });
-        const data = await res.json();
-        if (!res.ok) throw new Error(data.error || 'Save failed');
-        state = data.mixtape;
-        renderTracks();
-        setStatus('Saved! Sonora will pick it up next time the developer profile opens.');
-      } catch (err) {
-        setStatus(err.message || 'Save failed', true);
+        showMixtape(data.mixtape, 'stored');
+        setStatus('Published.');
+      } catch (error) {
+        setStatus(error.message || 'Could not publish the mixtape.', true);
+      } finally {
+        busy = false;
+        updateControls();
       }
     });
 

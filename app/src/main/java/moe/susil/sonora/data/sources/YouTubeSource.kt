@@ -5,6 +5,7 @@ import moe.susil.sonora.data.innertube.StreamResolver
 import moe.susil.sonora.data.model.SearchFilter
 import moe.susil.sonora.data.model.SearchResult
 import moe.susil.sonora.data.model.Song
+import moe.susil.sonora.playback.StreamContainer
 
 /**
  * YouTube Music, wrapped so it can be ordered alongside everything else.
@@ -69,7 +70,18 @@ class YouTubeSource(
      * where the format list is actually in hand.
      */
     override suspend fun stream(trackId: String, request: StreamRequest): SourceStream? {
-        val url = StreamResolver.resolve(trackId)
-        return SourceStream(url = url, format = StreamFormat(codec = "opus"))
+        val stream = StreamResolver.resolveStream(trackId)
+        val mime = stream.mimeType.lowercase()
+        val codec = when {
+            "opus" in mime || mime.startsWith("audio/webm") -> "opus"
+            "mp4a" in mime || mime.startsWith("audio/mp4") || mime.startsWith("audio/m4a") -> "aac"
+            else -> null
+        }
+        if ("mpegurl" in mime) StreamContainer.declare(stream.url, "hls")
+        return SourceStream(
+            url = stream.url,
+            headers = StreamResolver.mediaHeadersFor(stream.url),
+            format = StreamFormat(codec = codec, kbps = stream.kbps.takeIf { it > 0 }),
+        )
     }
 }

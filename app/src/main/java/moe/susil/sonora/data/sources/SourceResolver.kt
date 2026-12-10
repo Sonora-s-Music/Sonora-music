@@ -1126,6 +1126,7 @@ object SourceResolver {
         checkFileLength: Boolean = false,
     ): SourceStream? {
         var matchOn = target
+        val attemptedRows = mutableSetOf<String>()
         for (query in TrackMatcher.queries(target)) {
             val candidates = attempt(source) {
                 source.search(
@@ -1201,11 +1202,12 @@ object SourceResolver {
                 matches = sameLength
             }
             if (matches.isEmpty()) continue
-            return streamBest(
+            val stream = streamBest(
                 source,
-                matches,
+                matches.filterNot { it.videoId in attemptedRows }.distinctBy { it.videoId },
                 matchOn,
                 request,
+                attemptedRows,
                 // The listener's tolerance already decided which runtimes are
                 // the same recording here; narrowing again to a fixed three
                 // seconds would quietly undo a setting of five.
@@ -1214,6 +1216,7 @@ object SourceResolver {
                 compareRows = waitForAll,
                 checkFileLength = checkFileLength,
             )
+            if (stream != null) return stream
         }
         return null
     }
@@ -1320,6 +1323,7 @@ object SourceResolver {
         matches: List<Song>,
         target: TrackMatcher.Target,
         request: StreamRequest,
+        attemptedRows: MutableSet<String>,
         sameLengthSec: Int = SAME_RECORDING_SEC,
         compareRows: Boolean = false,
         checkFileLength: Boolean = false,
@@ -1335,6 +1339,7 @@ object SourceResolver {
                 if (best.format.isDolbyAtmos || match.sourceQuality != ModuleSource.LOSSLESS) break
             }
             val trackId = SourceRegistry.parseTrackKey(match.videoId)?.second ?: match.videoId
+            if (!attemptedRows.add(match.videoId)) continue
             val opened = attempt(source) { source.stream(trackId, request) } ?: continue
             // The row this URL came from knows how long the recording is; the
             // URL itself doesn't. Carried along so a caller swapping this into

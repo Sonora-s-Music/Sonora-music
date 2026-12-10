@@ -8,9 +8,9 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
@@ -65,19 +65,23 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontStyle
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil3.compose.AsyncImage
 import java.util.concurrent.TimeUnit
+import moe.susil.sonora.data.sources.readBounded
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
@@ -96,6 +100,7 @@ import kotlinx.serialization.json.Json
 import moe.susil.sonora.BuildConfig
 import moe.susil.sonora.R
 import moe.susil.sonora.data.Http
+import moe.susil.sonora.data.listentogether.ListenTogether
 import moe.susil.sonora.data.YtMusicRepository
 import moe.susil.sonora.data.innertube.StreamResolver
 import moe.susil.sonora.data.model.HEADER_ART_PX
@@ -169,7 +174,7 @@ internal fun resolveMixtapeSong(song: Song, metadata: Map<String, Song>): Song =
 internal fun normalizeMixtapeEndpointUrl(raw: String): String? {
     val trimmed = raw.trim()
     if (trimmed.isEmpty()) return null
-    val parsed = trimmed.toHttpUrlOrNull() ?: return trimmed
+    val parsed = trimmed.toHttpUrlOrNull() ?: return null
     return if (parsed.pathSegments.all { it.isEmpty() }) {
         parsed.newBuilder().addPathSegments("api/mixtape").build().toString()
     } else {
@@ -348,8 +353,10 @@ internal object SecretMixtapeRepository {
             .get()
             .build()
         client.newCall(request).execute().use { response ->
-            if (!response.isSuccessful) return@withContext null
-            response.body.string()
+            if (!response.isSuccessful || response.header("X-Mixtape-Source") == "fallback-error") {
+                return@withContext null
+            }
+            readBounded(response.body.byteStream(), 256 * 1024L).decodeToString()
         }
     }
 }
@@ -411,6 +418,7 @@ internal fun SecretMixtapeSheet(
 
     val mixtape by SecretMixtapeRepository.state.collectAsStateWithLifecycle()
     val entries = mixtape.entries
+    val party by ListenTogether.state.collectAsStateWithLifecycle()
     val pagerState = rememberPagerState(pageCount = { entries.size.coerceAtLeast(1) })
     val selectedEntry = entries.getOrNull(pagerState.currentPage) ?: DefaultMixtapeEntries.first()
     val selectedSong = resolveMixtapeSong(selectedEntry.song, mixtape.metadata)
@@ -420,11 +428,7 @@ internal fun SecretMixtapeSheet(
     var secretKept by remember { mutableStateOf(false) }
     var closing by remember { mutableStateOf(false) }
 
-    LaunchedEffect(Unit) {
-        SecretMixtapeRepository.preload()
-    }
-
-    LaunchedEffect(pagerState.currentPage) {
+    LaunchedEffect(selectedEntry.song.videoId) {
         unavailable = false
     }
 
@@ -459,6 +463,10 @@ internal fun SecretMixtapeSheet(
         }
     }, sheetState = state) {
         val colors = MaterialTheme.colorScheme
+        val fallbackNote = mixtape.intro ?: stringResource(R.string.secret_mixtape_intro)
+        val notes = remember(entries, fallbackNote) { entries.map { it.note ?: fallbackNote } }
+        val noteStyle = MaterialTheme.typography.bodyMedium.copy(fontSize = 15.sp, lineHeight = 22.sp)
+        val noteMeasurer = rememberTextMeasurer(cacheSize = 12)
         Column(
             modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState())
                 .padding(start = 22.dp, end = 22.dp, bottom = 24.dp),
@@ -499,28 +507,32 @@ internal fun SecretMixtapeSheet(
                         IconButton(
                             onClick = {
                                 val prev = (pagerState.currentPage - 1).coerceAtLeast(0)
-                                scope.launch { pagerState.animateScrollToPage(prev) }
+                                scope.launch {
+                                    if (reduceMotion) pagerState.scrollToPage(prev) else pagerState.animateScrollToPage(prev)
+                                }
                             },
                             enabled = pagerState.currentPage > 0 && !loading && !secretKept,
-                            modifier = Modifier.size(32.dp),
+                            modifier = Modifier.size(48.dp),
                         ) {
                             Icon(
                                 imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowLeft,
-                                contentDescription = null,
+                                contentDescription = stringResource(R.string.secret_mixtape_previous_track),
                                 tint = if (pagerState.currentPage > 0) Color(0xFFFFC5D0) else Color(0xFF624D55),
                             )
                         }
                         IconButton(
                             onClick = {
                                 val next = (pagerState.currentPage + 1).coerceAtMost(entries.lastIndex)
-                                scope.launch { pagerState.animateScrollToPage(next) }
+                                scope.launch {
+                                    if (reduceMotion) pagerState.scrollToPage(next) else pagerState.animateScrollToPage(next)
+                                }
                             },
                             enabled = pagerState.currentPage < entries.lastIndex && !loading && !secretKept,
-                            modifier = Modifier.size(32.dp),
+                            modifier = Modifier.size(48.dp),
                         ) {
                             Icon(
                                 imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
-                                contentDescription = null,
+                                contentDescription = stringResource(R.string.secret_mixtape_next_track),
                                 tint = if (pagerState.currentPage < entries.lastIndex) {
                                     Color(0xFFFFC5D0)
                                 } else {
@@ -547,52 +559,31 @@ internal fun SecretMixtapeSheet(
             }
 
             if (entries.size > 1) {
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    entries.forEachIndexed { index, _ ->
-                        val active = index == pagerState.currentPage
-                        Surface(
-                            shape = CircleShape,
-                            color = if (active) Color(0xFFFFB2C0) else Color(0xFF23181D),
-                            border = BorderStroke(
-                                1.dp,
-                                if (active) Color(0xFFFFB2C0) else Color(0xFF47323A),
-                            ),
-                            modifier = Modifier
-                                .clip(CircleShape)
-                                .clickable(enabled = !loading && !secretKept) {
-                                    haptics.play(Haptic.Tap)
-                                    scope.launch { pagerState.animateScrollToPage(index) }
-                                },
-                        ) {
-                            Text(
-                                text = "%02d".format(index + 1),
-                                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
-                                color = if (active) Color(0xFF0D0A0B) else Color(0xFFEADEE2),
-                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp),
-                            )
-                        }
-                    }
-                }
+                Text(
+                    text = stringResource(
+                        R.string.secret_mixtape_track_of,
+                        (pagerState.settledPage + 1).coerceAtMost(entries.size),
+                        entries.size,
+                    ),
+                    style = MaterialTheme.typography.labelMedium,
+                    color = Color(0xFFFFB2C0),
+                    modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+                )
             }
 
-            // Swipeable editorial spotlight cards with clear contrast and track metadata.
             HorizontalPager(
                 state = pagerState,
                 contentPadding = PaddingValues(0.dp),
                 pageSpacing = 12.dp,
+                key = { index ->
+                    val id = entries[index].song.videoId
+                    val occurrence = entries.subList(0, index).count { it.song.videoId == id }
+                    "$id:$occurrence"
+                },
                 userScrollEnabled = entries.size > 1 && !loading && !secretKept,
             ) { pageIndex ->
                 val entry = entries[pageIndex]
                 val song = resolveMixtapeSong(entry.song, mixtape.metadata)
-                val trackLabel = if (entries.size > 1) {
-                    stringResource(R.string.secret_mixtape_track_of, pageIndex + 1, entries.size)
-                } else {
-                    stringResource(R.string.secret_mixtape_track_tag)
-                }
-
                 Surface(
                     modifier = Modifier.fillMaxWidth(),
                     shape = RoundedCornerShape(22.dp),
@@ -642,17 +633,10 @@ internal fun SecretMixtapeSheet(
                                 verticalArrangement = Arrangement.spacedBy(4.dp),
                             ) {
                                 Text(
-                                    text = trackLabel.uppercase(),
-                                    style = MaterialTheme.typography.labelSmall.copy(
-                                        fontWeight = FontWeight.SemiBold,
-                                        letterSpacing = 0.9.sp,
-                                    ),
-                                    color = Color(0xFFFFB2C0),
-                                )
-                                Text(
                                     text = song.title,
                                     style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
                                     color = Color.White,
+                                    minLines = 2,
                                     maxLines = 2,
                                     overflow = TextOverflow.Ellipsis,
                                 )
@@ -660,6 +644,7 @@ internal fun SecretMixtapeSheet(
                                     text = song.artist,
                                     style = MaterialTheme.typography.bodyMedium.copy(lineHeight = 19.sp),
                                     color = Color(0xFFEADEE2),
+                                    minLines = 2,
                                     maxLines = 2,
                                     overflow = TextOverflow.Ellipsis,
                                 )
@@ -669,14 +654,23 @@ internal fun SecretMixtapeSheet(
                         HorizontalDivider(color = Color(0xFF3A2930))
 
                         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Text(
-                                text = entry.note ?: mixtape.intro ?: stringResource(R.string.secret_mixtape_intro),
-                                style = MaterialTheme.typography.bodyMedium.copy(
-                                    fontSize = 15.sp,
-                                    lineHeight = 22.sp,
-                                ),
-                                color = Color(0xFFF4ECEF),
-                            )
+                            BoxWithConstraints(Modifier.fillMaxWidth()) {
+                                val density = LocalDensity.current
+                                val noteConstraints = constraints.copy(minWidth = 0, minHeight = 0, maxHeight = Constraints.Infinity)
+                                // Reserve the tallest note so full text stays readable on every page.
+                                val noteHeight = remember(notes, noteStyle, noteMeasurer, noteConstraints, density) {
+                                    val tallest = notes.maxOf { note ->
+                                        noteMeasurer.measure(note, style = noteStyle, constraints = noteConstraints).size.height
+                                    }
+                                    with(density) { tallest.toDp() }
+                                }
+                                Text(
+                                    text = notes[pageIndex],
+                                    style = noteStyle,
+                                    color = Color(0xFFF4ECEF),
+                                    modifier = Modifier.heightIn(min = noteHeight),
+                                )
+                            }
                             Text(
                                 text = mixtape.caption ?: stringResource(R.string.secret_mixtape_caption),
                                 style = MaterialTheme.typography.bodyMedium.copy(
@@ -690,7 +684,7 @@ internal fun SecretMixtapeSheet(
                 }
             }
 
-            if (unavailable) {
+            if (unavailable || party.controlsLocked) {
                 Surface(
                     modifier = Modifier.fillMaxWidth(),
                     shape = RoundedCornerShape(14.dp),
@@ -698,7 +692,10 @@ internal fun SecretMixtapeSheet(
                     border = BorderStroke(1.dp, Color(0xFF8C3B48)),
                 ) {
                     Text(
-                        stringResource(R.string.secret_mixtape_unavailable),
+                        stringResource(
+                            if (party.controlsLocked) R.string.secret_mixtape_host_locked
+                            else R.string.secret_mixtape_unavailable,
+                        ),
                         color = Color(0xFFFFD6DA),
                         style = MaterialTheme.typography.bodyMedium.copy(lineHeight = 20.sp),
                         modifier = Modifier
@@ -711,7 +708,11 @@ internal fun SecretMixtapeSheet(
             AnimatedContent(
                 targetState = secretKept,
                 transitionSpec = {
-                    fadeIn(animationSpec = tween(200)) togetherWith fadeOut(animationSpec = tween(160))
+                    if (reduceMotion) {
+                        androidx.compose.animation.EnterTransition.None togetherWith androidx.compose.animation.ExitTransition.None
+                    } else {
+                        fadeIn(animationSpec = tween(200)) togetherWith fadeOut(animationSpec = tween(160))
+                    }
                 },
                 label = "secretMixtapeFooter",
             ) { confirmed ->
@@ -747,7 +748,7 @@ internal fun SecretMixtapeSheet(
                     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         Button(
                             onClick = {
-                                if (!loading && !closing) {
+                                if (!loading && !closing && !ListenTogether.state.value.controlsLocked) {
                                     haptics.play(Haptic.Tick)
                                     loading = true
                                     unavailable = false
@@ -768,7 +769,7 @@ internal fun SecretMixtapeSheet(
                                     }
                                 }
                             },
-                            enabled = !loading && !closing,
+                            enabled = !loading && !closing && !party.controlsLocked && !pagerState.isScrollInProgress,
                             shape = CircleShape,
                             colors = ButtonDefaults.buttonColors(
                                 containerColor = Color.White,
@@ -788,7 +789,11 @@ internal fun SecretMixtapeSheet(
                             }
                             Text(
                                 stringResource(
-                                    if (loading) R.string.secret_mixtape_finding_track else R.string.secret_mixtape_play_song,
+                                    when {
+                                        loading -> R.string.secret_mixtape_finding_track
+                                        unavailable && !party.controlsLocked -> R.string.secret_mixtape_retry
+                                        else -> R.string.secret_mixtape_play_song
+                                    },
                                 ),
                                 style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
                                 modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },

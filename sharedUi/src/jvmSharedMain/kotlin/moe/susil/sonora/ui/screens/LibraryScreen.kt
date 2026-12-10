@@ -162,7 +162,6 @@ fun LibraryScreen(
                     )
                 }
             }
-            item(key = "replay") { replay() }
             if (links.isNotEmpty()) {
                 item(key = "links") { LibraryLinkList(links = links, onClick = onShelfItemClick) }
             }
@@ -177,6 +176,7 @@ fun LibraryScreen(
                     )
                 }
             }
+            item(key = "replay") { replay() }
             if (!signedIn) {
                 item(key = "sign_in_prompt") {
                     MessageState(

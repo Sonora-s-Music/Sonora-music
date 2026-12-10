@@ -364,9 +364,14 @@ fun DriveBackupScreen(
             SettingsRow(
                 icon = SfIcons.FileDownload,
                 title = stringResource(R.string.drive_restore_as_title),
-                subtitle = stringResource(
-                    if (connected) R.string.drive_restore_as_subtitle else R.string.drive_restore_connect_first,
-                ),
+                subtitle = if (!connected) {
+                    stringResource(R.string.drive_restore_connect_first)
+                } else if (settings.lastSyncAt > 0) {
+                    stringResource(R.string.drive_restore_as_subtitle) + "\n" +
+                        stringResource(R.string.drive_device_synced, formatWhen(context, settings.lastSyncAt))
+                } else {
+                    stringResource(R.string.drive_restore_as_subtitle)
+                },
                 enabled = connected && !settings.needsSignIn && !running,
                 onClick = onOpenDevices,
             )
