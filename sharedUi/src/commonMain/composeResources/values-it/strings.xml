@@ -260,4 +260,6 @@
         <item>Ogni grande giornata ha la sua colonna sonora.</item>
         <item>Canta come se nessuno ascoltasse. Probabilmente qualcuno sì.</item>
     </string-array>
+    <string name="home_chip_all">Tutto</string>
+    <string name="home_chip_empty">Per ora qui non c\'è niente.</string>
 </resources>

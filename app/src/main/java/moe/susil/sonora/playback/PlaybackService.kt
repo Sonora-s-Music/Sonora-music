@@ -158,6 +158,8 @@ import moe.susil.sonora.data.sources.StreamFormat
 import moe.susil.sonora.data.sources.TrackMatcher
 import moe.susil.sonora.playback.smart.AutomixAnalysisSource
 import moe.susil.sonora.playback.smart.VersionAudioAligner
+import moe.susil.sonora.ui.haptics.Haptic
+import moe.susil.sonora.ui.haptics.hapticsFor
 import moe.susil.sonora.ui.player.discardBlockedAutoMixAmbient
 import moe.susil.sonora.ui.player.prefetchAutoMixArtwork
 import moe.susil.sonora.widget.MediaWidget
@@ -172,6 +174,7 @@ import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.collectLatest
@@ -625,6 +628,7 @@ class PlaybackService : MediaLibraryService() {
             // picker for "go back to following the system", so a stuck choice
             // would be a picker that had quietly broken the obvious behaviour.
             AudioRouting.forget()
+            resumeAfterBluetoothAudioConnects(addedDevices)
             requestOutputReconfiguration(rebuild = addedOutputs.any {
                 AudioOutputPolicy.needsExclusiveSinkRebuild(AppSettings.bitPerfectMode.value, it.type)
             })
@@ -641,6 +645,7 @@ class PlaybackService : MediaLibraryService() {
             if (removedOutputs.any { it.id == AudioRouting.selectedId.value }) {
                 AudioRouting.forget()
             }
+            removedDevices.forEach { connectedBluetoothSinks.remove(it.id) }
             requestOutputReconfiguration(rebuild = removedOutputs.any {
                 AudioOutputPolicy.needsExclusiveSinkRebuild(AppSettings.bitPerfectMode.value, it.type)
             })
@@ -653,6 +658,33 @@ class PlaybackService : MediaLibraryService() {
      * capturing it.
      */
     private var player: ExoPlayer? = null
+
+    /**
+     * Whether the listener intentionally paused playback, so a Bluetooth
+     * connection must not unexpectedly resume it. Programmatic pauses (such as
+     * the becoming-noisy pause on a disconnect) do not set this.
+     */
+    private var manuallyPaused: Boolean = false
+
+    private fun isBluetoothAudioOutput(info: AudioDeviceInfo): Boolean =
+        info.isSink && AudioRouting.kindOf(info.type) == AudioRouting.Kind.BLUETOOTH
+
+    /**
+     * Bluetooth sinks already known to be connected. Registering
+     * [outputDeviceCallback] reports every device that is connected at that
+     * moment as "added", so without this, opening the app with headphones
+     * already paired would start the restored queue on its own.
+     */
+    private val connectedBluetoothSinks = HashSet<Int>()
+
+    private fun resumeAfterBluetoothAudioConnects(added: Array<out AudioDeviceInfo>) {
+        val fresh = added.filter { isBluetoothAudioOutput(it) && connectedBluetoothSinks.add(it.id) }
+        if (fresh.isEmpty()) return
+        if (!AppSettings.autoPlayOnBluetoothConnection.value || manuallyPaused) return
+        val p = mediaSession?.player ?: return
+        if (p.currentMediaItem == null) return
+        if (!p.isPlaying && p.playbackState != Player.STATE_ENDED) p.play()
+    }
 
     /**
      * The idle player. Between transitions it holds nothing; to arm one,
@@ -734,6 +766,9 @@ class PlaybackService : MediaLibraryService() {
 
     /** Automix's DSP analyzer — see [moe.susil.sonora.playback.smart.TrackAnalyzer]. */
     private val trackAnalyzer = moe.susil.sonora.playback.smart.TrackAnalyzer(this, AudioCache)
+
+    /** Buzzes when playback pauses, resumes or moves to another track. */
+    private val playbackHaptics by lazy { hapticsFor(this) }
 
     /** Shared with the crossfade's tail player, so both read the same disk cache. */
     private var mediaSourceFactory: DefaultMediaSourceFactory? = null
@@ -1095,6 +1130,12 @@ class PlaybackService : MediaLibraryService() {
             } else if (mediaId != null && mediaId != audibleMediaId && trackSelectedAt == null) {
                 trackSelectedAt = SystemClock.elapsedRealtime()
             }
+            // A pause or resume the listener asked for, or one that arrived
+            // from a headset, the notification or audio focus. The queue
+            // running out is not a pause: the next track is about to arrive.
+            if (reason != Player.PLAY_WHEN_READY_CHANGE_REASON_END_OF_MEDIA_ITEM) {
+                playbackHaptics.playPlayback(if (playWhenReady) Haptic.Resume else Haptic.Pause)
+            }
             // The audio controller may use an end-of-item hold to hand off late.
             if (!playWhenReady && reason != Player.PLAY_WHEN_READY_CHANGE_REASON_END_OF_MEDIA_ITEM) {
                 crossfade?.cancelAutoMixVisual()
@@ -1155,6 +1196,20 @@ class PlaybackService : MediaLibraryService() {
             ) {
                 swappingMediaId = null
                 return
+            }
+
+            // A skip someone asked for: a headset button, the notification or
+            // the watch (an in-app press has already buzzed, and the gate in
+            // playPlayback drops this echo of it). Not the queue moving on by
+            // itself or a repeat-one loop: a buzz at the end of every song is
+            // the phone vibrating on the desk for no one. The first item of a
+            // freshly loaded playlist is not a change, and a quality swap was
+            // already sent back above.
+            if (!isQueueUndoRestoring(exoPlayer) &&
+                mediaItem != null &&
+                reason == Player.MEDIA_ITEM_TRANSITION_REASON_SEEK
+            ) {
+                playbackHaptics.playPlayback(Haptic.TrackChange)
             }
 
             // A receiver, if it is the speaker, is put on whatever became
@@ -1954,6 +2009,9 @@ class PlaybackService : MediaLibraryService() {
         // to be audible. Without it a crossfade would audibly change EQ halfway
         // through, and again at every handoff.
         sparePlayer.audioSessionId = exoPlayer.audioSessionId
+        audioManager?.getDevices(AudioManager.GET_DEVICES_OUTPUTS)
+            ?.filter(::isBluetoothAudioOutput)
+            ?.mapTo(connectedBluetoothSinks) { it.id }
         audioManager?.let { manager ->
             manager.getDevices(AudioManager.GET_DEVICES_OUTPUTS)
                 .filter { AudioRouting.kindOf(it.type) != null }
@@ -2088,6 +2146,7 @@ class PlaybackService : MediaLibraryService() {
             trackSelectedAt = SystemClock.elapsedRealtime()
         },
         onQueueUndoRouteChanged = { queueUndoRouteRevision++; invalidateQueueUndo() },
+        onManualPlaybackState = { playing -> manuallyPaused = !playing },
         deferPlayToParty = { partySync?.shouldDeferPlay() == true },
         lockedTransport = { playing -> partySync?.onLockedTransport(playing) == true },
         cast = speakers,
@@ -7228,13 +7287,13 @@ class PlaybackService : MediaLibraryService() {
         warm(upcomingSongs)
     }
 
-    /** Audio-version lookups running for the music-only setting, by video id. */
+    /** Audio-version lookups running for "Replace music videos with tracks", by video id. */
     private val musicOnlyLookups = HashMap<String, Job>()
 
     /**
      * Turns the playing row and the next one into their audio versions, for
-     * "Prefer music-only version" — see [MusicOnlyPlayback]. Run whenever either
-     * could have changed; a row already answered costs a map lookup.
+     * "Replace music videos with tracks" — see [MusicOnlyPlayback]. Run whenever
+     * either could have changed; a row already answered costs a map lookup.
      *
      * Not mid-blend or mid-swap, which both copy this queue onto the standby
      * player. Both end in [onTrackBecameCurrent], which comes back here.
@@ -7269,16 +7328,86 @@ class PlaybackService : MediaLibraryService() {
         if (musicOnlyLookups[video.videoId]?.isActive == true) return
         musicOnlyLookups[video.videoId] = scope.launch {
             val audio = withTimeoutOrNull(MusicOnlyPlayback.ANSWER_TIMEOUT_MS) {
-                runCatching { YtMusicRepository.resolveAudio(video) }.getOrNull()
+                resolveMusicOnly(video)
             }
             musicOnlyLookups.remove(video.videoId)
-            if (audio == null || audio.videoId == video.videoId) {
-                TrackLog.d("Sonora", "music-only: no audio version, playing the video's own audio", about = video.videoId)
+            if (audio == null || audio.videoId == video.videoId || audio.isVideo) {
+                TrackLog.d("Sonora", "music-only: no audio version, playing the original video", about = video.videoId)
                 MusicOnlyPlayback.settle(video.videoId)
+            } else if (audio != YtMusicRepository.cachedAudioVersion(video.videoId)) {
+                // An addon match, not the repository's own answer: keep it so
+                // the next queue conversion and a manual switch reuse the row.
+                YtMusicRepository.rememberAudioVersion(video.videoId, audio)
             }
             val live = player ?: return@launch
             convertVideosAround(live)
             if (live.isPlaying) prefetchAround(live)
+        }
+    }
+
+    /**
+     * The audio row for [video] under "Replace music videos with tracks".
+     *
+     * An installed addon is asked first: its search runs alongside YouTube
+     * Music's own version lookup, so a slow addon never delays YouTube's answer.
+     * An addon that matches before [MusicOnlyPlayback.ANSWER_TIMEOUT_MS], or
+     * within [MusicOnlyPlayback.ADDON_PREFERENCE_WINDOW_MS] of YouTube's, wins;
+     * after that the YouTube row does. When YouTube has no audio version at all,
+     * the addon gets the rest of the wait — it is the only replacement left.
+     */
+    private suspend fun resolveMusicOnly(video: Song): Song? {
+        val hasAddons = SourceRegistry.activeForPlayback().any { it.kind == SourceKind.ADDON }
+        if (!hasAddons) {
+            return runCatching { YtMusicRepository.resolveAudio(video) }.getOrNull()
+        }
+        return coroutineScope {
+            val target = TrackMatcher.targetOf(video)
+            val addon = async(Dispatchers.IO + TrackLog.about(video.videoId)) {
+                runCatching { SourceResolver.addonAudioFor(target) }.getOrNull()
+            }
+            val youtube = async(Dispatchers.IO + TrackLog.about(video.videoId)) {
+                runCatching { YtMusicRepository.resolveAudio(video) }.getOrNull()
+            }
+            val addonFirst = select<Boolean> {
+                addon.onAwait { true }
+                youtube.onAwait { false }
+            }
+            if (addonFirst) {
+                val found = addon.await()
+                if (found != null) {
+                    youtube.cancel()
+                    TrackLog.d(
+                        "Sonora",
+                        "music-only: addon track '${found.title}' (${found.videoId})",
+                        about = video.videoId,
+                    )
+                    return@coroutineScope found
+                }
+                return@coroutineScope youtube.await()
+            }
+            val fromYouTube = youtube.await()
+            if (fromYouTube == null || fromYouTube.videoId == video.videoId || fromYouTube.isVideo) {
+                // YouTube has nothing to offer, so wait for the only other
+                // answer rather than settling on the video immediately.
+                return@coroutineScope addon.await()
+            }
+            // YouTube has an audio row, but an addon that was already close
+            // still wins. The wait is short by design: no catalogue gets to
+            // hold the track open just because it was installed.
+            // The timeout only stops waiting; the search itself has to be
+            // cancelled too, or this scope sits on it until it finishes and
+            // the outer answer timeout can turn YouTube's row into no row.
+            val nearby = withTimeoutOrNull(MusicOnlyPlayback.ADDON_PREFERENCE_WINDOW_MS) { addon.await() }
+            addon.cancel()
+            nearby
+                ?.also {
+                    TrackLog.d(
+                        "Sonora",
+                        "music-only: addon track '${it.title}' (${it.videoId})",
+                        about = video.videoId,
+                    )
+                }
+                ?: fromYouTube
         }
     }
 
@@ -8075,6 +8204,12 @@ class PlaybackService : MediaLibraryService() {
             AppSettings.smartFadeEnabled.collect { enabled ->
                 if (!enabled) crossfade?.cancelAutoMixVisual()
             }
+        }
+        scope.launch {
+            // The watch keeps its own copy of the switch from the now-playing
+            // item, so push a fresh one when it changes rather than waiting
+            // for the next track or pause.
+            AppSettings.hapticFeedbackEnabled.drop(1).collect { publishWidgetState() }
         }
         scope.launch {
             AppSettings.skipSilence.collect { on -> eachPlayer { it.skipSilenceEnabled = on } }
@@ -8916,6 +9051,8 @@ class PlaybackService : MediaLibraryService() {
          */
         private val onUserIntent: () -> Unit,
         private val onPlaybackRetry: () -> Unit,
+        /** Reports whether playback was just started (true) or paused (false) by the user. */
+        private val onManualPlaybackState: (Boolean) -> Unit = {},
         /** @see PartySync.shouldDeferPlay */
         private val deferPlayToParty: () -> Boolean,
         /** @see PartySync.onLockedTransport */
@@ -9238,6 +9375,7 @@ class PlaybackService : MediaLibraryService() {
             // [PartySync.onLockedTransport], which owns that catch-up.
             if (lockedTransport(true)) return
             onUserIntent()
+            onManualPlaybackState(true)
             // Held back only when a party will schedule the start for everyone
             // at once — see [PartySync.shouldDeferPlay], which starts the player
             // itself on the party's instant, and starts it anyway if the party
@@ -9259,6 +9397,7 @@ class PlaybackService : MediaLibraryService() {
         override fun pause() {
             if (lockedTransport(false)) return
             onAutoMixInterruptingIntent()
+            onManualPlaybackState(false)
             if (cast.active) {
                 cast.pause()
                 return
@@ -9273,6 +9412,7 @@ class PlaybackService : MediaLibraryService() {
             crossfade.cancelAutoMixVisual()
             if (locked()) { super.stop(); return }
             onUserIntent()
+            onManualPlaybackState(false)
             super.stop()
         }
 
@@ -9306,6 +9446,7 @@ class PlaybackService : MediaLibraryService() {
         override fun setPlayWhenReady(playWhenReady: Boolean) {
             if (lockedTransport(playWhenReady)) return
             if (playWhenReady) onUserIntent() else onAutoMixInterruptingIntent()
+            onManualPlaybackState(playWhenReady)
             if (playWhenReady && deferPlayToParty()) return
             if (cast.active) {
                 if (playWhenReady) cast.play() else cast.pause()
@@ -9654,7 +9795,7 @@ class PlaybackService : MediaLibraryService() {
                     val bundle = args.getBundle(EXTRA_SWAP_MEDIA_ITEM)
                     if (bundle != null) {
                         val targetSong = songFromBundle(bundle)
-                        // The listener's own choice outranks the music-only setting.
+                        // The listener's own choice outranks the video-to-track setting.
                         if (targetSong.isVideo) {
                             MusicOnlyPlayback.keep(targetSong.videoId)
                         } else {

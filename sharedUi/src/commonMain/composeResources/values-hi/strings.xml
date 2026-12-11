@@ -260,4 +260,6 @@
         <item>हर बढ़िया दिन का अपना साउंडट्रैक होता है।</item>
         <item>ऐसे गाओ जैसे कोई नहीं सुन रहा। शायद कोई सुन रहा है।</item>
     </string-array>
+    <string name="home_chip_all">सभी</string>
+    <string name="home_chip_empty">अभी यहाँ कुछ नहीं है।</string>
 </resources>

@@ -260,4 +260,6 @@
         <item>Jeder großartige Tag hat einen Soundtrack.</item>
         <item>Sing, als würde niemand zuhören. Vermutlich tut es doch jemand.</item>
     </string-array>
+    <string name="home_chip_all">Alle</string>
+    <string name="home_chip_empty">Hierzu gibt es gerade nichts.</string>
 </resources>

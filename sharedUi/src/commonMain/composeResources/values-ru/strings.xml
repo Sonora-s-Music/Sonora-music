@@ -260,4 +260,6 @@
         <item>У каждого отличного дня есть саундтрек.</item>
         <item>Пой так, будто никто не слышит. Хотя кто-то, наверное, слышит.</item>
     </string-array>
+    <string name="home_chip_all">Все</string>
+    <string name="home_chip_empty">Здесь пока ничего нет.</string>
 </resources>

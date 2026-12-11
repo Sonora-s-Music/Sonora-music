@@ -6,7 +6,12 @@ import android.content.res.AssetManager
 import android.net.Uri
 import android.util.Log
 import moe.susil.sonora.auth.EncryptedPrefs
+import moe.susil.sonora.data.Http
 import moe.susil.sonora.data.TrackLog
+import moe.susil.sonora.data.proxy.ProxyConfig
+import moe.susil.sonora.data.proxy.ProxyRouter
+import moe.susil.sonora.data.proxy.SourceProxy
+import moe.susil.sonora.data.proxy.SourceRoute
 import moe.susil.sonora.data.settings.AppSettings
 import moe.susil.sonora.data.settings.permits
 import moe.susil.sonora.data.sources.addon.AddonAuth
@@ -39,6 +44,13 @@ data class SourceConfig(
     /** What the user called it. Blank falls back to the server's host, or the kind's own label. */
     val label: String = "",
     val baseUrl: String = "",
+    /**
+     * This source's own proxy decision. INHERIT follows the app-wide setting,
+     * DIRECT is an explicit bypass, and CUSTOM names an endpoint. Stored in
+     * this encrypted file, so a custom proxy's credentials are encrypted with
+     * the rest of the source configuration.
+     */
+    val proxy: SourceProxy = SourceProxy(),
     /** Third-party bundled sources are opt-in. */
     val enabled: Boolean = kind !in setOf(
         SourceKind.JIOSAAVN,
@@ -430,7 +442,14 @@ object SourceRegistry {
      * and not just the one with a text field.
      */
     private fun SourceConfig.tidied(): SourceConfig =
-        if (kind == SourceKind.ADDON) copy(baseUrl = AddonClient.normalizeBase(baseUrl)) else this
+        if (kind == SourceKind.ADDON) {
+            copy(
+                baseUrl = AddonClient.normalizeBase(baseUrl),
+                proxy = proxy.normalized(),
+            )
+        } else {
+            copy(proxy = proxy.normalized())
+        }
 
     fun remove(configId: String) {
         val target = config(configId) ?: return
@@ -500,6 +519,19 @@ object SourceRegistry {
 
     private fun publish(next: List<SourceConfig>, persist: Boolean = true) {
         configs.value = next
+        val proxyRoutes = next
+            .filter { it.kind.isUserAdded && it.baseUrl.isNotBlank() }
+            .mapNotNull { config ->
+                ProxyRouter.hostOf(config.baseUrl)?.let { host ->
+                    SourceRoute(
+                        sourceId = config.id,
+                        host = host,
+                        mode = config.proxy.mode,
+                        config = config.proxy.customConfig() ?: ProxyConfig(),
+                    )
+                }
+            }
+        if (ProxyRouter.setSourceRoutes(proxyRoutes)) Http.evictConnections()
         // Rebuilt against the previous map so that an untouched source keeps
         // the instance it already had, rather than being replaced by an
         // identical-but-cold one every time an unrelated row is toggled.

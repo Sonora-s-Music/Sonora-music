@@ -260,4 +260,6 @@
         <item>לכל יום נהדר יש פסקול.</item>
         <item>תשירו כאילו אף אחד לא מקשיב. כנראה שמישהו כן.</item>
     </string-array>
+    <string name="home_chip_all">הכול</string>
+    <string name="home_chip_empty">אין כאן כלום כרגע.</string>
 </resources>

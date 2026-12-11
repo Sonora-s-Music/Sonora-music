@@ -260,4 +260,6 @@
         <item>Chaque belle journée a sa bande-son.</item>
         <item>Chantez comme si personne n’écoutait. Quelqu’un écoute sûrement.</item>
     </string-array>
+    <string name="home_chip_all">Tout</string>
+    <string name="home_chip_empty">Rien ici pour le moment.</string>
 </resources>

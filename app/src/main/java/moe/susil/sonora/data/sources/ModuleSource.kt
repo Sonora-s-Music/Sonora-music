@@ -3,6 +3,7 @@ package moe.susil.sonora.data.sources
 import android.util.Log
 import moe.susil.sonora.data.TrackLog
 import moe.susil.sonora.data.model.Song
+import moe.susil.sonora.data.proxy.ProxyRouter
 import moe.susil.sonora.data.settings.AppSettings
 import moe.susil.sonora.data.sources.module.ModuleManager
 import moe.susil.sonora.data.sources.module.ModuleSearchResult
@@ -43,7 +44,7 @@ class ModuleSource(
      * what keeps the QuickJS engines alive between a search and the stream
      * call for a result it returned.
      */
-    private val manager = ModuleManager()
+    private val manager = ModuleManager(config.id)
 
     // ── Health ────────────────────────────────────────────────────────────
 
@@ -284,6 +285,7 @@ class ModuleSource(
                 )
                 return@withContext null
             }
+            ProxyRouter.rememberStreamHost(config.id, url)
             SourceStream(url = url, format = format)
         }
 

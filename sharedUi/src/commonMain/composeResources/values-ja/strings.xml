@@ -260,4 +260,6 @@
         <item>最高の一日には、サウンドトラックがある。</item>
         <item>誰も聴いていないつもりで歌おう。たぶん誰か聴いてるけど。</item>
     </string-array>
+    <string name="home_chip_all">すべて</string>
+    <string name="home_chip_empty">今はここに何もありません。</string>
 </resources>

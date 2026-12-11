@@ -260,4 +260,6 @@
         <item>每个美好的日子都有它的配乐。</item>
         <item>像没人在听一样唱吧，虽然可能有人在听。</item>
     </string-array>
+    <string name="home_chip_all">全部</string>
+    <string name="home_chip_empty">这里暂时没有内容。</string>
 </resources>

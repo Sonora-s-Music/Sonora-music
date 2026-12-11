@@ -260,4 +260,6 @@
         <item>Her güzel günün bir film müziği vardır.</item>
         <item>Kimse dinlemiyormuş gibi şarkı söyle. Muhtemelen biri dinliyor.</item>
     </string-array>
+    <string name="home_chip_all">Tümü</string>
+    <string name="home_chip_empty">Şu anda burada bir şey yok.</string>
 </resources>

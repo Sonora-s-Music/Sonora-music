@@ -260,4 +260,6 @@
         <item>ทุกวันดีๆ มีเพลงประกอบของมัน</item>
         <item>ร้องเหมือนไม่มีใครฟัง แต่น่าจะมีคนฟังอยู่</item>
     </string-array>
+    <string name="home_chip_all">ทั้งหมด</string>
+    <string name="home_chip_empty">ตอนนี้ยังไม่มีอะไรที่นี่</string>
 </resources>

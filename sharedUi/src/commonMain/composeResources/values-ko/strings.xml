@@ -340,4 +340,6 @@
         <item>멋진 하루엔 늘 사운드트랙이 있어요.</item>
         <item>아무도 안 듣는 것처럼 노래해요. 아마 누군가는 듣겠지만요.</item>
     </string-array>
+    <string name="home_chip_all">전체</string>
+    <string name="home_chip_empty">지금은 여기에 아무것도 없어요.</string>
 </resources>

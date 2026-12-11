@@ -188,6 +188,8 @@ private fun place(
         val rowX = if (alignment == LyricsTextAlignment.CENTERED || row.centered) {
             val rowW = row.clusterAdvances.lastOrNull() ?: row.paint.measureText(row.text)
             x + ((contentWidth - rowW) * 0.5f).coerceAtLeast(0f)
+        } else if (row.rtl) {
+            x + (contentWidth - row.paint.measureText(row.text)).coerceAtLeast(0f)
         } else {
             x
         }
@@ -764,6 +766,7 @@ internal class LyricsCardPainter internal constructor(
     private val glow = Paint(Paint.ANTI_ALIAS_FLAG)
     private val fade = Paint().apply { xfermode = PorterDuffXfermode(PorterDuff.Mode.DST_IN) }
     private val growth = CharGrowth()
+    private val glowFilters = mutableMapOf<Float, BlurMaskFilter>()
 
     /** Each line's place among the sung lines (gaps don't count), for the falloff. */
     private val rank = IntArray(lines.size).also { ranks ->
@@ -783,7 +786,13 @@ internal class LyricsCardPainter internal constructor(
     fun drawOn(canvas: Canvas, positionMs: Long?) {
         canvas.drawBitmap(layout.base, 0f, 0f, basePaint)
         val active = positionMs?.let(::activeLine) ?: -1
-        for (placed in layout.rows) drawRow(canvas, placed, positionMs, active)
+        val activeRank = if (active >= 0 && positionMs != null) {
+            val start = lines[active].startMs ?: lines[active].timing?.timeMs ?: positionMs
+            val current = rank[active].toFloat()
+            val fraction = ((positionMs - start) / HANDOFF_MS).coerceIn(0f, 1f)
+            if (current == 0f) current else current - 1f + fraction * fraction * (3f - 2f * fraction)
+        } else -1f
+        for (placed in layout.rows) drawRow(canvas, placed, positionMs, active, activeRank)
     }
 
     /** The line being sung at [positionMs]: the last one to have started, or the first. */
@@ -799,22 +808,42 @@ internal class LyricsCardPainter internal constructor(
         return if (last >= 0) last else first
     }
 
-    private fun drawRow(canvas: Canvas, placed: PlacedRow, positionMs: Long?, active: Int) {
+    private fun drawRow(canvas: Canvas, placed: PlacedRow, positionMs: Long?, active: Int, activeRank: Float) {
         val row = placed.row
         val line = lines.getOrNull(row.line)
-        if (positionMs == null || row.isGap || line == null || active < 0) {
+        if (positionMs == null || line == null || active < 0) {
             canvas.drawText(row.text, placed.x, placed.baseline, row.paint)
             return
         }
-        val timing = line.timing
-        val distance = kotlin.math.abs(rank[row.line] - rank[active]).coerceAtMost(LINE_FALLOFF.lastIndex)
-        if (distance > 0) {
+        if (row.isGap) {
+            val start = line.startMs
+            val end = line.endMs
+            if (start == null || end == null || positionMs !in start..end) {
+                canvas.drawText(row.text, placed.x, placed.baseline, row.paint)
+                return
+            }
+            val fill = (positionMs - start).toFloat() / (end - start).coerceAtLeast(1L)
+            val radius = row.paint.textSize * 0.12f
             scratch.set(row.paint)
-            scratch.alpha = (row.paint.alpha * LINE_FALLOFF[distance]).roundToInt()
+            repeat(3) { dot ->
+                val lit = (fill * 3f - dot).coerceIn(0f, 1f)
+                scratch.alpha = (row.paint.alpha * (0.35f + 0.65f * lit)).roundToInt()
+                canvas.drawCircle(placed.x + radius * (1f + 3f * dot), placed.baseline - radius, radius, scratch)
+            }
+            return
+        }
+        val timing = line.timing
+        val distance = kotlin.math.abs(rank[row.line] - activeRank).coerceAtMost(LINE_FALLOFF.lastIndex.toFloat())
+        val step = distance.toInt()
+        val blend = distance - step
+        val dimmed = LINE_FALLOFF[step] + (LINE_FALLOFF[minOf(step + 1, LINE_FALLOFF.lastIndex)] - LINE_FALLOFF[step]) * blend
+        val alpha = (row.paint.alpha * dimmed).roundToInt()
+        if (row.line != active) {
+            scratch.set(row.paint)
+            scratch.alpha = alpha
             canvas.drawText(row.text, placed.x, placed.baseline, scratch)
             return
         }
-        val alpha = row.paint.alpha
         val start = line.startMs ?: timing?.timeMs ?: 0L
         val swept = timing != null && timing.isWordSynced && !row.rtl
 
@@ -896,9 +925,20 @@ internal class LyricsCardPainter internal constructor(
         val rowEnd = rowStart + text.length
         val boundaries = row.clusterBoundaries
         val advances = row.clusterAdvances
+        val hasMotion = timing.wordSpans.indices.any { index ->
+            val span = timing.wordSpans[index]
+            span.last >= rowStart && span.first < rowEnd &&
+                (timing.wordLift(index, positionMs) != 0f ||
+                    timing.growingAt(index)?.let { positionMs in it.startMs..it.restsAtMs } == true)
+        }
+        if (!hasMotion) {
+            canvas.drawText(text, placed.x, placed.baseline, paint)
+            return
+        }
         fun run(from: Int, to: Int, dy: Float) {
             if (to <= from) return
-            canvas.drawText(text, boundaries[from], boundaries[to], placed.x + advances[from], placed.baseline + dy, paint)
+            canvas.drawTextRun(text, boundaries[from], boundaries[to], 0, text.length,
+                placed.x + advances[from], placed.baseline + dy, false, paint)
         }
         var cursor = 0
         timing.wordSpans.forEachIndexed { index, span ->
@@ -924,10 +964,10 @@ internal class LyricsCardPainter internal constructor(
                     if (bloom && growth.bloom > 0.01f) {
                         glow.set(paint)
                         glow.alpha = (paint.alpha * growth.bloom.coerceAtMost(1f)).roundToInt()
-                        glow.maskFilter = BlurMaskFilter(size * GLOW_RATIO, BlurMaskFilter.Blur.NORMAL)
-                        canvas.drawText(text, clusterStart, clusterEnd, x, y, glow)
+                        glow.maskFilter = glowFilters.getOrPut(size) { BlurMaskFilter(size * GLOW_RATIO, BlurMaskFilter.Blur.NORMAL) }
+                        canvas.drawTextRun(text, clusterStart, clusterEnd, 0, text.length, x, y, false, glow)
                     }
-                    canvas.drawText(text, clusterStart, clusterEnd, x, y, paint)
+                    canvas.drawTextRun(text, clusterStart, clusterEnd, 0, text.length, x, y, false, paint)
                     canvas.restore()
                 }
             } else {
@@ -1341,6 +1381,7 @@ private const val UNSUNG_ALPHA = 0.45f
 
 /** Keep surrounding lyrics readable against artwork and moving footage. */
 private val LINE_FALLOFF = floatArrayOf(1f, 0.78f, 0.70f, 0.64f, 0.60f)
+private const val HANDOFF_MS = 450f
 
 /** The sweep's soft leading edge: WIPE_FEATHER, 30dp. */
 private const val FEATHER_RATIO = 30f / 34f
@@ -1354,7 +1395,7 @@ private const val HEADROOM_RATIO = 0.35f
 /** The bloom behind a held letter: GLOW_RADIUS, 6dp. */
 private const val GLOW_RATIO = 6f / 34f
 
-private fun isRtl(text: String): Boolean =
+internal fun isRtl(text: String): Boolean =
     !java.text.Bidi(text, java.text.Bidi.DIRECTION_DEFAULT_LEFT_TO_RIGHT).baseIsLeftToRight()
 
 /** Small visual correction so the omission marker sits below the line above. */

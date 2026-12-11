@@ -260,4 +260,6 @@
         <item>Ngày tuyệt vời nào cũng có nhạc nền.</item>
         <item>Hát như không ai nghe. Có khi vẫn có người nghe.</item>
     </string-array>
+    <string name="home_chip_all">Tất cả</string>
+    <string name="home_chip_empty">Hiện chưa có gì ở đây.</string>
 </resources>

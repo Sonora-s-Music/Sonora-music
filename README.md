@@ -27,6 +27,7 @@ Sonora is an independent fork of [BitChord](https://github.com/kushagrasinghx/Bi
 
 - **Continuous playback.** Gapless playback, adjustable crossfade, and beta Automix for beat-matched transitions.
 - **Optional audio sources.** Enable Qobuz, Lossless FLAC, or JioSaavn by Mornye from Audio Sources. You can also connect a compatible add-on server. Lossless playback depends on the source and recording.
+- **Proxy support.** Configure an HTTP or SOCKS5 proxy for Sonora, with optional authentication and per-source overrides. [Proxy configuration](docs/PROXY.md)
 - **Audio controls.** Set separate Wi-Fi and mobile quality limits, use the equalizer or sleep timer, and inspect the active codec, sample rate, and bit depth. Bit-perfect USB output is available with compatible hardware.
 
 ### Lyrics, sharing, and listening together

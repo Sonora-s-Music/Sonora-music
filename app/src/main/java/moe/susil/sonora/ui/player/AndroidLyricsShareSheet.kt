@@ -62,7 +62,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
-import androidx.compose.runtime.withFrameMillis
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -75,9 +75,9 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
+import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.graphics.nativeCanvas
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalConfiguration
@@ -1108,22 +1108,23 @@ private fun CardPreview(
         )
         return
     }
-    var elapsedMs by remember(painter, timeline) { mutableLongStateOf(0L) }
+    var elapsedNanos by remember(painter, timeline) { mutableLongStateOf(0L) }
     LaunchedEffect(painter, timeline) {
-        val start = withFrameMillis { it }
-        val length = (timeline.durationMs + PREVIEW_REST_MS).coerceAtLeast(1L)
-        while (true) withFrameMillis { elapsedMs = (it - start) % length }
+        val start = withFrameNanos { it }
+        val length = (timeline.durationMs + PREVIEW_REST_MS).coerceAtLeast(1L) * 1_000_000L
+        while (true) withFrameNanos { elapsedNanos = (it - start) % length }
     }
+    val previewBitmap = remember(painter) {
+        Bitmap.createBitmap(painter.width, painter.height, Bitmap.Config.ARGB_8888)
+    }
+    val previewImage = remember(previewBitmap) { previewBitmap.asImageBitmap() }
     Canvas(modifier.semantics { contentDescription = description }) {
-        val at = timeline.trackMsAt(elapsedMs * 1000)
-        val scale = size.width / painter.width
-        drawIntoCanvas { canvas ->
-            val native = canvas.nativeCanvas
-            native.save()
-            native.scale(scale, scale)
-            painter.drawOn(native, at)
-            native.restore()
-        }
+        painter.render(timeline.trackMsAt(elapsedNanos / 1_000L), previewBitmap)
+        drawImage(
+            image = previewImage,
+            dstSize = IntSize(size.width.roundToInt(), size.height.roundToInt()),
+            filterQuality = FilterQuality.Low,
+        )
     }
 }
 

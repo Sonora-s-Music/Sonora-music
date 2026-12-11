@@ -260,4 +260,6 @@
         <item>Każdy wspaniały dzień ma swoją ścieżkę dźwiękową.</item>
         <item>Śpiewaj, jakby nikt nie słuchał. Pewnie ktoś słucha.</item>
     </string-array>
+    <string name="home_chip_all">Wszystko</string>
+    <string name="home_chip_empty">Na razie nic tu nie ma.</string>
 </resources>

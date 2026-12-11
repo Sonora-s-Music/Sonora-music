@@ -260,4 +260,6 @@
         <item>Setiap hari hebat punya soundtrack-nya.</item>
         <item>Bernyanyilah seolah tak ada yang mendengar. Mungkin ada.</item>
     </string-array>
+    <string name="home_chip_all">Semua</string>
+    <string name="home_chip_empty">Belum ada apa pun di sini.</string>
 </resources>

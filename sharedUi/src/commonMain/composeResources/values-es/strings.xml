@@ -260,4 +260,6 @@
         <item>Todo gran día tiene su banda sonora.</item>
         <item>Canta como si nadie escuchara. Seguro que alguien lo hace.</item>
     </string-array>
+    <string name="home_chip_all">Todo</string>
+    <string name="home_chip_empty">Ahora mismo no hay nada aquí.</string>
 </resources>
