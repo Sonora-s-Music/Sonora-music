@@ -264,6 +264,7 @@ import moe.susil.sonora.ui.components.DownloadManagerPage
 import moe.susil.sonora.ui.components.PlaylistPickerSheet
 import moe.susil.sonora.ui.components.QueuePlaylistPicker
 import moe.susil.sonora.ui.components.ReorderPlaylistPage
+import moe.susil.sonora.ui.components.ReorderLibraryPlaylists
 import moe.susil.sonora.ui.components.LongPressOrigin
 import moe.susil.sonora.ui.components.MenuAnchor
 import moe.susil.sonora.ui.components.menuAnchor
@@ -379,6 +380,7 @@ import moe.susil.sonora.ui.screens.SupportScreen
 import moe.susil.sonora.ui.screens.HomeScreen
 import moe.susil.sonora.ui.screens.MixesScreen
 import moe.susil.sonora.ui.screens.LibraryGridPage
+import moe.susil.sonora.ui.screens.inLibraryOrder
 import moe.susil.sonora.ui.screens.LibraryScreen
 import moe.susil.sonora.ui.screens.MoodGenrePlaylistsScreen
 import moe.susil.sonora.ui.screens.SearchScreen
@@ -817,7 +819,7 @@ private fun SonoraApp(
     /** Rename asked for from the menu, which hands it on to a sheet holding only the form. */
     var browseRenameInSheet by remember { mutableStateOf(false) }
     /** The playlist being rearranged, or null when the reorder page is shut. */
-    var reorderTarget by remember { mutableStateOf<UserPlaylist?>(null) }
+    var reorderTarget by remember { mutableStateOf<String?>(null) }
     /** Its entries as YouTube has them now — fetched fresh when the sheet opens. */
     var reorderEntries by remember { mutableStateOf<UiState<List<Song>>>(UiState.Loading) }
     var reorderSaving by remember { mutableStateOf(false) }
@@ -886,7 +888,7 @@ private fun SonoraApp(
     // The reorder list lives on its playlist's page; leaving that page by any
     // route — Back, a tab, another page over it — puts the list away with it.
     LaunchedEffect(detail?.browseId) {
-        if (reorderTarget?.browseId != detail?.browseId) reorderTarget = null
+        if (reorderTarget != detail?.browseId) reorderTarget = null
     }
 
     SystemBarIcons(
@@ -1055,7 +1057,22 @@ private fun SonoraApp(
     val pinnedToOriginal by OriginalVersion.pinned.collectAsStateWithLifecycle()
     val qualityUpgradesInFlight by NerdStats.racingLossless.collectAsStateWithLifecycle()
     val playlists by viewModel.playlists.collectAsStateWithLifecycle()
+    val ownedPlaylists by viewModel.playlistOwned.collectAsStateWithLifecycle()
     val playlistsLoading by viewModel.playlistsLoading.collectAsStateWithLifecycle()
+
+    fun openPlaylistEditor(browseId: String) {
+        detailSearching = false
+        reorderTarget = browseId
+        reorderEntries = UiState.Loading
+        reorderSaving = false
+        viewModel.loadPlaylistEntries(browseId) { result ->
+            if (reorderTarget != browseId) return@loadPlaylistEntries
+            reorderEntries = result.fold(
+                onSuccess = { UiState.Success(it) },
+                onFailure = { UiState.Error(context.getString(R.string.failed)) },
+            )
+        }
+    }
 
     // The Downloads page is a snapshot of the folder, taken when it was opened.
     // Saving a track or deleting one while it is on screen changes what belongs
@@ -1120,6 +1137,27 @@ private fun SonoraApp(
         title = YtMusicRepository.PLAYLISTS_SHELF,
         items = accountPlaylistShelf?.items.orEmpty() + localPlaylistItems + offlinePlaylistItems,
     )
+    val playlistOrderScope = remember(signedIn, activeAccountId, activeProfileId) {
+        if (signedIn) {
+            activeAccountId?.let { accountId ->
+                activeProfileId?.let { AppSettings.playlistOrderProfileKey(accountId, it) }
+            }
+        } else "device"
+    }
+    val playlistOrders by AppSettings.playlistOrders.collectAsStateWithLifecycle()
+    val playlistOrder = playlistOrderScope?.let(playlistOrders::get)
+    val customPlaylistIds = playlistOrder?.ids?.takeIf { playlistOrder.enabled }
+    var playlistOrderDraft by remember(playlistOrderScope) { mutableStateOf<List<ShelfItem>?>(null) }
+    val onPlaylistsPage = (route as? AppRoute.LibraryShowAll)?.shelf?.title == YtMusicRepository.PLAYLISTS_SHELF
+    LaunchedEffect(onPlaylistsPage) {
+        if (!onPlaylistsPage) playlistOrderDraft = null
+    }
+
+    fun editPlaylistOrder() {
+        val saved = playlistOrder?.ids?.takeIf { it.isNotEmpty() }
+        val ordered = playlistsShelf.inLibraryOrder(AppSettings.pinnedPlaylists.value, librarySort, saved)
+        playlistOrderDraft = ordered.items.filter { !it.browseId.isNullOrBlank() }.distinctBy { it.browseId }
+    }
     // What a browse id is recorded under in Downloads.collections, when it names
     // a release downloaded whole — see BrowseTarget.downloadId. A downloaded
     // playlist's own page and its card both carry the id under the
@@ -3230,10 +3268,25 @@ private fun SonoraApp(
                         } else if (pageRoute is AppRoute.LibraryShowAll) {
                             pageRoute.shelf.let { shelf ->
                                 val isPlaylists = shelf.title == YtMusicRepository.PLAYLISTS_SHELF
-                                LibraryGridPage(
+                                val draft = playlistOrderDraft?.takeIf { isPlaylists }
+                                if (draft != null && playlistOrderScope != null) {
+                                    ReorderLibraryPlaylists(
+                                        playlists = draft,
+                                        palette = rememberArtworkPalette(imageUrl = null),
+                                        contentPadding = PaddingValues(bottom = listPadding.calculateBottomPadding()),
+                                        onSave = { order ->
+                                            val kept = order.toSet()
+                                            val previouslyRanked = playlistOrder?.ids.orEmpty().filterNot { it in kept }
+                                            AppSettings.setPlaylistOrder(playlistOrderScope, order + previouslyRanked, enabled = true)
+                                            playlistOrderDraft = null
+                                        },
+                                        onClose = { playlistOrderDraft = null },
+                                    )
+                                } else LibraryGridPage(
                                     shelf = if (isPlaylists) playlistsShelf else shelf,
                                     gridState = libraryGridStates.getOrPut(shelf.title) { LazyGridState() },
                                     viewType = if (isPlaylists) playlistsViewType else LibraryViewType.GRID,
+                                    customPlaylistIds = customPlaylistIds.takeIf { isPlaylists },
                                     onItemClick = onLibraryItemClick,
                                     onItemLongPress = onBrowseLongPress,
                                     // Only the Playlists shelf can grow one — see
@@ -3567,8 +3620,12 @@ private fun SonoraApp(
                                 )
                             }
                             // This page's songs being rearranged, drawn in place of its list.
-                            val reordering = reorderTarget?.takeIf { it.browseId == page.browseId }
+                            val reordering = reorderTarget?.takeIf { it == page.browseId }
                             val pageSongs = (page.songs as? UiState.Success)?.data.orEmpty()
+                            val canEditTracks = folder == null && page.type == BrowseType.PLAYLIST && (
+                                page.descriptionEditable && (signedIn || page.browseId.startsWith("local:playlist:")) ||
+                                    OfflinePlaylists.isOfflinePlaylist(page.browseId) && !OfflinePlaylists.isLikedPage(page.browseId)
+                                )
                             val canDownloadPlaylist = page.type == BrowseType.PLAYLIST && folder == null &&
                                 (!page.browseId.startsWith("local:") || page.browseId.startsWith("local:playlist:sp_local_"))
                             val activeDownloads by Downloads.active.collectAsStateWithLifecycle()
@@ -3668,6 +3725,8 @@ private fun SonoraApp(
                                     null
                                 },
                                 songSort = songSort,
+                                onOpenSort = { songSortMenuOpen = true },
+                                onEditPlaylist = if (canEditTracks) { { openPlaylistEditor(page.browseId) } } else null,
                                 onClearSort = if (songSort != SongSort.DEFAULT) {
                                     { AppSettings.setDetailSongSort(page.browseId, SongSort.DEFAULT) }
                                 } else {
@@ -3691,11 +3750,6 @@ private fun SonoraApp(
                                 },
                                 isPlaylistDownloaded = playlistDownloaded,
                                 isPlaylistDownloading = playlistDownloading,
-                                onShareCanvas = if (page.type == BrowseType.PLAYLIST && folder == null && pageSongs.isNotEmpty()) {
-                                    { playlistShareId = page.browseId }
-                                } else {
-                                    null
-                                },
                                 canEditDescription = page.descriptionEditable && (signedIn || page.browseId.startsWith("local:")),
                                 onSaveDescription = { description, onDone ->
                                     viewModel.updatePlaylistDescription(page.browseId, description, onDone)
@@ -3705,7 +3759,8 @@ private fun SonoraApp(
                                 reorder = if (reordering != null) {
                                     { palette ->
                                         ReorderPlaylistPage(
-                                            playlist = reordering,
+                                            title = page.title,
+                                            syncsToYouTube = !reordering.startsWith("local:"),
                                             entries = reorderEntries,
                                             saving = reorderSaving,
                                             palette = palette,
@@ -3715,14 +3770,27 @@ private fun SonoraApp(
                                             onClose = { reorderTarget = null },
                                             onSave = { reordered ->
                                                 val original = (reorderEntries as? UiState.Success)?.data.orEmpty()
+                                                val syncsToYouTube = !reordering.startsWith("local:")
+                                                val order = reordered.mapNotNull { it.setVideoId }
+                                                val remaining = order.toSet()
+                                                val orderChanged = original.mapNotNull { it.setVideoId }
+                                                    .filter { it in remaining } != order
                                                 reorderSaving = true
-                                                viewModel.reorderPlaylist(reordering, original, reordered) { saved ->
+                                                viewModel.savePlaylistEdits(reordering, original, reordered) { saved ->
                                                     reorderSaving = false
                                                     showQueueNotice(
                                                         context.getString(
-                                                            if (saved) R.string.playlist_reordered else R.string.reorder_failed,
+                                                            when {
+                                                                syncsToYouTube && saved -> R.string.playlist_edit_saved_remote
+                                                                syncsToYouTube -> R.string.playlist_edit_remote_unconfirmed
+                                                                saved -> R.string.playlist_edit_saved
+                                                                else -> R.string.playlist_edit_failed
+                                                            },
                                                         ),
                                                     )
+                                                    if (saved && orderChanged && songSort != SongSort.DEFAULT) {
+                                                        AppSettings.setDetailSongSort(reordering, SongSort.DEFAULT)
+                                                    }
                                                     if (saved && reorderTarget == reordering) reorderTarget = null
                                                 }
                                             },
@@ -4078,6 +4146,7 @@ private fun SonoraApp(
                                 contentPadding = listPadding,
                                 links = libraryLinks(signedIn),
                                 deviceItems = libraryDeviceItems(downloadedReleases) + localPlaylistItems,
+                                customPlaylistIds = customPlaylistIds,
                             )
                         }
                     }
@@ -4226,6 +4295,7 @@ private fun SonoraApp(
                     // The same step the back gesture takes — see [goBack] —
                     // offered on anything pushed over a tab.
                     onBack = when {
+                        onPlaylistsPage && playlistOrderDraft != null -> { { playlistOrderDraft = null } }
                         route != null || detail != null || selectedMoodGenre != null -> goBack
                         else -> null
                     },
@@ -4390,7 +4460,7 @@ private fun SonoraApp(
                             }
                             // Library collection pages share title sorting.
                             // Playlists also supports a compact list layout.
-                            if (route is AppRoute.LibraryShowAll) {
+                            if (route is AppRoute.LibraryShowAll && playlistOrderDraft == null) {
                                 if (route.shelf.title == YtMusicRepository.PLAYLISTS_SHELF) {
                                     val grid = playlistsViewType == LibraryViewType.GRID
                                     IconButton(
@@ -4428,7 +4498,9 @@ private fun SonoraApp(
                             // Shuffle / Play / Add.
                             if ((isReleaseDetail || isLocalDetail) && detail != null) {
                                 val releaseSongs = (detail.songs as? UiState.Success)?.data.orEmpty()
-                                if (releaseSongs.isNotEmpty()) {
+                                val hasTracksBar = !isLocalDetail && detail.type == BrowseType.PLAYLIST &&
+                                    !LocalGroups.isDirectory(detail.browseId) && !LocalGroups.isArtist(detail.browseId)
+                                if (releaseSongs.isNotEmpty() && !hasTracksBar) {
                                     IconButton(onClick = { detailSearching = !detailSearching }) {
                                         Icon(
                                             if (detailSearching) Icons.Rounded.Close else SonoraIcons.Search,
@@ -4443,7 +4515,7 @@ private fun SonoraApp(
                                 // with the app's other frosted overlays further
                                 // down — in the main hierarchy, where the haze
                                 // can see the content it blurs.
-                                IconButton(
+                                if (!hasTracksBar) IconButton(
                                     onClick = { if (isLocalDetail) folderMenuOpen = true else songSortMenuOpen = true },
                                 ) {
                                     Icon(
@@ -5630,7 +5702,6 @@ private fun SonoraApp(
             // plain values, which is right for a click handler and invisible to
             // Compose. Both are read from collected state so this sheet actually
             // recomposes when the answer arrives.
-            val ownedPlaylists by viewModel.playlistOwned.collectAsStateWithLifecycle()
             val playlist = target.browseId
                 ?.takeIf { signedIn && ownedPlaylists[it] == true }
                 ?.let { id -> playlists.firstOrNull { it.browseId == id } }
@@ -5813,17 +5884,7 @@ private fun SonoraApp(
                                 type = BrowseType.PLAYLIST,
                             )
                         }
-                        detailSearching = false
-                        reorderTarget = p
-                        reorderEntries = UiState.Loading
-                        reorderSaving = false
-                        viewModel.loadPlaylistEntries(p) { result ->
-                            if (reorderTarget != p) return@loadPlaylistEntries
-                            reorderEntries = result.fold(
-                                onSuccess = { UiState.Success(it) },
-                                onFailure = { UiState.Error(context.getString(R.string.failed)) },
-                            )
-                        }
+                        openPlaylistEditor(p.browseId)
                     }
                 },
                 onDelete = playlist?.let { p ->
@@ -6131,12 +6192,39 @@ private fun SonoraApp(
                     LibrarySort.entries.forEach { option ->
                         FrostedMenuRow(
                             label = option.localizedLabel(),
-                            checked = option == librarySort,
+                            checked = option == librarySort && (!onPlaylistsPage || customPlaylistIds == null),
                             onClick = {
                                 AppSettings.setLibrarySort(option)
+                                if (onPlaylistsPage && playlistOrderScope != null && playlistOrder?.enabled == true) {
+                                    AppSettings.setPlaylistOrder(playlistOrderScope, playlistOrder.ids, enabled = false)
+                                }
                                 librarySortMenuOpen = false
                             },
                         )
+                    }
+                    if (onPlaylistsPage && playlistOrderScope != null) {
+                        val canReorder = playlistsShelf.items.mapNotNull { it.browseId }.distinct().size >= 2
+                        if (canReorder || playlistOrder != null) {
+                            FrostedMenuRow(
+                                label = stringResource(R.string.library_playlist_custom_order),
+                                checked = customPlaylistIds != null,
+                                onClick = {
+                                    librarySortMenuOpen = false
+                                    if (playlistOrder == null) editPlaylistOrder()
+                                    else AppSettings.setPlaylistOrder(playlistOrderScope, playlistOrder.ids, enabled = true)
+                                },
+                            )
+                        }
+                        if (canReorder && playlistOrder != null) {
+                            FrostedMenuRow(
+                                label = stringResource(R.string.edit_library_playlist_order),
+                                checked = false,
+                                onClick = {
+                                    librarySortMenuOpen = false
+                                    editPlaylistOrder()
+                                },
+                            )
+                        }
                     }
                 }
             }

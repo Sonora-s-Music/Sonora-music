@@ -124,6 +124,16 @@ object LocalPlaylistStore {
         return _playlists.value.firstOrNull { it.id == cleanId || it.id == id || it.browseId == id }
     }
 
+    fun replaceTracks(browseId: String, expected: List<Song>, songs: List<Song>): Boolean {
+        val snapshot = _playlists.value
+        val playlist = snapshot.firstOrNull { it.browseId == browseId } ?: return false
+        if (playlist.songs != expected) return false
+        val updated = snapshot.map { if (it.id == playlist.id) it.copy(songs = songs) else it }
+        if (!_playlists.compareAndSet(snapshot, updated)) return false
+        persist(updated)
+        return true
+    }
+
     private fun persist(list: List<LocalPlaylist>) {
         if (!this::prefs.isInitialized) return
         runCatching {

@@ -183,7 +183,7 @@ internal fun QueueSelectionBar(
                     modifier = Modifier.padding(top = 4.dp),
                 )
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    BulkActionButton(SonoraIcons.Plus, stringResource(Res.string.queue_add_to_playlist), enabled) {
+                    BulkActionButton(SonoraIcons.Plus, stringResource(Res.string.queue_save_to_playlist), enabled) {
                         run { onAction(songs, QueueBulkAction.PLAYLIST) }
                     }
                     BulkActionButton(Icons.Rounded.Delete, stringResource(Res.string.queue_selection_remove), enabled) {

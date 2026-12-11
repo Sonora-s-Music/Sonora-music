@@ -80,6 +80,17 @@ class QueueHistoryDisplayTest {
     }
 
     @Test
+    fun `surviving row slots include now playing and hidden section headings`() {
+        val queue = listOf(song("old"), song("current"), song("album"), song("radio", QueueTier.AUTOPLAY))
+        val tracks = splitQueue(queue, 1, showHistory = true)
+        val slots = tracks.queueRowIndices()
+
+        assertEquals(1, slots[tracks.history.single().key])
+        assertEquals(5, slots[tracks.context.single().key])
+        assertEquals(7, slots[tracks.autoplay.single().key])
+    }
+
+    @Test
     fun `last current song leaves only enabled history selectable`() {
         val queue = listOf(song("old"), song("current"))
         assertEquals(listOf(0), splitQueue(queue, 1, true).rows.map { it.timelineIndex })

@@ -68,6 +68,7 @@ class SnapshotBackdrop internal constructor() : Backdrop {
     /** Lets the still go; until the next [capture] this draws nothing. */
     fun release() {
         image = null
+        handled = requests
         generation++
     }
 

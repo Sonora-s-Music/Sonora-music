@@ -215,6 +215,7 @@ func TestWebSocketFlow(t *testing.T) {
 			"videoId": "abc_song",
 			"title":   "Test Song",
 			"artist":  "Artist",
+			"addedByName": "Not the host",
 		},
 	}
 	if err := ws.WriteJSON(addControl); err != nil {
@@ -234,7 +235,11 @@ func TestWebSocketFlow(t *testing.T) {
 			qData, _ := f["queue"].(map[string]interface{})
 			items, _ := qData["items"].([]interface{})
 			if len(items) != 1 {
-				t.Errorf("Expected 1 item in queue, got %d", len(items))
+				t.Fatalf("Expected 1 item in queue, got %d", len(items))
+			}
+			track, _ := items[0].(map[string]interface{})
+			if track["addedByName"] != "Host" {
+				t.Errorf("Expected the authenticated member's name, got %v", track["addedByName"])
 			}
 			break
 		}

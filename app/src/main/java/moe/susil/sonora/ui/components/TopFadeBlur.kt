@@ -21,7 +21,6 @@ import dev.chrisbanes.haze.ExperimentalHazeApi
 import dev.chrisbanes.haze.HazeInputScale
 import dev.chrisbanes.haze.HazeProgressive
 import dev.chrisbanes.haze.HazeState
-import dev.chrisbanes.haze.hazeEffect
 import dev.chrisbanes.haze.materials.ExperimentalHazeMaterialsApi
 import dev.chrisbanes.haze.materials.HazeMaterials
 
@@ -37,6 +36,13 @@ private val FADE_RUN = 16.dp
  * whatever scrolls under the status bar reads as frosted rather than legible.
  */
 private val BLUR_MAX = 24.dp
+
+@OptIn(ExperimentalHazeApi::class)
+private val ScrollEdgeProgressive = HazeProgressive.verticalGradient(
+    easing = EaseInOut,
+    startIntensity = 1f,
+    endIntensity = 0f,
+)
 
 /**
  * Where down the strip it starts handing over to the page beneath, as a
@@ -82,6 +88,7 @@ fun TopFadeBlur(
     pageColor: Color,
     modifier: Modifier = Modifier,
 ) {
+    val glassPerformance by AppSettings.glassPerformance.collectAsStateWithLifecycle()
     Box(
         modifier = modifier
             .fillMaxWidth()
@@ -95,17 +102,13 @@ fun TopFadeBlur(
                 drawContent()
                 drawRect(FootFade, blendMode = BlendMode.DstIn)
             }
-            .hazeEffect(state = hazeState) {
+            .optimizedHazeEffect(state = hazeState) {
                 backgroundColor = pageColor
                 tints = emptyList()
                 blurRadius = BLUR_MAX
                 noiseFactor = 0f
-                inputScale = HazeInputScale.Fixed(0.33f)
-                progressive = HazeProgressive.verticalGradient(
-                    easing = EaseInOut,
-                    startIntensity = 1f,
-                    endIntensity = 0f,
-                )
+                if (glassPerformance) inputScale = HazeInputScale.Fixed(0.25f)
+                progressive = ScrollEdgeProgressive
             },
     )
 }

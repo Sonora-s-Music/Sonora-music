@@ -1,5 +1,7 @@
 package moe.susil.sonora.ui.screens
 
+import moe.susil.sonora.data.model.inPlaylistOrder
+
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -138,6 +140,7 @@ fun LibraryScreen(
     deviceItems: List<ShelfItem>,
     /** The big "Library" heading; the desktop's pages carry none. */
     showTitle: Boolean = true,
+    customPlaylistIds: List<String>? = null,
 ) {
     val pinnedPlaylists by AppUi.host.pinnedPlaylists.collectAsStateWithLifecycle()
     val onDevice = stringResource(Res.string.on_device)
@@ -222,14 +225,17 @@ fun LibraryScreen(
                     shelves.forEachIndexed { index, shelf ->
                         item(key = shelfKeys[index]) {
                             if (shelf.title == PLAYLISTS) {
-                                val pinnedFirst = remember(shelf, pinnedPlaylists) { shelf.pinnedFirst(pinnedPlaylists) }
+                                val displayed = remember(shelf, pinnedPlaylists, customPlaylistIds) {
+                                    if (customPlaylistIds == null) shelf.pinnedFirst(pinnedPlaylists)
+                                    else shelf.copy(items = shelf.items.inPlaylistOrder(customPlaylistIds))
+                                }
                                 PlaylistShelf(
-                                    shelf = pinnedFirst,
+                                    shelf = displayed,
                                     onItemClick = onShelfItemClick,
                                     onItemLongPress = onShelfItemLongPress,
                                     onNewPlaylist = onNewPlaylist,
                                     onImportSpotifyPlaylist = onImportSpotifyPlaylist,
-                                    onShowAll = { onShowAll(pinnedFirst) },
+                                    onShowAll = { onShowAll(displayed) },
                                     pinnedPlaylists = pinnedPlaylists,
                                 )
                             } else {
@@ -540,6 +546,7 @@ fun LibraryGridPage(
     onImportSpotifyPlaylist: (() -> Unit)? = null,
     downloadedIds: Set<String> = emptySet(),
     viewType: LibraryViewType = LibraryViewType.GRID,
+    customPlaylistIds: List<String>? = null,
 ) {
     // Re-read live rather than trusting [shelf] to already be sorted: this page
     // is opened from a snapshot (see `AppRoute.LibraryShowAll`), and a
@@ -564,8 +571,8 @@ fun LibraryGridPage(
     // Pinning wins over the default order, but an explicit sort is a stronger,
     // more deliberate signal than a pin and is left to reorder the whole grid,
     // pinned cards included.
-    val sortedShelf = remember(shelf, pinnedPlaylists, librarySort) {
-        shelf.pinnedFirst(pinnedPlaylists).sortedForLibrary(librarySort)
+    val sortedShelf = remember(shelf, pinnedPlaylists, librarySort, customPlaylistIds) {
+        shelf.inLibraryOrder(pinnedPlaylists, librarySort, customPlaylistIds)
     }
     val byChip = remember(sortedShelf, activeFilter, pinnedPlaylists, downloadedIds) {
         when (activeFilter) {
@@ -578,6 +585,7 @@ fun LibraryGridPage(
     val filteredItems = remember(byChip, query) { filterLibraryItems(byChip, query) }
 
     val showPinnedSections = isPlaylistsPage &&
+        customPlaylistIds == null &&
         librarySort == LibrarySort.DEFAULT &&
         query.isBlank() &&
         activeFilter == PlaylistFilterChip.ALL &&
@@ -916,6 +924,13 @@ private fun HomeShelf.pinnedFirst(pinned: List<String>): HomeShelf {
  * A card's title is all a Library shelf carries, so [LibrarySort.DEFAULT] is
  * the only option that isn't alphabetical — everything else sorts on it.
  */
+fun HomeShelf.inLibraryOrder(
+    pinned: List<String>,
+    sort: LibrarySort,
+    customPlaylistIds: List<String>?,
+): HomeShelf = if (customPlaylistIds == null) pinnedFirst(pinned).sortedForLibrary(sort)
+else copy(items = items.inPlaylistOrder(customPlaylistIds))
+
 private fun HomeShelf.sortedForLibrary(sort: LibrarySort): HomeShelf = when (sort) {
     LibrarySort.DEFAULT -> this
     LibrarySort.TITLE_ASC -> copy(items = items.sortedWith(compareBy(String.CASE_INSENSITIVE_ORDER) { it.title }))

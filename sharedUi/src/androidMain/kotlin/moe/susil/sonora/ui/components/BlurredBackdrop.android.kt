@@ -1,6 +1,9 @@
 package moe.susil.sonora.ui.components
 
 import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.Paint
+import android.graphics.Rect
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import coil3.compose.LocalPlatformContext
@@ -46,22 +49,30 @@ private object BackdropBlur : Transformation() {
         val top = (input.height * (1f - STRIP)).toInt().coerceIn(0, input.height - 1)
         val height = ((input.height - top) * WIDTH / input.width.toFloat()).toInt().coerceAtLeast(4)
         val software = if (input.config == Bitmap.Config.HARDWARE) input.copy(Bitmap.Config.ARGB_8888, false) else input
-        val strip = Bitmap.createBitmap(software, 0, top, software.width, software.height - top)
-        val small = Bitmap.createScaledBitmap(strip, WIDTH, height, true)
+        val small = Bitmap.createBitmap(WIDTH, height, Bitmap.Config.ARGB_8888)
+        Canvas(small).drawBitmap(
+            software,
+            Rect(0, top, software.width, software.height),
+            Rect(0, 0, WIDTH, height),
+            Paint(Paint.FILTER_BITMAP_FLAG),
+        )
         val pixels = IntArray(WIDTH * height)
+        val scratch = IntArray(maxOf(WIDTH, height))
         small.getPixels(pixels, 0, WIDTH, 0, 0, WIDTH, height)
         repeat(PASSES) {
-            boxBlur(pixels, WIDTH, height, RADIUS, horizontal = true)
-            boxBlur(pixels, WIDTH, height, RADIUS, horizontal = false)
+            boxBlur(pixels, WIDTH, height, RADIUS, scratch, horizontal = true)
+            boxBlur(pixels, WIDTH, height, RADIUS, scratch, horizontal = false)
         }
-        return Bitmap.createBitmap(pixels, WIDTH, height, Bitmap.Config.ARGB_8888)
+        small.setPixels(pixels, 0, WIDTH, 0, 0, WIDTH, height)
+        return small
     }
 
     /** One pass of a running-sum box blur along rows or columns, edges clamped. */
-    private fun boxBlur(pixels: IntArray, width: Int, height: Int, radius: Int, horizontal: Boolean) {
+    private fun boxBlur(
+        pixels: IntArray, width: Int, height: Int, radius: Int, line: IntArray, horizontal: Boolean,
+    ) {
         val lines = if (horizontal) height else width
         val length = if (horizontal) width else height
-        val line = IntArray(length)
         val window = radius * 2 + 1
         for (l in 0 until lines) {
             fun at(i: Int) = if (horizontal) l * width + i else i * width + l

@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.rememberUpdatedState
@@ -89,22 +90,26 @@ internal fun FrostedPlayerFrame(
     overlays: @Composable () -> Unit,
     content: @Composable () -> Unit,
 ) {
-    if (frost != null && !live) {
+    val stillFrost = frost?.takeUnless { live }
+    if (stillFrost != null) {
+        DisposableEffect(stillFrost) {
+            onDispose { stillFrost.release() }
+        }
         val open by rememberUpdatedState(overlayOpen)
-        LaunchedEffect(frost) {
+        LaunchedEffect(stillFrost) {
             snapshotFlow { open() }.collectLatest { up ->
                 if (up) {
-                    frost.capture()
+                    stillFrost.capture()
                 } else {
                     // Not until the last panel has played its way out.
                     delay(FROST_RELEASE_DELAY_MS)
-                    frost.release()
+                    stillFrost.release()
                 }
             }
         }
     }
     Box(modifier.fillMaxSize()) {
-        val source = if (frost != null) with(frost) { Modifier.frostSource() } else Modifier
+        val source = if (stillFrost != null) with(stillFrost) { Modifier.frostSource() } else Modifier
         Box(Modifier.fillMaxSize().then(source)) {
             CompositionLocalProvider(
                 LocalPlayerChrome provides chrome,
@@ -112,7 +117,7 @@ internal fun FrostedPlayerFrame(
                 content = content,
             )
         }
-        CompositionLocalProvider(LocalPlayerFrost provides frost?.takeIf { !live }) {
+        CompositionLocalProvider(LocalPlayerFrost provides stillFrost) {
             overlays()
         }
     }

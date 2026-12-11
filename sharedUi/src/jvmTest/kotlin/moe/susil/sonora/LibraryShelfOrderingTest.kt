@@ -2,6 +2,8 @@ package moe.susil.sonora
 
 import moe.susil.sonora.data.model.HomeShelf
 import moe.susil.sonora.data.model.ShelfItem
+import moe.susil.sonora.data.settings.LibrarySort
+import moe.susil.sonora.ui.screens.inLibraryOrder
 import org.junit.Assert.assertEquals
 import org.junit.Test
 
@@ -23,11 +25,7 @@ class LibraryShelfOrderingTest {
         val shelf = HomeShelf("Playlists", listOf(p1, p2, p3))
 
         val pinned = listOf("VL3")
-        val byId = shelf.items.filter { it.browseId != null }.associateBy { it.browseId }
-        val pinnedItems = pinned.mapNotNull { byId[it] }
-        val reordered = pinnedItems + shelf.items.filter { it !in pinnedItems.toSet() }
-
-        assertEquals(listOf(p3, p1, p2), reordered)
+        assertEquals(listOf(p3, p1, p2), shelf.inLibraryOrder(pinned, LibrarySort.DEFAULT, null).items)
     }
 
     @Test
@@ -36,11 +34,17 @@ class LibraryShelfOrderingTest {
         val p2 = item("VL2", "Jazz")
         val shelf = HomeShelf("Playlists", listOf(p1, p2))
 
-        val pinned = emptyList<String>()
-        val byId = shelf.items.filter { it.browseId != null }.associateBy { it.browseId }
-        val pinnedItems = pinned.mapNotNull { byId[it] }
-        val reordered = if (pinnedItems.isEmpty()) shelf.items else pinnedItems + shelf.items.filter { it !in pinnedItems.toSet() }
+        assertEquals(listOf(p1, p2), shelf.inLibraryOrder(emptyList(), LibrarySort.DEFAULT, null).items)
+    }
 
-        assertEquals(listOf(p1, p2), reordered)
+    @Test
+    fun `saved order takes precedence over title sorting and pins`() {
+        val a = item("VL1", "Albums")
+        val b = item("VL2", "B-sides")
+        val c = item("VL3", "Classics")
+        val shelf = HomeShelf("Playlists", listOf(a, b, c))
+
+        val sorted = shelf.inLibraryOrder(listOf("VL2"), LibrarySort.TITLE_ASC, listOf("VL3", "VL1"))
+        assertEquals(listOf(c, a, b), sorted.items)
     }
 }

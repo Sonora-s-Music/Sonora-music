@@ -155,6 +155,13 @@ object OfflinePlaylists {
         }
     }
 
+    fun replaceTracks(browseId: String, expected: List<Song>, updated: List<Song>): Boolean = synchronized(lock) {
+        val playlist = get(browseId) ?: return@synchronized false
+        if (playlist.isLiked || playlist.songs != expected) return@synchronized false
+        publish(_playlists.value.map { if (it.id == playlist.id) it.copy(songs = updated) else it })
+        true
+    }
+
     /** Liked is the app's, not the user's: it can't be renamed or deleted. */
     fun rename(browseId: String, title: String) {
         val id = browseId.removePrefix(PREFIX)

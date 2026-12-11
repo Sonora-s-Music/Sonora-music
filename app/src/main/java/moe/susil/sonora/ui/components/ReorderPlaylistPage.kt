@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -27,6 +28,7 @@ import androidx.compose.material.icons.rounded.VerticalAlignBottom
 import androidx.compose.material.icons.rounded.VerticalAlignTop
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -52,6 +54,8 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -59,9 +63,9 @@ import androidx.compose.ui.zIndex
 import coil3.compose.AsyncImage
 import moe.susil.sonora.R
 import moe.susil.sonora.data.model.ROW_ART_PX
+import moe.susil.sonora.data.model.ShelfItem
 import moe.susil.sonora.data.model.Song
 import moe.susil.sonora.data.model.UiState
-import moe.susil.sonora.data.model.UserPlaylist
 import moe.susil.sonora.data.model.artworkAt
 import moe.susil.sonora.ui.haptics.Haptic
 import moe.susil.sonora.ui.haptics.rememberHaptics
@@ -86,7 +90,8 @@ import moe.susil.sonora.ui.theme.ArtworkPalette
  */
 @Composable
 fun ReorderPlaylistPage(
-    playlist: UserPlaylist,
+    title: String,
+    syncsToYouTube: Boolean,
     entries: UiState<List<Song>>,
     saving: Boolean,
     palette: ArtworkPalette,
@@ -95,10 +100,17 @@ fun ReorderPlaylistPage(
     modifier: Modifier = Modifier,
     contentPadding: PaddingValues = PaddingValues(),
 ) {
-    BackHandler(onBack = onClose)
     val original = (entries as? UiState.Success)?.data.orEmpty()
     val order = remember(original) { mutableStateListOf<Song>().apply { addAll(original) } }
+    var selected by remember(original) { mutableStateOf(emptySet<String>()) }
+    var removalHistory by remember(original) { mutableStateOf(emptyList<List<IndexedValue<Song>>>()) }
     val changed = order.map { it.setVideoId } != original.map { it.setVideoId }
+    val close = {
+        if (!saving) {
+            if (selected.isNotEmpty()) selected = emptySet() else onClose()
+        }
+    }
+    BackHandler(onBack = close)
 
     Column(modifier.fillMaxSize().padding(top = topBarContentPadding())) {
         Row(
@@ -107,7 +119,7 @@ fun ReorderPlaylistPage(
                 .padding(start = 8.dp, end = 22.dp, bottom = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            IconButton(onClick = onClose) {
+            IconButton(onClick = close, enabled = !saving) {
                 Icon(
                     Icons.Rounded.Close,
                     contentDescription = stringResource(R.string.back),
@@ -116,12 +128,14 @@ fun ReorderPlaylistPage(
             }
             Column(Modifier.weight(1f)) {
                 Text(
-                    text = stringResource(R.string.reorder_songs),
+                    text = stringResource(R.string.edit_playlist),
                     style = MaterialTheme.typography.titleLarge,
                     color = palette.onBackground,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
                 )
                 Text(
-                    text = playlist.title,
+                    text = title,
                     style = MaterialTheme.typography.bodyMedium,
                     color = palette.onBackgroundVariant,
                     maxLines = 1,
@@ -133,6 +147,8 @@ fun ReorderPlaylistPage(
                     onClick = {
                         order.clear()
                         order.addAll(original)
+                        selected = emptySet()
+                        removalHistory = emptyList()
                     },
                 ) {
                     Text(
@@ -159,11 +175,48 @@ fun ReorderPlaylistPage(
                         modifier = Modifier.size(16.dp),
                     )
                 } else {
-                    Text(stringResource(R.string.save_order))
+                    Text(stringResource(if (syncsToYouTube) R.string.playlist_save_to_youtube_music else R.string.save_order))
                 }
             }
         }
         HorizontalDivider(thickness = 0.5.dp, color = palette.divider)
+
+        if (selected.isNotEmpty()) {
+            Row(
+                Modifier.fillMaxWidth().padding(horizontal = 16.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    stringResource(R.string.playlist_edit_selected, selected.size),
+                    color = palette.onBackground,
+                    modifier = Modifier.weight(1f),
+                )
+                TextButton(onClick = {
+                    removalHistory = removalHistory + listOf(order.withIndex().filter { it.value.setVideoId in selected })
+                    order.removeAll { it.setVideoId in selected }
+                    selected = emptySet()
+                }, enabled = !saving) {
+                    Text(stringResource(R.string.remove), color = palette.accent)
+                }
+            }
+        } else if (removalHistory.isNotEmpty()) {
+            Row(
+                Modifier.fillMaxWidth().padding(horizontal = 16.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    stringResource(R.string.playlist_edit_pending_removal, original.size - order.size),
+                    color = palette.onBackground,
+                    modifier = Modifier.weight(1f),
+                )
+                TextButton(onClick = {
+                    removalHistory.last().forEach { (index, song) -> order.add(index.coerceAtMost(order.size), song) }
+                    removalHistory = removalHistory.dropLast(1)
+                }, enabled = !saving) {
+                    Text(stringResource(R.string.playlist_edit_undo), color = palette.accent)
+                }
+            }
+        }
 
         when (entries) {
             UiState.Loading -> Box(
@@ -186,27 +239,79 @@ fun ReorderPlaylistPage(
                 modifier = Modifier.padding(horizontal = 22.dp, vertical = 24.dp),
             )
 
-            is UiState.Success -> ReorderableSongList(order, enabled = !saving, palette, contentPadding)
+            is UiState.Success -> ReorderablePlaylistList(
+                order = order,
+                keyOf = { it.setVideoId ?: it.videoId },
+                rowOf = { song -> ReorderListRow(song.title, song.artist, song.artworkAt(ROW_ART_PX), song) },
+                enabled = !saving,
+                palette = palette,
+                contentPadding = contentPadding,
+                selected = selected,
+                onToggle = { key -> selected = if (key in selected) selected - key else selected + key },
+            )
         }
     }
 }
 
+@Composable
+fun ReorderLibraryPlaylists(
+    playlists: List<ShelfItem>,
+    palette: ArtworkPalette,
+    contentPadding: PaddingValues,
+    onSave: (List<String>) -> Unit,
+    onClose: () -> Unit,
+) {
+    BackHandler(onBack = onClose)
+    val order = remember(playlists) { mutableStateListOf<ShelfItem>().apply { addAll(playlists) } }
+    Column(Modifier.fillMaxSize().background(palette.background).padding(top = topBarContentPadding())) {
+        Row(
+            Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, bottom = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                text = stringResource(R.string.edit_library_playlist_order),
+                style = MaterialTheme.typography.titleMedium,
+                color = palette.onBackground,
+                modifier = Modifier.weight(1f),
+            )
+            Button(onClick = { onSave(order.mapNotNull { it.browseId }) }) {
+                Text(stringResource(R.string.save))
+            }
+        }
+        HorizontalDivider(thickness = 0.5.dp, color = palette.divider)
+        ReorderablePlaylistList(
+            order = order,
+            keyOf = { requireNotNull(it.browseId) },
+            rowOf = { ReorderListRow(it.title, it.subtitle, it.thumbnailUrl) },
+            enabled = true,
+            palette = palette,
+            contentPadding = contentPadding,
+        )
+    }
+}
+
+private data class ReorderListRow(val title: String, val subtitle: String?, val artwork: String?, val song: Song? = null)
+
 /**
- * The drag itself, over a lazy list so a playlist of hundreds of tracks
+ * The drag itself, over a lazy list so a collection of hundreds of entries
  * doesn't compose all of them at once.
  *
- * The held row keeps two numbers: which entry it is ([held], by set-video-id)
- * and how far it is drawn from its own slot ([offset]). Each time its centre
+ * The held row keeps its entry key and the distance it is drawn from
+ * its slot. Each time its centre
  * crosses into a neighbour the two trade places in [order], and the offset is
  * reduced by exactly the distance its slot just moved, so the row stays under
  * the finger rather than jumping with the swap.
  */
 @Composable
-private fun ReorderableSongList(
-    order: MutableList<Song>,
+private fun <T> ReorderablePlaylistList(
+    order: MutableList<T>,
+    keyOf: (T) -> String,
+    rowOf: (T) -> ReorderListRow,
     enabled: Boolean,
     palette: ArtworkPalette,
     contentPadding: PaddingValues,
+    selected: Set<String> = emptySet(),
+    onToggle: ((String) -> Unit)? = null,
 ) {
     val listState = rememberLazyListState()
     var held by remember { mutableStateOf<String?>(null) }
@@ -222,7 +327,7 @@ private fun ReorderableSongList(
         val dragged = items.firstOrNull { it.key == key } ?: return
         val top = dragged.offset + offset
         val center = top + dragged.size / 2f
-        // Songs only: the footer after the last row is a list item too, and
+        // The footer after the last row is a list item too, and
         // carrying a row onto it would move it to an index past the end.
         val target = items.firstOrNull { item ->
             item.key != key && item.index < order.size &&
@@ -274,50 +379,69 @@ private fun ReorderableSongList(
     }
 
     val haptics = rememberHaptics()
-    LazyColumn(state = listState, modifier = Modifier.fillMaxSize(), contentPadding = contentPadding) {
-        itemsIndexed(order, key = { _, song -> song.setVideoId ?: song.videoId }) { index, song ->
-            val key = song.setVideoId ?: song.videoId
-            val dragging = held == key
-            val start: () -> Unit = {
-                haptics.play(Haptic.Tap)
-                held = key
-                offset = 0f
+    Box(Modifier.fillMaxSize()) {
+        LazyColumn(
+            state = listState,
+            modifier = Modifier.fillMaxSize().padding(end = PlaylistScrollbarWidth),
+            contentPadding = contentPadding,
+        ) {
+            itemsIndexed(order, key = { _, entry -> keyOf(entry) }) { index, entry ->
+                val key = keyOf(entry)
+                val row = rowOf(entry)
+                val dragging = held == key
+                val start: () -> Unit = {
+                    haptics.play(Haptic.Tap)
+                    held = key
+                    offset = 0f
+                }
+                val drag: (Float) -> Unit = { delta ->
+                    offset += delta
+                    settle()
+                }
+                ReorderRow(
+                    index = index,
+                    lastIndex = order.lastIndex,
+                    row = row,
+                    palette = palette,
+                    lifted = dragging,
+                    enabled = enabled && selected.isEmpty(),
+                    checked = key in selected,
+                    selectionEnabled = enabled && row.song?.setVideoId != null && held == null,
+                    onToggle = onToggle?.let { toggle -> { toggle(key) } },
+                    onMoveToTop = {
+                        val from = order.indexOfFirst { keyOf(it) == key }
+                        if (from > 0) {
+                            haptics.play(Haptic.Tap)
+                            order.add(0, order.removeAt(from))
+                        }
+                    },
+                    onMoveToBottom = {
+                        val from = order.indexOfFirst { keyOf(it) == key }
+                        if (from >= 0 && from < order.lastIndex) {
+                            haptics.play(Haptic.Tap)
+                            order.add(order.removeAt(from))
+                        }
+                    },
+                    onDragStart = start,
+                    onDrag = drag,
+                    onDragEnd = ::end,
+                    modifier = Modifier
+                        .zIndex(if (dragging) 1f else 0f)
+                        .graphicsLayer { translationY = if (dragging) offset else 0f }
+                        .then(if (dragging) Modifier else Modifier.animateItem(fadeInSpec = null, fadeOutSpec = null)),
+                )
             }
-            val drag: (Float) -> Unit = { delta ->
-                offset += delta
-                settle()
-            }
-            ReorderRow(
-                index = index,
-                lastIndex = order.lastIndex,
-                song = song,
-                palette = palette,
-                lifted = dragging,
-                enabled = enabled,
-                onMoveToTop = {
-                    val from = order.indexOfFirst { (it.setVideoId ?: it.videoId) == key }
-                    if (from > 0) {
-                        haptics.play(Haptic.Tap)
-                        order.add(0, order.removeAt(from))
-                    }
-                },
-                onMoveToBottom = {
-                    val from = order.indexOfFirst { (it.setVideoId ?: it.videoId) == key }
-                    if (from >= 0 && from < order.lastIndex) {
-                        haptics.play(Haptic.Tap)
-                        order.add(order.removeAt(from))
-                    }
-                },
-                onDragStart = start,
-                onDrag = drag,
-                onDragEnd = ::end,
-                modifier = Modifier
-                    .zIndex(if (dragging) 1f else 0f)
-                    .graphicsLayer { translationY = if (dragging) offset else 0f }
-                    .then(if (dragging) Modifier else Modifier.animateItem(fadeInSpec = null, fadeOutSpec = null)),
+            item(key = "reorder-footer") { Spacer(Modifier.height(24.dp)) }
+        }
+        if (held == null) {
+            PlaylistScrollbar(
+                state = listState,
+                color = palette.onBackground,
+                accent = palette.accent,
+                modifier = Modifier.align(Alignment.CenterEnd).fillMaxHeight()
+                    .padding(bottom = contentPadding.calculateBottomPadding()),
             )
         }
-        item(key = "reorder-footer") { Spacer(Modifier.height(24.dp)) }
     }
 }
 
@@ -325,10 +449,13 @@ private fun ReorderableSongList(
 private fun ReorderRow(
     index: Int,
     lastIndex: Int,
-    song: Song,
+    row: ReorderListRow,
     palette: ArtworkPalette,
     lifted: Boolean,
     enabled: Boolean,
+    checked: Boolean,
+    selectionEnabled: Boolean,
+    onToggle: (() -> Unit)?,
     onMoveToTop: () -> Unit,
     onMoveToBottom: () -> Unit,
     onDragStart: () -> Unit,
@@ -360,6 +487,14 @@ private fun ReorderRow(
             .padding(start = 14.dp, end = 6.dp, top = 8.dp, bottom = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
+        if (onToggle != null) {
+            Checkbox(
+                checked = checked,
+                onCheckedChange = { onToggle() },
+                enabled = selectionEnabled,
+                modifier = Modifier.semantics { contentDescription = row.title },
+            )
+        }
         Text(
             text = "${index + 1}",
             style = MaterialTheme.typography.labelMedium,
@@ -369,7 +504,7 @@ private fun ReorderRow(
         )
         Spacer(Modifier.width(6.dp))
         AsyncImage(
-            model = song.artworkAt(ROW_ART_PX),
+            model = row.artwork,
             contentDescription = null,
             modifier = Modifier
                 .size(44.dp)
@@ -379,18 +514,20 @@ private fun ReorderRow(
         )
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
-            ExplicitSongTitle(
-                song = song,
-                style = MaterialTheme.typography.bodyLarge,
-                color = palette.onBackground,
-            )
-            Text(
-                text = song.artist,
-                style = MaterialTheme.typography.bodyMedium,
-                color = palette.onBackgroundVariant,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
+            if (row.song != null) {
+                ExplicitSongTitle(row.song, style = MaterialTheme.typography.bodyLarge, color = palette.onBackground)
+            } else {
+                Text(row.title, color = palette.onBackground, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+            row.subtitle?.let { subtitle ->
+                Text(
+                    text = subtitle,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = palette.onBackgroundVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
         }
         IconButton(
             onClick = onMoveToTop,

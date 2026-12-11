@@ -288,6 +288,7 @@
     <string name="queue_selected_count">%1$d selected</string>
     <string name="queue_added_by">Added by %1$s</string>
     <string name="queue_host_controls_playback">Host controls playback</string>
+    <string name="queue_save_to_playlist">Save to playlist</string>
     <string name="queue_select_all">Select all</string>
     <string name="queue_select">Select</string>
     <string name="queue_close_selection">Close selection mode</string>

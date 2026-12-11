@@ -7,6 +7,7 @@ import android.content.SharedPreferences
 import android.net.ConnectivityManager
 import android.net.Network
 import android.net.NetworkCapabilities
+import java.security.MessageDigest
 import androidx.media3.common.Player
 import moe.susil.sonora.BuildConfig
 import moe.susil.sonora.auth.AuthStore
@@ -21,6 +22,8 @@ import moe.susil.sonora.playback.EqualizerPreset
 import moe.susil.sonora.ui.player.AutoMixArtworkPreferences
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import org.json.JSONArray
+import org.json.JSONObject
 
 
 /**
@@ -746,6 +749,9 @@ object AppSettings {
     val downloadedMusicViewType = MutableStateFlow(LibraryViewType.LIST)
     /** Layout used by the Recents shelf on Play; compact tracks are the default. */
     val librarySort = MutableStateFlow(LibrarySort.DEFAULT)
+    data class PlaylistOrderPreference(val ids: List<String>, val enabled: Boolean)
+    private val _playlistOrders = MutableStateFlow<Map<String, PlaylistOrderPreference>>(emptyMap())
+    val playlistOrders = _playlistOrders.asStateFlow()
     val playlistsViewType = MutableStateFlow(LibraryViewType.GRID)
 
     /**
@@ -1211,6 +1217,7 @@ object AppSettings {
         librarySort.value = prefs.getString(KEY_LIBRARY_SORT, null)
             ?.let { saved -> LibrarySort.entries.firstOrNull { it.name == saved } }
             ?: LibrarySort.DEFAULT
+        _playlistOrders.value = readPlaylistOrders()
         playlistsViewType.value = readLibraryViewType(KEY_PLAYLISTS_VIEW_TYPE, LibraryViewType.GRID)
         detailSongSorts.value = readDetailSongSorts()
         localMusicFolderUri.value = prefs.getString(KEY_LOCAL_MUSIC_FOLDER_URI, "").orEmpty()
@@ -2170,6 +2177,35 @@ object AppSettings {
         prefs.edit().putString(KEY_LIBRARY_SORT, value.name).apply()
     }
 
+    fun setPlaylistOrder(scope: String, ids: List<String>, enabled: Boolean) {
+        val updated = _playlistOrders.value + (scope to PlaylistOrderPreference(ids.distinct(), enabled))
+        val encoded = JSONObject()
+        updated.forEach { (key, order) ->
+            encoded.put(key, JSONObject().put("ids", JSONArray(order.ids)).put("enabled", order.enabled))
+        }
+        prefs.edit().putString(KEY_PLAYLIST_ORDERS, encoded.toString()).apply()
+        _playlistOrders.value = updated
+    }
+
+    fun playlistOrderProfileKey(accountId: String, profileId: String): String =
+        MessageDigest.getInstance("SHA-256")
+            .digest("${accountId.length}:$accountId$profileId".toByteArray())
+            .joinToString("") { "%02x".format(it) }
+
+    private fun readPlaylistOrders(): Map<String, PlaylistOrderPreference> = runCatching {
+        val stored = JSONObject(prefs.getString(KEY_PLAYLIST_ORDERS, null) ?: return emptyMap())
+        buildMap {
+            for (scope in stored.keys()) {
+                val entry = stored.optJSONObject(scope) ?: continue
+                val ids = entry.optJSONArray("ids") ?: continue
+                put(scope, PlaylistOrderPreference(
+                    ids = (0 until ids.length()).mapNotNull { ids.optString(it).takeIf(String::isNotBlank) }.distinct(),
+                    enabled = entry.optBoolean("enabled"),
+                ))
+            }
+        }
+    }.getOrDefault(emptyMap())
+
     fun setPlaylistsViewType(value: LibraryViewType) {
         playlistsViewType.value = value
         prefs.edit().putString(KEY_PLAYLISTS_VIEW_TYPE, value.name).apply()
@@ -2548,6 +2584,7 @@ object AppSettings {
     private const val KEY_LOCAL_MUSIC_SORT = "local_music_sort"
     private const val KEY_DOWNLOADED_MUSIC_SORT = "downloaded_music_sort"
     private const val KEY_LIBRARY_SORT = "library_sort"
+    private const val KEY_PLAYLIST_ORDERS = "playlist_collection_orders"
     private const val KEY_PLAYLISTS_VIEW_TYPE = "playlists_view_type"
     private const val KEY_DETAIL_SONG_SORTS = "detail_song_sorts"
     private const val KEY_LOCAL_MUSIC_VIEW_TYPE = "local_music_view_type"

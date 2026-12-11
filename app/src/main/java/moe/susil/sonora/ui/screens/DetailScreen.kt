@@ -1,6 +1,8 @@
 package moe.susil.sonora.ui.screens
 
 import moe.susil.sonora.ui.components.trackArtSize
+import moe.susil.sonora.ui.components.PlaylistScrollbar
+import moe.susil.sonora.ui.components.PlaylistScrollbarWidth
 import android.os.Build
 import moe.susil.sonora.R
 
@@ -65,10 +67,10 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Check
 import moe.susil.sonora.data.model.LibraryState
-import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.GraphicEq
+import androidx.compose.material.icons.rounded.MyLocation
 import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.Favorite
@@ -87,6 +89,7 @@ import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -324,6 +327,7 @@ private fun String.looksLikeCredit() = CREDIT_SEPARATOR.containsMatchIn(this)
  * either is re-blurred while the page scrolls.
  */
 @Composable
+@OptIn(ExperimentalFoundationApi::class)
 fun DetailScreen(
     page: DetailPage,
     currentSong: Song?,
@@ -383,10 +387,11 @@ fun DetailScreen(
      */
     songSort: SongSort = SongSort.DEFAULT,
     onClearSort: (() -> Unit)? = null,
+    onOpenSort: (() -> Unit)? = null,
+    onEditPlaylist: (() -> Unit)? = null,
     onDownloadPlaylist: (() -> Unit)? = null,
     isPlaylistDownloaded: Boolean = false,
     isPlaylistDownloading: Boolean = false,
-    onShareCanvas: (() -> Unit)? = null,
     canEditDescription: Boolean = false,
     onSaveDescription: ((String, (Boolean) -> Unit) -> Unit)? = null,
     /**
@@ -504,6 +509,31 @@ fun DetailScreen(
     // list. When no filter is active, matches contains the full running order
     // and plays the complete release/playlist from the tapped position.
     val queue = remember(matches) { matches.map { it.value } }
+    val playingIndex = remember(isPlaylist, songs, currentSong) {
+        if (!isPlaylist || currentSong == null) -1 else songs.indexOfFirst(playingRowMatcher(songs, currentSong))
+    }
+    val playingPosition = remember(matches, playingIndex) { matches.indexOfFirst { it.index == playingIndex } }
+    val playingKey = matches.getOrNull(playingPosition)?.let { "${it.index}_${it.value.videoId}" }
+    val playingVisible by remember(listState, playingKey) {
+        derivedStateOf {
+            val layout = listState.layoutInfo
+            val bar = layout.visibleItemsInfo.firstOrNull { it.key == "playlist-tracks" }
+            val row = layout.visibleItemsInfo.firstOrNull { it.key == playingKey }
+            val start = maxOf(layout.viewportStartOffset, bar?.let { it.offset + it.size } ?: 0)
+            row != null && row.offset >= start &&
+                row.offset + row.size <= layout.viewportEndOffset - layout.afterContentPadding
+        }
+    }
+    var jumpRequested by remember(page.browseId) { mutableStateOf(false) }
+    LaunchedEffect(jumpRequested, playingPosition) {
+        if (!jumpRequested) return@LaunchedEffect
+        if (playingPosition >= 0) {
+            val barHeight = listState.layoutInfo.visibleItemsInfo.firstOrNull { it.key == "playlist-tracks" }?.size ?: 0
+            // The cover and pinned bar are the only items before playlist track rows.
+            listState.requestScrollToItem(playingPosition + 2, -barHeight)
+        }
+        jumpRequested = false
+    }
     val suggested = remember(page.suggestedSongs, query) {
         page.suggestedSongs.matching(query).map { it.value }
     }
@@ -566,7 +596,9 @@ fun DetailScreen(
     LaunchedEffect(searching) {
         if (searching) {
             focusSearch = true
-            listState.animateScrollToItem(SEARCH_ITEM_INDEX, -searchStop)
+            if (!isPlaylist || listState.firstVisibleItemIndex < SEARCH_ITEM_INDEX) {
+                listState.animateScrollToItem(SEARCH_ITEM_INDEX, if (isPlaylist) 0 else -searchStop)
+            }
         } else {
             query = ""
         }
@@ -639,7 +671,7 @@ fun DetailScreen(
                     reorder(palette)
                 } else LazyColumn(
                     state = listState,
-                    modifier = Modifier.fillMaxSize(),
+                    modifier = Modifier.fillMaxSize().padding(top = if (isPlaylist) topBarContentPadding() else 0.dp),
                     // The artist photo runs edge-to-edge up under the glass bar;
                     // a release header clears the bar itself, see [ReleaseHeader].
                     contentPadding = PaddingValues(bottom = contentPadding.calculateBottomPadding()),
@@ -667,12 +699,83 @@ fun DetailScreen(
                         onDownloadPlaylist = if (isPlaylist) onDownloadPlaylist else null,
                         isPlaylistDownloaded = isPlaylistDownloaded,
                         isPlaylistDownloading = isPlaylistDownloading,
-                        onShareCanvas = if (isPlaylist) onShareCanvas else null,
                     )
                 }
             }
 
-            if (searching) {
+            if (isPlaylist && page.songs is UiState.Success && (rawSongs.isNotEmpty() || onEditPlaylist != null)) {
+                stickyHeader(key = "playlist-tracks") {
+                    Column(Modifier.fillMaxWidth().background(pageColor)) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth().padding(start = PAGE_GUTTER, end = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(
+                                text = stringResource(R.string.playlist_tracks),
+                                style = MaterialTheme.typography.titleMedium,
+                                color = palette.onBackground,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f).semantics { heading() },
+                            )
+                            if (playingIndex >= 0 && !playingVisible) {
+                                IconButton(onClick = {
+                                    if (playingPosition < 0) query = ""
+                                    jumpRequested = true
+                                }) {
+                                    Icon(
+                                        Icons.Rounded.MyLocation,
+                                        stringResource(R.string.jump_to_playing_song),
+                                        tint = palette.accent,
+                                    )
+                                }
+                            }
+                            if (rawSongs.isNotEmpty()) {
+                                IconButton(onClick = { onSearchingChange(!searching) }) {
+                                    Icon(
+                                        if (searching) Icons.Rounded.Close else SonoraIcons.Search,
+                                        stringResource(if (searching) R.string.close_search else R.string.search_this_list),
+                                        tint = palette.onBackground,
+                                    )
+                                }
+                                if (onOpenSort != null) {
+                                    IconButton(onClick = onOpenSort) {
+                                        Icon(
+                                            Icons.AutoMirrored.Rounded.Sort,
+                                            stringResource(R.string.sort_songs),
+                                            tint = if (songSort == SongSort.DEFAULT) palette.onBackground else palette.accent,
+                                        )
+                                    }
+                                }
+                            }
+                            if (onEditPlaylist != null) {
+                                IconButton(onClick = onEditPlaylist) {
+                                    Icon(SfIcons.Pencil, stringResource(R.string.edit_playlist), tint = palette.onBackground)
+                                }
+                            }
+                        }
+                        if (songSort != SongSort.DEFAULT && onClearSort != null) {
+                            ActiveSortChip(songSort, palette, onClearSort)
+                        }
+                        if (searching) {
+                            DetailSearchField(
+                                query = query,
+                                onQueryChange = { query = it },
+                                onClose = closeSearch,
+                                autoFocus = focusSearch,
+                                onFocused = { focusSearch = false },
+                                palette = palette,
+                                type = page.type,
+                                matchedCount = matches.size,
+                                totalCount = songs.size,
+                            )
+                        }
+                        HorizontalDivider(thickness = 0.5.dp, color = palette.divider)
+                    }
+                }
+            }
+
+            if (searching && !isPlaylist) {
                 item(key = "search") {
                     DetailSearchField(
                         query = query,
@@ -688,7 +791,7 @@ fun DetailScreen(
                 }
             }
 
-            if (folder == null && !isArtist && songSort != SongSort.DEFAULT && rawSongs.isNotEmpty()) {
+            if (folder == null && !isArtist && !isPlaylist && songSort != SongSort.DEFAULT && rawSongs.isNotEmpty()) {
                 item(key = "active-sort") {
                     ActiveSortChip(
                         sort = songSort,
@@ -873,15 +976,6 @@ fun DetailScreen(
                     // numbers those rows instead, and so does this.
                     val numbered = page.type == BrowseType.ALBUM
                     val isCurrentRow = playingRowMatcher(queue, currentSong)
-                    if (isPlaylist && matches.isNotEmpty()) {
-                        item(key = "playlist-songs") {
-                            SectionHeading(
-                                title = stringResource(R.string.songs),
-                                palette = palette,
-                                topPadding = 4.dp,
-                            )
-                        }
-                    }
                     if (isPlaylist && state.data.isEmpty()) {
                         item(key = "empty-playlist") {
                             MessageState(stringResource(R.string.no_tracks_here))
@@ -896,7 +990,7 @@ fun DetailScreen(
                         key = { _, entry -> "${entry.index}_${entry.value.videoId}" },
                     ) { position, entry ->
                         val song = entry.value
-                        val isCurrent = isCurrentRow(song)
+                        val isCurrent = if (isPlaylist) position == playingPosition else isCurrentRow(song)
                         SongRow(
                             song = if (numbered || song.thumbnailUrl != null || page.thumbnailUrl == null) {
                                 song
@@ -906,7 +1000,9 @@ fun DetailScreen(
                             onClick = {
                                 onSongClick(queue, position)
                             },
-                            modifier = if (isPlaylist) Modifier.padding(vertical = 2.dp) else Modifier,
+                            modifier = if (isPlaylist) Modifier.padding(
+                                end = PlaylistScrollbarWidth, top = 2.dp, bottom = 2.dp,
+                            ) else Modifier,
                             onLongPress = { onSongLongPress(song) },
                             onSwipeToQueue = { onSongSwipe(song) },
                             rowBackground = Color.Transparent,
@@ -1026,6 +1122,18 @@ fun DetailScreen(
             if (isArtist) aboutItem()
         }
 
+                if (reorder == null && isPlaylist && matches.isNotEmpty()) {
+                    PlaylistScrollbar(
+                        state = listState,
+                        color = palette.onBackground,
+                        accent = palette.accent,
+                        modifier = Modifier.align(Alignment.CenterEnd).fillMaxHeight().padding(
+                            top = topBarContentPadding() + 48.dp,
+                            bottom = contentPadding.calculateBottomPadding(),
+                        ),
+                    )
+                }
+
                 if (folder != null && folderState != null && folderState.selecting) {
                     LocalFolderSelectionBar(
                         folder = folder,
@@ -1086,7 +1194,6 @@ private fun ReleaseHeader(
     onDownloadPlaylist: (() -> Unit)? = null,
     isPlaylistDownloaded: Boolean = false,
     isPlaylistDownloading: Boolean = false,
-    onShareCanvas: (() -> Unit)? = null,
 ) {
     val (credit, meta) = page.headerLines(songs.size, songs.playtime())
     // Every row on a release carries the same credit — see [pageCredit] — so
@@ -1237,7 +1344,7 @@ private fun ReleaseHeader(
     Column(
         modifier = Modifier.fillMaxWidth()
             .padding(
-                top = if (bleed) 0.dp else topBarContentPadding(),
+                top = if (bleed || isPlaylist) 0.dp else topBarContentPadding(),
                 bottom = if (isPlaylist) 10.dp else 18.dp,
             ),
         horizontalAlignment = Alignment.CenterHorizontally,
@@ -1376,41 +1483,25 @@ private fun ReleaseHeader(
                 onEdit = { onEditDescription?.invoke() },
             )
         }
-        if (isPlaylist && songs.isNotEmpty() && (onDownloadPlaylist != null || onShareCanvas != null)) {
+        if (isPlaylist && songs.isNotEmpty() && onDownloadPlaylist != null) {
             Spacer(Modifier.height(10.dp))
-            Row(
-                modifier = Modifier.padding(horizontal = HEADER_GUTTER),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                onDownloadPlaylist?.let { download ->
-                    HeaderUtilityChip(
-                        icon = when {
-                            isPlaylistDownloading -> null
-                            isPlaylistDownloaded -> Icons.Rounded.Check
-                            else -> Icons.Rounded.Download
-                        },
-                        loading = isPlaylistDownloading,
-                        label = stringResource(
-                            when {
-                                isPlaylistDownloading -> R.string.downloading
-                                isPlaylistDownloaded -> R.string.downloaded
-                                else -> R.string.download_all
-                            },
-                        ),
-                        tint = if (isPlaylistDownloaded) palette.accent else palette.onBackground,
-                        onClick = download,
-                    )
-                }
-                onShareCanvas?.let { canvasAction ->
-                    HeaderUtilityChip(
-                        icon = Icons.Rounded.AutoAwesome,
-                        label = stringResource(R.string.canvas_action),
-                        tint = palette.onBackground,
-                        onClick = canvasAction,
-                    )
-                }
-            }
+            HeaderUtilityChip(
+                icon = when {
+                    isPlaylistDownloading -> null
+                    isPlaylistDownloaded -> Icons.Rounded.Check
+                    else -> Icons.Rounded.Download
+                },
+                loading = isPlaylistDownloading,
+                label = stringResource(
+                    when {
+                        isPlaylistDownloading -> R.string.downloading
+                        isPlaylistDownloaded -> R.string.downloaded
+                        else -> R.string.download_all
+                    },
+                ),
+                tint = if (isPlaylistDownloaded) palette.accent else palette.onBackground,
+                onClick = onDownloadPlaylist,
+            )
         }
     }
 }
@@ -2199,13 +2290,22 @@ private fun PageBackground(
     val softenFoot = canvas == null && !reduceDynamicBlur &&
         Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
     val art = heroUrl ?: page.thumbnailUrl.artworkAt(HEADER_ART_PX)
+    val artHeightPx = with(LocalDensity.current) { artHeight.toPx() }
+    val artVisible by remember(listState, artHeightPx) {
+        derivedStateOf {
+            listState.firstVisibleItemIndex == 0 && listState.firstVisibleItemScrollOffset < artHeightPx
+        }
+    }
 
     Box(modifier.clipToBounds()) {
         Box(
             Modifier
                 .fillMaxWidth()
                 .height(artHeight)
-                .offset { IntOffset(0, listState.headerTop(artHeight.toPx()).roundToInt()) },
+                .then(
+                    if (canvas == null) Modifier.graphicsLayer { translationY = listState.headerTop(artHeightPx) }
+                    else Modifier.offset { IntOffset(0, listState.headerTop(artHeightPx).roundToInt()) },
+                ),
         ) {
             AsyncImage(
                 model = art,
@@ -2217,13 +2317,12 @@ private fun PageBackground(
             )
 
             // Above the still art but below the scrim, so the scrim that
-            // settles the header into the page still sits over it. Always
-            // running: unlike the player's sleeve there is no transport here
-            // to follow, and the page is only up while it's being read.
+            // settles the header into the page still sits over it. The clip
+            // plays without a transport while the hero is visible.
             canvas?.let { clip ->
                 CanvasArtworkPlayer(
                     canvas = clip,
-                    isPlaying = true,
+                    isPlaying = artVisible,
                     modifier = Modifier.matchParentSize(),
                 )
             }
@@ -2232,7 +2331,7 @@ private fun PageBackground(
             // picture loses its detail before it loses its colour — a merge
             // rather than a fade to a flat tint. The same request as the sharp
             // copy, so it is a memory-cache hit and lands on the same frame.
-            if (softenFoot) {
+            if (softenFoot && artVisible && art != null) {
                 AsyncImage(
                     model = art,
                     contentDescription = null,

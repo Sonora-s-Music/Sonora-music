@@ -4,6 +4,8 @@ import moe.susil.sonora.data.model.Song
 import moe.susil.sonora.data.spotify.LocalPlaylistStore
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
@@ -44,5 +46,15 @@ class LocalPlaylistRemoveSongTest {
         val playlist = save("a", "b")
         LocalPlaylistStore.removeSong(playlist.browseId, song("z"))
         assertEquals(listOf("a", "b"), idsOf(playlist.browseId))
+    }
+
+    @Test
+    fun `saving a draft removes one duplicate and keeps the requested order`() {
+        val playlist = save("a", "b", "a", "c")
+        val (first, second, _, last) = playlist.songs
+        assertTrue(LocalPlaylistStore.replaceTracks(playlist.browseId, playlist.songs, listOf(last, first, second)))
+        assertEquals(listOf("c", "a", "b"), idsOf(playlist.browseId))
+        assertFalse(LocalPlaylistStore.replaceTracks(playlist.browseId, playlist.songs, listOf(second)))
+        assertEquals(listOf("c", "a", "b"), idsOf(playlist.browseId))
     }
 }

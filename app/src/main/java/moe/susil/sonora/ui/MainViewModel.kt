@@ -1475,50 +1475,130 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    /**
-     * The playlist's entries as they stand on YouTube, for the reorder page —
-     * see [YtMusicRepository.playlistEntries] for why not the open page's list.
-     */
-    fun loadPlaylistEntries(playlist: UserPlaylist, onResult: (Result<List<Song>>) -> Unit) {
-        if (!requireSignIn()) return onResult(Result.failure(IllegalStateException("signed out")))
+    fun loadPlaylistEntries(browseId: String, onResult: (Result<List<Song>>) -> Unit) {
+        localPlaylistTracks(browseId)?.let { songs ->
+            return onResult(Result.success(songs.withEditorIds()))
+        }
+        if (!canEditRemotePlaylist(browseId)) {
+            return onResult(Result.failure(IllegalStateException("Playlist is not editable")))
+        }
         viewModelScope.launch {
-            onResult(YtMusicRepository.playlistEntries(playlist.browseId))
+            onResult(YtMusicRepository.playlistEntries(browseId))
+        }
+    }
+
+    private fun localPlaylistTracks(browseId: String): List<Song>? = when {
+        browseId.startsWith("local:playlist:") ->
+            moe.susil.sonora.data.spotify.LocalPlaylistStore.getPlaylist(browseId)?.songs
+        OfflinePlaylists.isOfflinePlaylist(browseId) && !OfflinePlaylists.isLikedPage(browseId) ->
+            OfflinePlaylists.get(browseId)?.songs
+        else -> null
+    }
+
+    // These IDs only exist in the editor. Imported playlists can have duplicate video IDs.
+    private fun List<Song>.withEditorIds(): List<Song> =
+        mapIndexed { index, song -> song.copy(setVideoId = index.toString()) }
+
+    private fun canEditRemotePlaylist(browseId: String): Boolean =
+        _signedIn.value && _playlistOwned.value[browseId] == true &&
+            browseId.startsWith("VL") && InnertubeParser.isEditablePlaylistId(browseId)
+
+    private fun showEditedPlaylistTracks(browseId: String, tracks: List<Song>) {
+        _detailStack.value = _detailStack.value.map { page ->
+            if (page.browseId != browseId) page else page.copy(
+                songs = UiState.Success(tracks.withArtwork(page.thumbnailUrl)),
+                playlistTrackCount = tracks.size,
+                continuation = null,
+            )
         }
     }
 
     /**
-     * Saves a new running order for [playlist], sent as the fewest moves that
-     * get from [original] to [reordered], and puts the open page — if this
-     * playlist's is — into that order straight away rather than after a
-     * re-fetch the feed may answer with the old order.
+     * Saves the remaining entries in their edited order. Move them before
+     * deleting anything, so a reorder failure leaves removals uncommitted.
      */
-    fun reorderPlaylist(
-        playlist: UserPlaylist,
+    fun savePlaylistEdits(
+        browseId: String,
         original: List<Song>,
         reordered: List<Song>,
         onResult: (Boolean) -> Unit = {},
     ) {
-        if (!requireSignIn()) return onResult(false)
-        viewModelScope.launch {
-            YtMusicRepository.reorderPlaylist(
-                playlist.playlistId,
-                current = original.mapNotNull { it.setVideoId },
-                target = reordered.mapNotNull { it.setVideoId },
-            ).fold(
-                onSuccess = {
-                    libraryStale = true
-                    _detailStack.value = _detailStack.value.map { page ->
-                        if (page.browseId != playlist.browseId || page.songs !is UiState.Success) {
-                            page
-                        } else {
-                            page.copy(songs = UiState.Success(reordered.withArtwork(page.thumbnailUrl)))
-                        }
-                    }
-                    onResult(true)
-                },
-                onFailure = { onResult(false) },
-            )
+        localPlaylistTracks(browseId)?.let { current ->
+            if (current.withEditorIds() != original) return onResult(false)
+            val tracks = reordered.mapNotNull { song -> song.setVideoId?.toIntOrNull()?.let(current::getOrNull) }
+            if (tracks.size != reordered.size) return onResult(false)
+            val saved = if (OfflinePlaylists.isOfflinePlaylist(browseId)) {
+                OfflinePlaylists.replaceTracks(browseId, current, tracks)
+            } else {
+                moe.susil.sonora.data.spotify.LocalPlaylistStore.replaceTracks(browseId, current, tracks)
+            }
+            if (saved) reloadLocalDetail(browseId)
+            return onResult(saved)
         }
+        if (!canEditRemotePlaylist(browseId)) return onResult(false)
+        val playlistId = browseId.removePrefix("VL")
+        val listener = listenerKey()
+        viewModelScope.launch {
+            val current = YtMusicRepository.playlistEntries(browseId).getOrNull()
+                ?: return@launch onResult(false)
+            if (listener != listenerKey()) return@launch onResult(false)
+            val originalIds = original.mapNotNull { it.setVideoId }.toSet()
+            val currentIds = current.mapNotNull { it.setVideoId }
+            val currentIdSet = currentIds.toSet()
+            val keptIds = reordered.mapNotNull { it.setVideoId }
+            val keptIdSet = keptIds.toSet()
+            // A retry can encounter already-deleted entries. Never overwrite additions
+            // or resurrect kept tracks deleted from another client during the edit.
+            if (!originalIds.containsAll(currentIds) || !currentIdSet.containsAll(keptIds)) {
+                return@launch onResult(false)
+            }
+            val keptOrder = keptIds.iterator()
+            val target = currentIds.map { if (it in keptIdSet) keptOrder.next() else it }
+            if (target != currentIds && YtMusicRepository.reorderPlaylist(
+                    playlistId, current = currentIds, target = target,
+                ).isFailure
+            ) {
+                if (listener == listenerKey()) reloadRemoteDetail(browseId)
+                return@launch onResult(false)
+            }
+
+            val removals = current.mapNotNull { song ->
+                song.setVideoId?.takeUnless { it in keptIdSet }?.let { it to song.videoId }
+            }
+            for (batch in removals.chunked(50)) {
+                if (listener != listenerKey()) return@launch onResult(false)
+                if (YtMusicRepository.removeFromPlaylist(playlistId, batch).isFailure) {
+                    if (listener == listenerKey()) reloadRemoteDetail(browseId)
+                    return@launch onResult(false)
+                }
+            }
+            if (listener != listenerKey()) return@launch onResult(false)
+            // A successful edit response can precede the updated playlist. Read it back
+            // before presenting the requested order as the saved YouTube Music order.
+            val confirmed = if (currentIds == keptIds) current else
+                confirmYouTubePlaylistOrder(browseId, keptIds, listener)
+            if (confirmed == null || listener != listenerKey()) {
+                if (listener == listenerKey()) reloadRemoteDetail(browseId)
+                return@launch onResult(false)
+            }
+            libraryStale = true
+            showEditedPlaylistTracks(browseId, confirmed)
+            onResult(true)
+        }
+    }
+
+    private suspend fun confirmYouTubePlaylistOrder(
+        browseId: String,
+        expected: List<String>,
+        listener: String?,
+    ): List<Song>? {
+        for (wait in listOf(0L, 400L, 1_000L)) {
+            if (wait > 0) delay(wait)
+            if (listener != listenerKey()) return null
+            val observed = YtMusicRepository.playlistEntries(browseId).getOrNull() ?: continue
+            if (observed.map { it.setVideoId } == expected) return observed
+        }
+        return null
     }
 
     fun deletePlaylist(playlist: UserPlaylist) {

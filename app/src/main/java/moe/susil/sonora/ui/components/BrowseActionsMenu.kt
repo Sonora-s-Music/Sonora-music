@@ -279,7 +279,7 @@ fun BrowseActionsMenu(
                 }
             }
             onReorder?.let {
-                ActionRow(SfIcons.Reorder, stringResource(R.string.reorder_songs), onClick = it)
+                ActionRow(SfIcons.Reorder, stringResource(R.string.edit_playlist), onClick = it)
             }
             if (onDelete != null) {
                 if (confirmingDelete) {

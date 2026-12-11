@@ -78,7 +78,6 @@ data class Song(
      * and persistence.
      */
     val queueEntryId: String? = null,
-    val queueAddedByName: String? = null,
     /**
      * The seed title of an explicitly started radio queue. Every item in that
      * queue carries the same value, so the player can keep naming the station
@@ -150,6 +149,8 @@ data class Song(
      * non-history rows (e.g. search results, library).
      */
     val feedbackToken: String? = null,
+    /** Listen Together member who manually added this queue entry. */
+    val queueAddedByName: String? = null,
 ) {
     /** Legacy derived property: true if and only if [queueTier] is [QueueTier.AUTOPLAY]. */
     val fromAutoplay: Boolean get() = queueTier == QueueTier.AUTOPLAY

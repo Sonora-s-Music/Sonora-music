@@ -93,6 +93,8 @@ import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.unit.LayoutDirection
 import moe.susil.sonora.ui.components.longPressMenuClickable
 import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
@@ -318,13 +320,7 @@ private fun LazyListScope.queueHeadingItem(
     }
 }
 
-/**
- * Lazy-list index of the first upcoming section's heading, mirroring the slots
- * [InlineQueue] emits. Without history, absent leading headings emit no slot, so
- * the first upcoming heading is index zero. After history, every later heading
- * keeps a slot (zero-height while hidden); a lazy list skips zero-height leading
- * items, so this targets the first heading that is actually shown.
- */
+/** Slot of the first upcoming heading, after history and the current track. */
 private fun upcomingStartIndex(tracks: QueueTracks): Int {
     val userHeading = nowPlayingQueueIndex(tracks) + if (tracks.nowPlaying == null) 0 else 1
     if (tracks.user.isNotEmpty()) return userHeading
@@ -337,7 +333,7 @@ private fun upcomingStartIndex(tracks: QueueTracks): Int {
 private fun nowPlayingQueueIndex(tracks: QueueTracks): Int =
     if (tracks.history.isEmpty()) 0 else 1 + tracks.history.size
 
-private fun QueueTracks.queueRowIndices(): Map<String, Int> = buildMap {
+internal fun QueueTracks.queueRowIndices(): Map<String, Int> = buildMap {
     history.forEachIndexed { slot, track -> put(track.key, slot + 1) }
     // After Now Playing each section keeps a heading slot, even while hidden.
     var slot = nowPlayingQueueIndex(this@queueRowIndices) + 1
@@ -464,7 +460,7 @@ internal fun InlineQueue(
         ?: nowPlaying?.song?.playbackSource?.takeIf { it.isNotBlank() }
         ?: nowPlaying?.song?.albumName?.takeIf { it.isNotBlank() }
 
-    // Start at what plays next; history stays above, reachable by scrolling up.
+    // Start at Now Playing; history stays above, reachable by scrolling up.
     // Include the entry key because trimming history can leave the index unchanged.
     var hasScrolledOnce by remember { mutableStateOf(false) }
     // A tapped row becomes Now playing and leaves the list. Its successors take
@@ -493,7 +489,9 @@ internal fun InlineQueue(
         val removedKey = first.key as? String ?: return@SideEffect
         if (before.rows.none { it.key == removedKey } || tracks.rows.any { it.key == removedKey }) return@SideEffect
         val slots = tracks.queueRowIndices()
-        val anchor = layout.visibleItemsInfo.firstOrNull { it.key in slots } ?: return@SideEffect
+        val anchor = layout.visibleItemsInfo.firstOrNull {
+            (it.key as? String)?.let(slots::containsKey) == true
+        } ?: return@SideEffect
         // A removed first-visible row has no key to anchor. Use its nearest visible survivor.
         listState.requestScrollToItem(slots.getValue(anchor.key as String), -anchor.offset)
     }
@@ -662,11 +660,9 @@ internal fun InlineQueue(
                     hasPreviousSection = nowPlaying != null || tracks.history.isNotEmpty() || tracks.user.isNotEmpty(),
                 ) {
                     QueueHeading(
-                        title = if (contextTitle != null) {
-                            stringResource(Res.string.next_from, contextTitle)
-                        } else {
-                            stringResource(Res.string.up_next)
-                        },
+                        title = if (tracks.user.isEmpty() || contextTitle == null) stringResource(Res.string.up_next)
+                        else stringResource(Res.string.next_from, contextTitle),
+                        subtitle = contextTitle?.takeIf { tracks.user.isEmpty() },
                         modifier = Modifier.padding(top = 16.dp, bottom = 6.dp),
                     ) {
                         if (!selectionState.active) if (canAddAll) QueueAddAllButton(controlsLocked) { addAll(tracks.context) }
@@ -680,7 +676,10 @@ internal fun InlineQueue(
                     "autoplay-heading", autoplayEnabled || tracks.autoplay.isNotEmpty(), reduceAnimation,
                     hasPreviousSection = nowPlaying != null || tracks.history.isNotEmpty() || tracks.user.isNotEmpty() || tracks.context.isNotEmpty(),
                 ) {
-                    AutoplayHeading(hasTracks = tracks.autoplay.isNotEmpty()) {
+                    AutoplayHeading(
+                        hasTracks = tracks.autoplay.isNotEmpty(),
+                        isUpNext = tracks.user.isEmpty() && tracks.context.isEmpty() && tracks.autoplay.isNotEmpty(),
+                    ) {
                         if (canAddAll && !selectionState.active && tracks.autoplay.isNotEmpty()) {
                             QueueAddAllButton(controlsLocked) { addAll(tracks.autoplay) }
                         }
@@ -842,15 +841,27 @@ private fun QueueHeading(
     title: String,
     modifier: Modifier = Modifier,
     hasClearAction: Boolean = false,
+    subtitle: String? = null,
     trailing: @Composable () -> Unit = {},
 ) {
     Row(modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-        Text(
-            text = title,
-            style = MaterialTheme.typography.titleMedium,
-            color = Color.White.copy(alpha = 0.75f),
-            modifier = Modifier.weight(1f),
-        )
+        Column(Modifier.weight(1f)) {
+            Text(
+                text = title,
+                style = MaterialTheme.typography.titleMedium,
+                color = Color.White,
+                modifier = Modifier.semantics { heading() },
+            )
+            if (subtitle != null) {
+                Text(
+                    text = subtitle,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = Color.White.copy(alpha = 0.65f),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
         QueueHeadingActions(hasClearAction = hasClearAction, content = trailing)
     }
 }
@@ -917,6 +928,7 @@ private fun QueueClearButton(style: TextStyle, locked: Boolean, onClear: () -> U
 @Composable
 private fun AutoplayHeading(
     hasTracks: Boolean,
+    isUpNext: Boolean,
     modifier: Modifier = Modifier,
     trailing: @Composable () -> Unit = {},
 ) {
@@ -935,13 +947,14 @@ private fun AutoplayHeading(
         Spacer(Modifier.width(8.dp))
         Column(Modifier.weight(1f)) {
             Text(
-                text = stringResource(Res.string.autoplay),
+                text = stringResource(if (isUpNext) Res.string.up_next else Res.string.autoplay),
                 style = MaterialTheme.typography.titleMedium,
                 color = Color.White,
             )
             Text(
                 text = stringResource(
-                    if (hasTracks) Res.string.autoplay_queue_description else Res.string.autoplay_empty_description,
+                    if (isUpNext) Res.string.autoplay
+                    else if (hasTracks) Res.string.autoplay_queue_description else Res.string.autoplay_empty_description,
                 ),
                 style = MaterialTheme.typography.bodyMedium,
                 color = Color.White.copy(alpha = 0.55f),
