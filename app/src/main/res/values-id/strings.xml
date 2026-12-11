@@ -1611,4 +1611,7 @@
     <string name="about_license_title">Lisensi sumber terbuka</string>
     <string name="about_libraries_title">Sumber terbuka &amp; layanan</string>
     <string name="about_libraries_subtitle">Didukung oleh Media3, FFmpeg, Oboe, libusb, NewPipeExtractor, Beat This!, Signalsmith Stretch, LRCLIB, Musixmatch, Last.fm, dan ListenBrainz.</string>
+    <string name="show_player_action_labels">Tampilkan label Lirik dan Antrean</string>
+    <string name="sources_race">Lomba pengaya</string>
+    <string name="sources_race_subtitle">Cari lagu YouTube Music lewat semua pengaya yang memenuhi syarat secara bersamaan. Hasil pertama yang dapat diputar akan dimainkan.</string>
 </resources>

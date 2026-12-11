@@ -28,6 +28,14 @@ class QualityUpgradeScopeTest {
     private val mediaId = "i1o1p_DD6TU"
 
     @Test
+    fun `a swap needs buffered audio at and ahead of the current playhead`() {
+        assertTrue(QualityUpgrade.bufferCoversSwap(5_000, 17_000, 15_500))
+        assertFalse(QualityUpgrade.bufferCoversSwap(5_000, 17_000, 15_501))
+        assertFalse(QualityUpgrade.bufferCoversSwap(5_000, 17_000, 4_999))
+        assertFalse(QualityUpgrade.bufferCoversSwap(5_000, 17_000, 18_000))
+    }
+
+    @Test
     fun `a fresh play re-opens a verdict reached on the previous one`() {
         QualityUpgrade.markAnsweredForTest(mediaId)
         assertTrue(QualityUpgrade.hasAnsweredFor(mediaId))

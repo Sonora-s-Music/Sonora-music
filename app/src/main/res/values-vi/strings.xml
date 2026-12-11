@@ -1551,4 +1551,7 @@
     <string name="about_license_title">Giấy phép mã nguồn mở</string>
     <string name="about_libraries_title">Mã nguồn mở &amp; dịch vụ</string>
     <string name="about_libraries_subtitle">Sử dụng Media3, FFmpeg, Oboe, libusb, NewPipeExtractor, Beat This!, Signalsmith Stretch, LRCLIB, Musixmatch, Last.fm và ListenBrainz.</string>
+    <string name="show_player_action_labels">Hiện nhãn Lời bài hát và Hàng đợi</string>
+    <string name="sources_race">Đua tiện ích</string>
+    <string name="sources_race_subtitle">Tìm bài hát YouTube Music đồng thời trong các tiện ích phù hợp. Kết quả đầu tiên có thể phát sẽ được phát.</string>
 </resources>

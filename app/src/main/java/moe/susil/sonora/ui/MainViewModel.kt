@@ -161,6 +161,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     private val _homeRecentlyPlayedLoading = MutableStateFlow(false)
     val homeRecentlyPlayedLoading: StateFlow<Boolean> = _homeRecentlyPlayedLoading.asStateFlow()
     private val homeLoadGeneration = AtomicLong(0L)
+    private var failedHomeContinuation: String? = null
 
     /**
      * Home's "Top Picks for You" row: null until built, empty if there was
@@ -301,6 +302,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     )
 
     private val newestRequestId = AtomicLong(0L)
+    private var failedSearchContinuation: String? = null
 
     /**
      * Results of recent searches, so a query searched before is answered
@@ -1803,13 +1805,16 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         val identity = listenerKey()
         _refreshing.value = _refreshing.value + feed
         viewModelScope.launch {
-            when (feed) {
-                Feed.HOME -> refreshHome(identity)
-                Feed.EXPLORE -> fetchExplore()
-                Feed.LIBRARY -> fetchLibrary(identity)
-                Feed.MIXES -> fetchMixes(identity)
+            try {
+                when (feed) {
+                    Feed.HOME -> refreshHome(identity)
+                    Feed.EXPLORE -> fetchExplore()
+                    Feed.LIBRARY -> fetchLibrary(identity)
+                    Feed.MIXES -> fetchMixes(identity)
+                }
+            } finally {
+                _refreshing.value = _refreshing.value - feed
             }
-            _refreshing.value = _refreshing.value - feed
         }
     }
 
@@ -1927,6 +1932,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         val generation = homeLoadGeneration.incrementAndGet()
         _home.value = UiState.Loading
         homeContinuation = null
+        failedHomeContinuation = null
         homeSeenTitles.clear()
         _homeLoadingMore.value = false
         _homeRecentlyPlayedLoading.value = _signedIn.value
@@ -2097,20 +2103,29 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     /** Refreshes the core feed without blanking the current Play page first. */
     private suspend fun refreshHome(identity: String?) = coroutineScope {
+        var generation = homeLoadGeneration.get()
+        failedHomeContinuation = null
         val recent = if (_signedIn.value) async { YtMusicRepository.homeRecentlyPlayed() } else null
         // Top Picks keeps to its hour; a pull refreshes the feed, not the
         // picks, unless the hour has already turned over.
         if (topPicksJob?.isActive != true) loadTopPicks(identity, rebuild = false)
         YtMusicRepository.home().onSuccess { feed ->
-            if (identity != listenerKey()) return@onSuccess
+            if (!isCurrentHomeLoad(identity, generation) || feed.shelves.isEmpty()) return@onSuccess
+            generation = homeLoadGeneration.incrementAndGet()
             homeContinuation = feed.continuation
+            failedHomeContinuation = null
+            _homeLoadingMore.value = false
+            _homePendingShelves.value = 0
+            _homeRecentlyPlayedLoading.value = false
             homeSeenTitles.clear()
             val shelves = feed.shelves.withoutRepeatsOf(emptyList())
                 .filter { homeSeenTitles.add(it.title.lowercase(Locale.ROOT)) }
             if (shelves.isNotEmpty()) _home.value = UiState.Success(shelves)
         }
         recent?.await()?.onSuccess { shelf ->
-            if (identity == listenerKey()) shelf?.let { publishHomeShelves(listOf(it), prepend = true) }
+            if (isCurrentHomeLoad(identity, generation)) {
+                shelf?.let { publishHomeShelves(listOf(it), prepend = true) }
+            }
         }
     }
 
@@ -2121,23 +2136,26 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
      */
     fun loadMoreHome() {
         val token = homeContinuation ?: return
-        if (_homeLoadingMore.value) return
+        if (_homeLoadingMore.value || token == failedHomeContinuation) return
         val identity = listenerKey()
+        val generation = homeLoadGeneration.get()
         _homeLoadingMore.value = true
         viewModelScope.launch {
             YtMusicRepository.moreHome(token).onSuccess { feed ->
-                if (identity == listenerKey()) {
+                if (isCurrentHomeLoad(identity, generation)) {
                     val existing = (_home.value as? UiState.Success)?.data ?: emptyList()
                     val added = feed.shelves.withoutRepeatsOf(existing)
                         .filter { homeSeenTitles.add(it.title.lowercase(Locale.ROOT)) }
                     // A page with nothing new signals the feed has looped back on
                     // itself rather than run dry with a token still attached —
                     // treat it the same as exhausted so scrolling can't spin here.
-                    homeContinuation = feed.continuation.takeIf { added.isNotEmpty() }
+                    homeContinuation = feed.continuation?.takeIf { it != token && added.isNotEmpty() }
                     if (added.isNotEmpty()) _home.value = UiState.Success(existing + added)
                 }
+            }.onFailure {
+                if (isCurrentHomeLoad(identity, generation)) failedHomeContinuation = token
             }
-            if (identity == listenerKey()) _homeLoadingMore.value = false
+            if (isCurrentHomeLoad(identity, generation)) _homeLoadingMore.value = false
         }
     }
 
@@ -2326,7 +2344,11 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         // ranks by what is popular, not by what this account listens to. A
         // term picked here is a whole query, the same one YouTube Music's own
         // app files in history when its suggestion is tapped.
-        runSearch()
+        when (_searchSource.value) {
+            SearchSource.YOUTUBE -> runSearch()
+            SearchSource.ADDONS -> if (term.isNotBlank()) runAddonSearch(term.trim())
+            SearchSource.LIBRARY -> Unit
+        }
     }
 
     fun removeSearch(id: String) = SearchHistory.remove(id)
@@ -2334,14 +2356,16 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     fun clearSearchHistory() = SearchHistory.clear()
 
     fun onQueryChange(newValue: String) {
+        if (_query.value == newValue) return
         _query.value = newValue
+        invalidateSearch()
+        addonSearchJob?.cancel()
+        _addonResults.value = null
+        _typeaheadResults.value = emptyList()
         if (newValue.isBlank()) {
             searchSubmitted = false
             _suggestions.value = emptyList()
-            _typeaheadResults.value = emptyList()
             _results.value = null
-            addonSearchJob?.cancel()
-            _addonResults.value = null
             // The list is about to switch from search results to recent
             // searches (or the empty state) — without this it can keep
             // whatever scroll offset the results list was left at, landing
@@ -2354,6 +2378,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         // The Library source answers from the device on every keystroke (see
         // [libraryResults]); YouTube's completions have nothing to add to it.
         if (_searchSource.value != SearchSource.YOUTUBE) return
+        _suggestions.value = listOf(newValue)
         // While typing, surface text completions — the pipeline already feeds
         // them through [suggestRequests] and publishes results via typeahead.
         suggestRequests.tryEmit(newValue)
@@ -2422,6 +2447,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     fun setSearchSource(source: SearchSource) {
         if (_searchSource.value == source) return
         _searchSource.value = source
+        invalidateSearch()
+        addonSearchJob?.cancel()
         _suggestions.value = emptyList()
         _typeaheadResults.value = emptyList()
         _searchScrollReset.value += 1
@@ -2458,6 +2485,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         if (_filter.value == value) return
         _filter.value = value
         searchSubmitted = true
+        _suggestions.value = emptyList()
+        _typeaheadResults.value = emptyList()
         // A tab already fetched for this query is shown from the cache rather
         // than asked again; one that has not been is fetched signed in, so its
         // ranking is the account's like the rest of the search.
@@ -2497,21 +2526,22 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             ?.rows
     }
 
+    private fun invalidateSearch(): Long {
+        val id = newestRequestId.incrementAndGet()
+        searchSession = null
+        failedSearchContinuation = null
+        _searchLoadingMore.value = false
+        return id
+    }
+
     private fun runSearch(refresh: Boolean = false) {
-        val query = _query.value
+        val id = invalidateSearch()
+        val query = _query.value.trim()
         if (query.isBlank()) {
-            // Nothing in flight can still be waiting to overwrite this: the
-            // id it would be checked against has already moved past it.
-            newestRequestId.incrementAndGet()
-            searchSession = null
-            _searchLoadingMore.value = false
             _results.value = null
             return
         }
-        val id = newestRequestId.incrementAndGet()
         _searchScrollReset.value += 1
-        searchSession = null
-        _searchLoadingMore.value = false
         searchRequests.tryEmit(SearchRequest(query, _filter.value, id, refresh))
     }
 
@@ -2537,6 +2567,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     private fun startSearchPipeline() = viewModelScope.launch {
         searchRequests
             .collectLatest { request ->
+                if (request.requestId != newestRequestId.get()) return@collectLatest
                 val key = cacheKey(request.query, request.filter)
                 // Something to look at immediately: the exact answer if this
                 // query has been run before, otherwise the closest earlier
@@ -2588,7 +2619,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     fun loadMoreSearchResults() {
         val session = searchSession ?: return
         val token = session.continuation ?: return
-        if (_searchLoadingMore.value) return
+        if (_searchLoadingMore.value || token == failedSearchContinuation) return
         _searchLoadingMore.value = true
         viewModelScope.launch {
             val next = YtMusicRepository.searchContinuation(token, session.filter)
@@ -2596,10 +2627,15 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             if (stillCurrent) {
                 next.onSuccess { page ->
                     val current = (_results.value as? UiState.Success)?.data.orEmpty()
-                    val merged = (current + page.rows).distinctBy(::searchResultKey)
-                    searchCache.put(session.key, SearchCacheEntry(merged, page.continuation))
-                    searchSession = session.copy(continuation = page.continuation)
+                    val seen = current.mapTo(HashSet(), ::searchResultKey)
+                    val added = page.rows.filter { seen.add(searchResultKey(it)) }
+                    val merged = current + added
+                    val continuation = page.continuation?.takeIf { it != token && added.isNotEmpty() }
+                    searchCache.put(session.key, SearchCacheEntry(merged, continuation))
+                    searchSession = session.copy(continuation = continuation)
                     _results.value = UiState.Success(merged)
+                }.onFailure {
+                    failedSearchContinuation = token
                 }
                 _searchLoadingMore.value = false
             }
@@ -2630,20 +2666,21 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         // moved on: typed further, or searched — which empties [_suggestions],
         // and a late answer writing to it would reopen the suggestions over
         // the results the user is by then reading.
-        fun stillWanted(input: String) = _query.value == input && !searchSubmitted
-
         suggestRequests
             .debounce(SUGGEST_DEBOUNCE_MS)
             .collectLatest { input ->
-                if (!stillWanted(input)) return@collectLatest
+                if (!wantsTypeahead(input)) return@collectLatest
                 val fetched = YtMusicRepository.searchSuggestions(input).getOrNull()
                     ?: return@collectLatest
                 // Asked again on the way back; the field is live throughout.
-                if (!stillWanted(input)) return@collectLatest
+                if (!wantsTypeahead(input)) return@collectLatest
                 _suggestions.value = listOf(input) +
                     fetched.filterNot { it.equals(input, ignoreCase = true) }
             }
     }
+
+    private fun wantsTypeahead(input: String): Boolean =
+        _searchSource.value == SearchSource.YOUTUBE && _query.value == input && !searchSubmitted
 
     /**
      * Parallel pipeline that fetches live media results (tracks, artists,
@@ -2655,25 +2692,15 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         suggestRequests
             .debounce(TYPEAHEAD_MEDIA_DEBOUNCE_MS)
             .collectLatest { input ->
-                if (input.isBlank()) {
-                    _typeaheadResults.value = emptyList()
-                    return@collectLatest
-                }
                 // Only show media results while the user is still typing — not
                 // reading committed search results. The query-text check on its
                 // own isn't enough: a late suggestion callback can repopulate
                 // _suggestions after submission, and we must not re-open the
                 // typeahead dropdown under an already-committed search.
-                if (searchSubmitted) {
-                    _typeaheadResults.value = emptyList()
-                    return@collectLatest
-                }
+                if (!wantsTypeahead(input)) return@collectLatest
                 val result = YtMusicRepository.searchTypeahead(input).getOrNull()
                 // If the field moved on, drop the result silently.
-                if (_query.value != input) {
-                    _typeaheadResults.value = emptyList()
-                    return@collectLatest
-                }
+                if (!wantsTypeahead(input)) return@collectLatest
                 // Cap results so the dropdown doesn't grow unbounded.
                 _typeaheadResults.value = result?.rows.orEmpty().take(TYPEAHEAD_MAX_RESULTS)
             }

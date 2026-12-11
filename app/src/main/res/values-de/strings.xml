@@ -1640,4 +1640,7 @@
     <string name="about_license_title">Open-Source-Lizenz</string>
     <string name="about_libraries_title">Open Source &amp; Dienste</string>
     <string name="about_libraries_subtitle">Unterstützt von Media3, FFmpeg, Oboe, libusb, NewPipeExtractor, Beat This!, Signalsmith Stretch, LRCLIB, Musixmatch, Last.fm und ListenBrainz.</string>
+    <string name="show_player_action_labels">Beschriftungen für Liedtext und Warteschlange anzeigen</string>
+    <string name="sources_race">Add-on-Wettlauf</string>
+    <string name="sources_race_subtitle">Geeignete Add-ons gleichzeitig nach YouTube-Music-Titeln fragen. Der erste abspielbare Treffer gewinnt.</string>
 </resources>

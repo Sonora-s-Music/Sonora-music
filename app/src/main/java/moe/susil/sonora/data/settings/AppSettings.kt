@@ -383,6 +383,7 @@ object AppSettings {
      * Automix analysis is untouched: it keeps reading its own YouTube Opus copy.
      */
     val directSourceStream = MutableStateFlow(false)
+    val raceAddons = MutableStateFlow(false)
 
     /**
      * The listener's word that their YouTube account has Premium, and that
@@ -656,6 +657,7 @@ object AppSettings {
 
     /** Shows the track's total duration at the end of the player scrubber. */
     val showTotalDuration = MutableStateFlow(false)
+    val showPlayerActionLabels = MutableStateFlow(false)
 
     /**
      * What the main player stands on below the artwork.
@@ -1092,6 +1094,7 @@ object AppSettings {
         loudnessOffOnSpeaker.value = prefs.getBoolean(KEY_LOUDNESS_OFF_ON_SPEAKER, true)
         dolbyAtmos.value = prefs.getBoolean(KEY_DOLBY_ATMOS, true)
         directSourceStream.value = prefs.getBoolean(KEY_DIRECT_SOURCE_STREAM, false)
+        raceAddons.value = prefs.getBoolean(KEY_RACE_ADDONS, false)
         youtubePremiumAudio.value = prefs.getBoolean(KEY_YOUTUBE_PREMIUM_AUDIO, false)
         spatialAudio.value = prefs.getBoolean(KEY_SPATIAL_AUDIO, false)
         equalizerEnabled.value = prefs.getBoolean(KEY_EQ_ENABLED, false)
@@ -1167,6 +1170,7 @@ object AppSettings {
         fullBleedArtwork.value = prefs.getBoolean(KEY_FULL_BLEED_ARTWORK, true)
         fullBleedDetailArtwork.value = prefs.getBoolean(KEY_FULL_BLEED_DETAIL_ARTWORK, false)
         showTotalDuration.value = prefs.getBoolean(KEY_SHOW_TOTAL_DURATION, false)
+        showPlayerActionLabels.value = prefs.getBoolean(KEY_SHOW_PLAYER_ACTION_LABELS, false)
         // The old legacy mesh switch answers until a theme has been picked.
         playerTheme.value = runCatching {
             PlayerTheme.valueOf(prefs.getString(KEY_PLAYER_THEME, null).orEmpty())
@@ -1456,6 +1460,11 @@ object AppSettings {
     fun setDirectSourceStream(value: Boolean) {
         directSourceStream.value = value
         prefs.edit().putBoolean(KEY_DIRECT_SOURCE_STREAM, value).apply()
+    }
+
+    fun setRaceAddons(value: Boolean) {
+        raceAddons.value = value
+        prefs.edit().putBoolean(KEY_RACE_ADDONS, value).apply()
     }
 
     fun setYoutubePremiumAudio(value: Boolean) {
@@ -1888,6 +1897,11 @@ object AppSettings {
     fun setShowTotalDuration(value: Boolean) {
         showTotalDuration.value = value
         prefs.edit().putBoolean(KEY_SHOW_TOTAL_DURATION, value).apply()
+    }
+
+    fun setShowPlayerActionLabels(value: Boolean) {
+        showPlayerActionLabels.value = value
+        prefs.edit().putBoolean(KEY_SHOW_PLAYER_ACTION_LABELS, value).apply()
     }
 
     fun setPlayerTheme(value: PlayerTheme) {
@@ -2466,6 +2480,7 @@ object AppSettings {
     private const val KEY_LOUDNESS_OFF_ON_SPEAKER = "loudness_off_on_speaker"
     private const val KEY_DOLBY_ATMOS = "dolby_atmos"
     private const val KEY_DIRECT_SOURCE_STREAM = "direct_source_stream"
+    private const val KEY_RACE_ADDONS = "race_addons"
     private const val KEY_YOUTUBE_PREMIUM_AUDIO = "youtube_premium_audio"
     private const val KEY_SPATIAL_AUDIO = "spatial_audio"
     private const val KEY_EQ_ENABLED = "equalizer_enabled"
@@ -2526,6 +2541,7 @@ object AppSettings {
     private const val KEY_FULL_BLEED_ARTWORK = "full_bleed_artwork"
     private const val KEY_FULL_BLEED_DETAIL_ARTWORK = "full_bleed_detail_artwork"
     private const val KEY_SHOW_TOTAL_DURATION = "show_total_duration"
+    private const val KEY_SHOW_PLAYER_ACTION_LABELS = "show_player_action_labels"
     private const val KEY_PLAYER_THEME = "player_theme"
     private const val KEY_LEGACY_MESH_GRADIENT = "legacy_mesh_gradient"
     private const val KEY_LAST_PLAYER_SCREEN = "last_player_screen"

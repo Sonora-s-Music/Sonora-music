@@ -1487,4 +1487,7 @@
     <string name="about_license_title">오픈소스 라이선스</string>
     <string name="about_libraries_title">오픈소스 및 서비스</string>
     <string name="about_libraries_subtitle">Media3, FFmpeg, Oboe, libusb, NewPipeExtractor, Beat This!, Signalsmith Stretch, LRCLIB, Musixmatch, Last.fm, ListenBrainz 기반으로 구동됩니다.</string>
+    <string name="show_player_action_labels">가사 및 재생 대기열 라벨 표시</string>
+    <string name="sources_race">애드온 경쟁</string>
+    <string name="sources_race_subtitle">사용 가능한 애드온에서 YouTube Music 곡을 동시에 검색하고, 재생 가능한 첫 결과를 사용합니다.</string>
 </resources>

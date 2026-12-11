@@ -612,8 +612,11 @@ class PlaybackService : MediaLibraryService() {
     private val audioManager by lazy { getSystemService(AudioManager::class.java) }
     private val bluetoothTracker by lazy { BluetoothAudioTracker(this) }
     private var currentAudioInputFormat: Format? = null
+    private val connectedOutputIds = mutableSetOf<Int>()
     private val outputDeviceCallback = object : AudioDeviceCallback() {
         override fun onAudioDevicesAdded(addedDevices: Array<AudioDeviceInfo>) {
+            val addedOutputs = addedDevices.filter { it.isSink && AudioRouting.kindOf(it.type) != null && connectedOutputIds.add(it.id) }
+            if (addedOutputs.isEmpty()) return
             queueUndoRouteRevision++
             invalidateQueueUndo()
             // Plugging something in moves the music to it. Always — a choice
@@ -622,19 +625,25 @@ class PlaybackService : MediaLibraryService() {
             // picker for "go back to following the system", so a stuck choice
             // would be a picker that had quietly broken the obvious behaviour.
             AudioRouting.forget()
-            requestOutputReconfiguration()
+            requestOutputReconfiguration(rebuild = addedOutputs.any {
+                AudioOutputPolicy.needsExclusiveSinkRebuild(AppSettings.bitPerfectMode.value, it.type)
+            })
         }
         override fun onAudioDevicesRemoved(removedDevices: Array<AudioDeviceInfo>) {
+            val removedOutputs = removedDevices.filter { it.isSink && connectedOutputIds.remove(it.id) }
+            if (removedOutputs.isEmpty()) return
             queueUndoRouteRevision++
             invalidateQueueUndo()
             // A chosen output that has been unplugged is no longer a choice.
             // Left set, its id matches nothing — and ids are reused, so it
             // would eventually match whatever device the framework hands that
             // number to next. See [AudioRouting].
-            if (removedDevices.any { it.id == AudioRouting.selectedId.value }) {
+            if (removedOutputs.any { it.id == AudioRouting.selectedId.value }) {
                 AudioRouting.forget()
             }
-            requestOutputReconfiguration()
+            requestOutputReconfiguration(rebuild = removedOutputs.any {
+                AudioOutputPolicy.needsExclusiveSinkRebuild(AppSettings.bitPerfectMode.value, it.type)
+            })
         }
     }
 
@@ -662,7 +671,16 @@ class PlaybackService : MediaLibraryService() {
      * a running renderer. Moving the setting therefore rebuilds both players.
      */
     private var configuredFloatOutput = false
-    private var outputReconfigureJob: Job? = null
+    private val outputReconfiguration by lazy {
+        OutputReconfiguration(scope, isTransitioning = { crossfade?.isTransitioning() == true }) { rebuild ->
+            val requestedFloat = shouldEnableFloatOutput()
+            if (requestedFloat != configuredFloatOutput || rebuild) {
+                rebuildPlayersForOutput(requestedFloat)
+            } else {
+                applyOutputRoute()
+            }
+        }
+    }
 
     /**
      * One audio-processor set per player, because both carry per-sink state — a
@@ -1936,7 +1954,12 @@ class PlaybackService : MediaLibraryService() {
         // to be audible. Without it a crossfade would audibly change EQ halfway
         // through, and again at every handoff.
         sparePlayer.audioSessionId = exoPlayer.audioSessionId
-        audioManager?.registerAudioDeviceCallback(outputDeviceCallback, null)
+        audioManager?.let { manager ->
+            manager.getDevices(AudioManager.GET_DEVICES_OUTPUTS)
+                .filter { AudioRouting.kindOf(it.type) != null }
+                .mapTo(connectedOutputIds) { it.id }
+            manager.registerAudioDeviceCallback(outputDeviceCallback, android.os.Handler(mainLooper))
+        }
         applyOutputRoute()
 
         AppSettings.audioSessionId.value = exoPlayer.audioSessionId
@@ -5724,18 +5747,20 @@ class PlaybackService : MediaLibraryService() {
             // send the resolver off to find a stream of its own and write it
             // into the rendition entry the audition just filled — two files,
             // one key, which is the corruption the audition exists to avoid.
-            if (QualityUpgrade.forcedStream(Uri.parse(upgradedUri)) == null) {
+            if (QualityUpgrade.forcedStream(Uri.parse(upgradedUri))?.url != stream.url) {
                 TrackLog.d("Sonora", "upgrade abandoned: its stream was dropped while it was being proved")
                 return@withContext
             }
-            // Not fatal, just slower than intended, and worth being able to see
-            // in a log: the audition buffers ahead of a moving target and can
-            // only lose that race on a connection that is barely keeping up.
-            if (now.position > warmedThrough) {
+            if (!SourceRegistry.permitsForPlayback(stream.sourceConfigId) ||
+                !QualityUpgrade.bufferCoversSwap(at.position, warmedThrough, now.position)
+            ) {
                 TrackLog.d(
                     "Sonora",
-                    "upgrade landing at ${now.position}ms, past the ${warmedThrough}ms warmed for it",
+                    "upgrade left current audio in place at ${now.position}ms " +
+                        "(audition buffered ${at.position}..${warmedThrough}ms)",
                 )
+                QualityUpgrade.forget(mediaId)
+                return@withContext
             }
 
             // Read before the swap overwrites it — see [watchUpgrade]'s
@@ -5884,56 +5909,58 @@ class PlaybackService : MediaLibraryService() {
     ): Long? {
         QualityUpgrade.beginAudition(mediaId)
         val startedAt = SystemClock.elapsedRealtime()
-        // Bytes actually read, since bufferedPosition can run far ahead of them on DASH.
-        val meter = CountingBandwidthMeter(DefaultBandwidthMeter.getSingletonInstance(this))
-        withContext(Dispatchers.IO) {
-            // A clean entry first, because `#hifi` names a *slot* and not a
-            // file. Every audition is a fresh candidate — a different catalogue,
-            // a different master, a different length — and anything left under
-            // that key by an earlier attempt at the same track belongs to a
-            // different one of those. Media3 will happily read the two as one
-            // stream, which is how a whole contiguous 32MB entry ended up
-            // decoding to this:
-            //
-            // ```
-            //   Target buffer size reached with less than 500ms of buffered media
-            //   IllegalStateException: Playback stuck buffering and not loading
-            // ```
-            //
-            // — a spliced file that cost the swap, the recovery, and seven
-            // seconds of silence. The cost of being wrong the other way is one
-            // re-download of a track being upgraded twice in a session, which
-            // is why a re-offered upgrade is exempt: there the bytes under the
-            // key are known to have come from the URL about to be used again.
-            if (!renditionAlreadyFilled) AudioCache.discardRendition(Uri.parse(upgradedUri))
-            // Then the opening, on its own, because the audition will not cache
-            // it: a progressive source parses the container from byte zero and
-            // then *seeks away*, leaving behind only the handful of bytes it
-            // read before jumping. The real player has to parse the same header
-            // from scratch after the swap, and it was reaching the network to do
-            // it — the one read nothing can start without. Ahead of the audition
-            // rather than beside it, since Media3 locks a cache entry to a
-            // single writer.
-            AudioCache.warmRange(Uri.parse(upgradedUri), 0, UPGRADE_HEADER_BYTES)
-        }
-        val audition = withContext(Dispatchers.Main) {
-            buildAuditionPlayer(meter).apply {
-                setMediaItem(
-                    at.item.buildUpon()
-                        .setUri(upgradedUri)
-                        .withResolvedStreamType(stream.url)
-                        .build(),
-                )
-                seekTo(at.position)
-                prepare()
+        var audition: ExoPlayer? = null
+        val warmedThrough = try {
+            // Bytes actually read, since bufferedPosition can run far ahead of them on DASH.
+            val meter = CountingBandwidthMeter(DefaultBandwidthMeter.getSingletonInstance(this))
+            withContext(Dispatchers.IO) {
+                // A clean entry first, because `#hifi` names a *slot* and not a
+                // file. Every audition is a fresh candidate — a different catalogue,
+                // a different master, a different length — and anything left under
+                // that key by an earlier attempt at the same track belongs to a
+                // different one of those. Media3 will happily read the two as one
+                // stream, which is how a whole contiguous 32MB entry ended up
+                // decoding to this:
+                //
+                // ```
+                //   Target buffer size reached with less than 500ms of buffered media
+                //   IllegalStateException: Playback stuck buffering and not loading
+                // ```
+                //
+                // — a spliced file that cost the swap, the recovery, and seven
+                // seconds of silence. The cost of being wrong the other way is one
+                // re-download of a track being upgraded twice in a session, which
+                // is why a re-offered upgrade is exempt: there the bytes under the
+                // key are known to have come from the URL about to be used again.
+                if (!renditionAlreadyFilled) AudioCache.discardRendition(Uri.parse(upgradedUri))
+                // Then the opening, on its own, because the audition will not cache
+                // it: a progressive source parses the container from byte zero and
+                // then *seeks away*, leaving behind only the handful of bytes it
+                // read before jumping. The real player has to parse the same header
+                // from scratch after the swap, and it was reaching the network to do
+                // it — the one read nothing can start without. Ahead of the audition
+                // rather than beside it, since Media3 locks a cache entry to a
+                // single writer.
+                AudioCache.warmRange(Uri.parse(upgradedUri), 0, UPGRADE_HEADER_BYTES)
             }
-        }
-        val warmedThrough: Long?
-        try {
-            warmedThrough = withTimeoutOrNull(UPGRADE_AUDITION_MS) {
+            val checking = withContext(Dispatchers.Main) {
+                buildAuditionPlayer(meter).also { audition = it }.apply {
+                    setMediaItem(
+                        at.item.buildUpon()
+                            .setUri(upgradedUri)
+                            .withResolvedStreamType(stream.url)
+                            .build(),
+                    )
+                    seekTo(at.position)
+                    prepare()
+                }
+            }
+            withTimeoutOrNull(UPGRADE_AUDITION_MS) {
                 while (true) {
                     val verdict = withContext(Dispatchers.Main) {
-                        auditionVerdict(audition, at.duration, stream, meter.bytes.get())
+                        val position = player?.takeIf { it.currentMediaItem?.mediaId == mediaId }?.currentPosition
+                            ?: at.position
+                        auditionVerdict(checking, at.duration, position, stream, meter.bytes.get())
                     }
                     when (verdict) {
                         is Audition.Ready -> return@withTimeoutOrNull verdict.bufferedTo
@@ -5950,7 +5977,7 @@ class PlaybackService : MediaLibraryService() {
             // Not optional and not cancellable: a queue that moves on cancels
             // this job, and a player left behind holds an audio decoder and a
             // write lock on a cache entry for the rest of the session.
-            withContext(NonCancellable + Dispatchers.Main) { audition.release() }
+            withContext(NonCancellable + Dispatchers.Main) { audition?.release() }
             QualityUpgrade.endAudition(mediaId)
         }
         val took = SystemClock.elapsedRealtime() - startedAt
@@ -5988,7 +6015,7 @@ class PlaybackService : MediaLibraryService() {
      * test itself now that three paths need it rather than this one.
      */
     private fun MediaItem.Builder.withResolvedStreamType(streamUrl: String): MediaItem.Builder =
-        StreamContainer.manifestMimeOf(streamUrl)?.let(::setMimeType) ?: this
+        setMimeType(StreamContainer.manifestMimeOf(streamUrl))
 
     /** How an audition in progress is coming along — see [auditionUpgrade]. */
     private sealed interface Audition {
@@ -6012,6 +6039,7 @@ class PlaybackService : MediaLibraryService() {
     private fun auditionVerdict(
         audition: ExoPlayer,
         previousDuration: Long,
+        playingPositionMs: Long,
         stream: SourceStream,
         bytesLoaded: Long,
     ): Audition {
@@ -6048,7 +6076,7 @@ class PlaybackService : MediaLibraryService() {
         // upgrading over, buffering outruns playback and this converges in a
         // couple of seconds; on one where it doesn't, the swap would have
         // stalled anyway and the timeout is the right answer.
-        val wantedThrough = (player?.currentPosition ?: 0L) + UPGRADE_PREBUFFER_MS
+        val wantedThrough = playingPositionMs + UPGRADE_PREBUFFER_MS
         // The only reason to settle for less: there is no more track to buffer.
         //
         // `isLoading` was tried here as a second escape — "the loader has
@@ -6267,6 +6295,23 @@ class PlaybackService : MediaLibraryService() {
         // schedule a fourth.
         if (StreamChoice.substitutesRefused(videoId)) {
             return Resolved.YouTube(StreamResolver.resolve(videoId))
+        }
+        if (SourceResolver.isAddonRaceActive()) {
+            val winner = try {
+                DirectSourceGate.lookup(videoId, target)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                TrackLog.w("Sonora", "Addon race failed for $videoId: ${e.message}", about = videoId)
+                null
+            }
+            if (winner != null) return Resolved.Module(winner)
+            return try {
+                Resolved.YouTube(StreamResolver.resolve(videoId))
+            } catch (e: Exception) {
+                if (e is CancellationException) throw e
+                Resolved.Module(DirectSourceGate.stillLooking(videoId)?.await() ?: throw e)
+            }
         }
         if (DirectSourceGate.isActive()) return resolveDirect(videoId, target)
         NerdStats.onLosslessRaceStart(videoId)
@@ -7798,7 +7843,6 @@ class PlaybackService : MediaLibraryService() {
             routeKind = routeKind,
             directSupport = directSupport,
             bluetoothTelemetry = btTelemetry,
-            systemMixerRateHz = if (routeKind == AudioRouting.Kind.USB) 48000 else null,
         )
 
         if (format != null) {
@@ -7896,7 +7940,6 @@ class PlaybackService : MediaLibraryService() {
             // silently re-converted, costing an extra quantization and leaving
             // this readout naming a bit depth that was never written.
             delegateSupportsPcm24 = false,
-            knownSystemMixerRateHz = if (routeKind == AudioRouting.Kind.USB) 48000 else null,
         )
 
         AudioOutputStatus.publishNegotiation(negotiation)
@@ -7905,18 +7948,7 @@ class PlaybackService : MediaLibraryService() {
     }
 
     private fun requestOutputReconfiguration(rebuild: Boolean = false) {
-        outputReconfigureJob?.cancel()
-        outputReconfigureJob = scope.launch {
-            // Replacing two renderers during a blend would cut one half of it.
-            // Wait for the short transition to settle, then swap the engine.
-            while (crossfade?.isTransitioning() == true) delay(50)
-            val requestedFloat = shouldEnableFloatOutput()
-            if (requestedFloat == configuredFloatOutput && !rebuild) {
-                applyOutputRoute()
-            } else {
-                rebuildPlayersForOutput(requestedFloat)
-            }
-        }
+        outputReconfiguration.request(rebuild)
     }
 
     /**

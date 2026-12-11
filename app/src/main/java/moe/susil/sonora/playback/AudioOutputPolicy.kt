@@ -1,5 +1,7 @@
 package moe.susil.sonora.playback
 
+import android.media.AudioDeviceInfo
+import moe.susil.sonora.data.settings.BitPerfectMode
 import moe.susil.sonora.data.settings.OutputPcmMode
 
 /**
@@ -12,6 +14,15 @@ import moe.susil.sonora.data.settings.OutputPcmMode
  * explicitly selected external route that advertises PCM float is allowed.
  */
 internal object AudioOutputPolicy {
+    fun needsExclusiveSinkRebuild(mode: BitPerfectMode, deviceType: Int): Boolean = when (mode) {
+        BitPerfectMode.USB_ANDROID ->
+            deviceType == AudioDeviceInfo.TYPE_USB_DEVICE || deviceType == AudioDeviceInfo.TYPE_USB_HEADSET
+        BitPerfectMode.DAP_EXCLUSIVE ->
+            deviceType == AudioDeviceInfo.TYPE_WIRED_HEADPHONES || deviceType == AudioDeviceInfo.TYPE_WIRED_HEADSET
+        // Direct USB follows USB bus events, even when Android's audio route disappears while claimed.
+        BitPerfectMode.USB_DIRECT, BitPerfectMode.OFF -> false
+    }
+
     /** Backwards-compatible USB-specific check. */
     fun shouldUseFloatOutput(
         requestedMode: OutputPcmMode,

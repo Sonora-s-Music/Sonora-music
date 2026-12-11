@@ -120,24 +120,22 @@ class PlaylistPosterViewModel(application: Application) : AndroidViewModel(appli
         val data = currentData ?: return
         val current = _selectedTrackKeys.value ?: data.trackEntries.take(maxFittingTracks.value).map { it.key }
         val next = if (key in current) current - key else current + key
-        _selectedTrackKeys.value = next
-        if (_config.value.trackCountMode != PosterTrackCountMode.CUSTOM) {
-            updateConfig(debounceMs = 0L) { it.copy(trackCountMode = PosterTrackCountMode.CUSTOM) }
-        } else {
-            _savedToGallery.value = false
-            schedulePreviewRender(debounceMs = 0L)
-        }
+        setCustomTrackSelection(next)
     }
 
     fun selectFirstTracks(count: Int) {
         val data = currentData ?: return
         val keys = data.trackEntries.take(count.coerceAtLeast(0)).map { it.key }
-        _selectedTrackKeys.value = keys
-        updateConfig(debounceMs = 0L) { it.copy(trackCountMode = PosterTrackCountMode.CUSTOM) }
+        setCustomTrackSelection(keys)
     }
 
     fun clearTrackSelection() {
-        _selectedTrackKeys.value = emptyList()
+        setCustomTrackSelection(emptyList())
+    }
+
+    private fun setCustomTrackSelection(keys: List<String>) {
+        if (_selectedTrackKeys.value == keys && _config.value.trackCountMode == PosterTrackCountMode.CUSTOM) return
+        _selectedTrackKeys.value = keys
         if (_config.value.trackCountMode != PosterTrackCountMode.CUSTOM) {
             updateConfig(debounceMs = 0L) { it.copy(trackCountMode = PosterTrackCountMode.CUSTOM) }
         } else {
@@ -157,13 +155,7 @@ class PlaylistPosterViewModel(application: Application) : AndroidViewModel(appli
         if (fromIndex !in current.indices || toIndex !in current.indices || fromIndex == toIndex) return
         val item = current.removeAt(fromIndex)
         current.add(toIndex, item)
-        _selectedTrackKeys.value = current
-        if (_config.value.trackCountMode != PosterTrackCountMode.CUSTOM) {
-            updateConfig(debounceMs = 0L) { it.copy(trackCountMode = PosterTrackCountMode.CUSTOM) }
-        } else {
-            _savedToGallery.value = false
-            schedulePreviewRender(debounceMs = 0L)
-        }
+        setCustomTrackSelection(current)
     }
 
     fun resetToDefaults() {
@@ -181,11 +173,11 @@ class PlaylistPosterViewModel(application: Application) : AndroidViewModel(appli
 
     suspend fun exportFullResolutionBitmap(): Bitmap? = exportMutex.withLock {
         val data = currentData ?: return@withLock null
+        val cfg = _config.value
+        val tracks = resolveSelectedTracks(data, cfg)
         _isExporting.value = true
         try {
             artworkJob?.join()
-            val cfg = _config.value
-            val tracks = resolveSelectedTracks(data, cfg)
             val missingUrls = data.collectArtUrls(tracks).filter { url -> artworkCache[url] == null }
             if (missingUrls.isNotEmpty()) {
                 val extra = PlaylistArtworkLoader.loadArtworks(appContext, data.coverUrl, tracks)

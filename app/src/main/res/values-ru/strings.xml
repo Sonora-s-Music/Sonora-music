@@ -1684,4 +1684,7 @@
     <string name="about_license_title">Открытая лицензия</string>
     <string name="about_libraries_title">Открытый код и сервисы</string>
     <string name="about_libraries_subtitle">На базе Media3, FFmpeg, Oboe, libusb, NewPipeExtractor, Beat This!, Signalsmith Stretch, LRCLIB, Musixmatch, Last.fm и ListenBrainz.</string>
+    <string name="show_player_action_labels">Показывать подписи «Текст песни» и «Очередь»</string>
+    <string name="sources_race">Гонка дополнений</string>
+    <string name="sources_race_subtitle">Одновременно ищет треки YouTube Music во всех доступных дополнениях. Воспроизводит первый подходящий результат.</string>
 </resources>

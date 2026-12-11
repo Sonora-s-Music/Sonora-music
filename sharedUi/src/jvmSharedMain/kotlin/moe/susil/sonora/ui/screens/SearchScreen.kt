@@ -50,6 +50,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -194,13 +195,29 @@ fun SearchScreen(
     // appear as a dropdown beneath the text completions rather than floating
     // after the search has committed.
     val showTypeahead = typeaheadResults.isNotEmpty() && suggesting
+    val resultRows = (results as? UiState.Success)?.data.orEmpty()
+    val tracks = remember(resultRows) {
+        resultRows.mapNotNull { row ->
+            when (row) {
+                is SearchResult.TopTrack -> row.song
+                is SearchResult.Track -> row.song
+                is SearchResult.Browse -> null
+            }
+        }
+    }
+    val sections = remember(resultRows, filter) { searchSections(resultRows, filter) }
+    val topResult = remember(resultRows) {
+        resultRows.firstNotNullOfOrNull { it as? SearchResult.TopTrack }
+    }
+    val isCurrentRow = remember(tracks, currentSong) { playingRowMatcher(tracks, currentSong) }
+    val loadMore = rememberUpdatedState(onLoadMore)
     LaunchedEffect(listState, results, loadingMore, searchingLibrary, searchingAddons) {
         if (results !is UiState.Success || searchingLibrary || searchingAddons) return@LaunchedEffect
         snapshotFlow {
             val layout = listState.layoutInfo
             (layout.visibleItemsInfo.lastOrNull()?.index ?: -1) to layout.totalItemsCount
         }.collect { (lastVisible, total) ->
-            if (!loadingMore && total > 0 && lastVisible >= total - 4) onLoadMore()
+            if (!loadingMore && total > 0 && lastVisible >= total - 4) loadMore.value()
         }
     }
     Column(modifier = modifier.fillMaxSize()) {
@@ -312,15 +329,6 @@ fun SearchScreen(
                 results is UiState.Loading -> songListSkeleton(circular = filter == SearchFilter.ARTISTS)
                 results is UiState.Error -> item { MessageState(results.message) }
                 results is UiState.Success -> {
-                    val tracks = results.data
-                        .mapNotNull { row -> when (row) {
-                            is SearchResult.TopTrack -> row.song
-                            is SearchResult.Track -> row.song
-                            is SearchResult.Browse -> null
-                            else -> null
-                        } }
-                    val isCurrentRow = playingRowMatcher(tracks, currentSong)
-                    val topResult = results.data.filterIsInstance<SearchResult.TopTrack>().firstOrNull()
                     if (filter == SearchFilter.ALL && topResult != null) {
                         item(key = "search:top-result:${topResult.song.videoId}") {
                             SwipeToQueueBox(
@@ -336,7 +344,7 @@ fun SearchScreen(
                             }
                         }
                     }
-                    searchSections(results.data, filter).forEach { section ->
+                    sections.forEachIndexed { sectionIndex, section ->
                         section.title?.let { title ->
                             item(key = "search-section:$title") {
                                 Text(
@@ -356,11 +364,12 @@ fun SearchScreen(
                             items = section.rows,
                             key = { index, row ->
                                 when (row) {
-                                    is SearchResult.TopTrack -> "top_${row.song.videoId}_$index"
-                                    is SearchResult.Track -> "track_${row.song.videoId}_$index"
-                                    is SearchResult.Browse -> "browse_${row.item.browseId}_$index"
+                                    is SearchResult.TopTrack -> "top_${row.song.videoId}_${sectionIndex}_$index"
+                                    is SearchResult.Track -> "track_${row.song.videoId}_${sectionIndex}_$index"
+                                    is SearchResult.Browse -> "browse_${row.item.browseId}_${sectionIndex}_$index"
                                 }
                             },
+                            contentType = { _, row -> if (row is SearchResult.Browse) "browse" else "track" },
                         ) { index, row ->
                             when (row) {
                                 is SearchResult.TopTrack -> Unit
@@ -471,11 +480,14 @@ private fun LazyListScope.librarySearchResults(
                     onClick = {
                         if (blocked) {
                             onBlockedSongClick(song)
+                        } else if (!addons) {
+                            onSongClick(tracks, index)
                         } else {
                             // The queue skips blocked rows, or playing through
                             // it would stop at the first one with an error.
                             val playable = tracks.filterNot(isBlocked)
-                            onSongClick(playable, playable.indexOfFirst { it === song })
+                            val playableIndex = playable.indexOfFirst { it === song }
+                            if (playableIndex >= 0) onSongClick(playable, playableIndex)
                         }
                     },
                     onLongPress = { onSongLongPress(song) },

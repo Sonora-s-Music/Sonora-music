@@ -4,18 +4,15 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import android.os.Build
 import android.widget.Toast
+import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.Spring
-import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
@@ -25,6 +22,7 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
 import androidx.compose.animation.shrinkVertically
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
@@ -84,6 +82,8 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
@@ -99,7 +99,9 @@ import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
@@ -142,7 +144,6 @@ fun AboutScreen(
     val uriHandler = LocalUriHandler.current
     val haptics = rememberHaptics()
     var showDeveloper by rememberSaveable { mutableStateOf(false) }
-    var showMixtape by rememberSaveable { mutableStateOf(false) }
 
     AboutPage(contentPadding, modifier) {
         AboutHero()
@@ -279,25 +280,9 @@ fun AboutScreen(
 
     if (showDeveloper) {
         DeveloperProfileSheet(
-            onDismiss = {
-                showMixtape = false
-                showDeveloper = false
-            },
-            mixtapeOpen = showMixtape,
-            onRevealMixtape = { showMixtape = true },
+            onDismiss = { showDeveloper = false },
+            onPlayMixtape = onPlayMixtape,
         )
-        if (showMixtape) {
-            var playedMixtape by remember { mutableStateOf(false) }
-            SecretMixtapeSheet(
-                onDismiss = {
-                    showMixtape = false
-                    if (playedMixtape) showDeveloper = false
-                },
-                onPlayTrack = { song ->
-                    onPlayMixtape(song).also { started -> if (started) playedMixtape = true }
-                },
-            )
-        }
     }
 }
 
@@ -630,55 +615,99 @@ private fun AboutLibraries() {
 @Composable
 private fun DeveloperProfileSheet(
     onDismiss: () -> Unit,
-    mixtapeOpen: Boolean,
-    onRevealMixtape: () -> Unit,
+    onPlayMixtape: suspend (Song) -> Boolean,
+) {
+    val reduceMotion = rememberMixtapeReduceMotion()
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    var mixtapeOpen by rememberSaveable { mutableStateOf(false) }
+    var avatarTapCount by rememberSaveable { mutableIntStateOf(0) }
+    var preloadRequested by rememberSaveable { mutableStateOf(mixtapeOpen) }
+
+    fun revealMixtape() {
+        preloadRequested = true
+        avatarTapCount = 0
+        mixtapeOpen = true
+    }
+
+    LaunchedEffect(preloadRequested) {
+        if (preloadRequested) SecretMixtapeRepository.preload()
+    }
+
+    LaunchedEffect(avatarTapCount, reduceMotion) {
+        if (avatarTapCount >= AVATAR_TAP_TARGET) {
+            if (!reduceMotion) delay(MIXTAPE_REVEAL_DELAY_MS)
+            snapshotFlow { sheetState.currentValue }.first { it == SheetValue.Expanded }
+            if (sheetState.targetValue == SheetValue.Expanded) revealMixtape()
+        }
+    }
+
+    AboutProfileModal(onDismiss, sheetState, dismissOnBack = !mixtapeOpen) {
+        BackHandler(enabled = mixtapeOpen) { mixtapeOpen = false }
+        AnimatedContent(
+            targetState = mixtapeOpen,
+            transitionSpec = {
+                val enter = if (reduceMotion) EnterTransition.None else fadeIn(tween(180))
+                (enter togetherWith ExitTransition.None).using(null)
+            },
+            label = "developerProfilePage",
+        ) { showMixtape ->
+            if (showMixtape) {
+                SecretMixtapeContent(
+                    onBack = { mixtapeOpen = false },
+                    onPlayTrack = { song ->
+                        if (mixtapeOpen && sheetState.targetValue == SheetValue.Expanded && onPlayMixtape(song)) {
+                            onDismiss()
+                            true
+                        } else {
+                            false
+                        }
+                    },
+                )
+            } else {
+                DeveloperProfileContent(
+                    avatarTapCount = avatarTapCount,
+                    reduceMotion = reduceMotion,
+                    onSpin = {
+                        if (!mixtapeOpen && avatarTapCount < AVATAR_TAP_TARGET) {
+                            preloadRequested = true
+                            avatarTapCount++
+                        }
+                    },
+                    onRevealMixtape = {
+                        if (mixtapeOpen || sheetState.targetValue != SheetValue.Expanded) false
+                        else {
+                            revealMixtape()
+                            true
+                        }
+                    },
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun DeveloperProfileContent(
+    avatarTapCount: Int,
+    reduceMotion: Boolean,
+    onSpin: () -> Unit,
+    onRevealMixtape: () -> Boolean,
 ) {
     val uriHandler = LocalUriHandler.current
     val haptics = rememberHaptics()
-    val reduceMotion = rememberMixtapeReduceMotion()
-    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-    var avatarTapCount by rememberSaveable { mutableIntStateOf(0) }
-    var preloadRequested by rememberSaveable { mutableStateOf(mixtapeOpen) }
+    val revealLabel = stringResource(R.string.about_avatar_reveal_mixtape)
     val tapScale = remember { Animatable(1f) }
-    val pulseProgress = remember { Animatable(1f) }
-    val idleTransition = rememberInfiniteTransition(label = "idleAvatarGlow")
-    val idleGlow by if (avatarTapCount == 0 && !reduceMotion) {
-        idleTransition.animateFloat(
-            initialValue = 0.35f,
-            targetValue = 0.85f,
-            animationSpec = infiniteRepeatable(
-                animation = tween(1400, easing = FastOutSlowInEasing),
-                repeatMode = RepeatMode.Reverse,
-            ),
-            label = "idleRingPulse",
-        )
-    } else {
-        remember { mutableStateOf(0.55f) }
-    }
-
-    val segment1 by animateFloatAsState(
-        targetValue = if (avatarTapCount >= 1) 1f else 0f,
-        animationSpec = if (reduceMotion) snap() else spring(stiffness = Spring.StiffnessMediumLow),
-        label = "seg1",
-    )
-    val segment2 by animateFloatAsState(
-        targetValue = if (avatarTapCount >= 2) 1f else 0f,
-        animationSpec = if (reduceMotion) snap() else spring(stiffness = Spring.StiffnessMediumLow),
-        label = "seg2",
-    )
-    val segment3 by animateFloatAsState(
-        targetValue = if (avatarTapCount >= 3) 1f else 0f,
-        animationSpec = if (reduceMotion) snap() else spring(stiffness = Spring.StiffnessMediumLow),
-        label = "seg3",
+    val grooveProgress by animateFloatAsState(
+        targetValue = avatarTapCount.toFloat(),
+        animationSpec = if (reduceMotion) snap() else tween(420, easing = FastOutSlowInEasing),
+        label = "profileRecordGrooves",
     )
 
-    LaunchedEffect(avatarTapCount) {
-        if (avatarTapCount > 0 && !reduceMotion) {
-            launch {
-                pulseProgress.snapTo(0f)
-                pulseProgress.animateTo(1f, tween(460))
-            }
-            tapScale.snapTo(0.92f)
+    LaunchedEffect(avatarTapCount, reduceMotion) {
+        if (avatarTapCount == 0 || reduceMotion) {
+            tapScale.snapTo(1f)
+        } else {
+            tapScale.snapTo(0.95f)
             tapScale.animateTo(
                 1f,
                 spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessMedium),
@@ -686,240 +715,178 @@ private fun DeveloperProfileSheet(
         }
     }
 
-    LaunchedEffect(preloadRequested) {
-        if (preloadRequested) {
-            SecretMixtapeRepository.preload()
-        }
-    }
-
-    LaunchedEffect(avatarTapCount, mixtapeOpen) {
-        when {
-            mixtapeOpen -> avatarTapCount = 0
-            avatarTapCount >= AVATAR_TAP_TARGET -> {
-                if (!reduceMotion) delay(MIXTAPE_REVEAL_DELAY_MS)
-                snapshotFlow { sheetState.currentValue }.first { it == SheetValue.Expanded }
-                if (sheetState.targetValue == SheetValue.Expanded) onRevealMixtape()
-            }
-        }
-    }
-
-    AboutProfileModal(onDismiss = onDismiss, sheetState = sheetState) {
-        val colors = MaterialTheme.colorScheme
-        Column(
-            modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState())
-                .background(
-                    Brush.verticalGradient(
-                        listOf(Color(0xFF28131A), colors.surface, colors.surface),
-                    ),
-                )
-                .padding(horizontal = 24.dp)
-                .padding(top = 4.dp, bottom = 24.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-        ) {
-            Box(
-                modifier = Modifier.size(116.dp),
-                contentAlignment = Alignment.Center,
-            ) {
-                Canvas(Modifier.fillMaxSize()) {
-                    val center = this.center
-                    val ringRadius = (size.minDimension - 14.dp.toPx()) / 2f
-                    val arcWidth = 3.dp.toPx()
-                    val segments = listOf(segment1, segment2, segment3)
-                    val gapDeg = 18f
-                    val sweepSpan = (360f - gapDeg * 3f) / 3f
-
-                    if (avatarTapCount == 0) {
-                        drawCircle(
-                            color = Color(0xFFFF6E87).copy(alpha = idleGlow * 0.22f),
-                            radius = ringRadius + 4.dp.toPx(),
-                            center = center,
-                            style = Stroke(width = 6.dp.toPx()),
-                        )
-                    }
-
-                    if (avatarTapCount > 0 && pulseProgress.value < 1f && !reduceMotion) {
-                        val rippleRadius = ringRadius + 10.dp.toPx() * pulseProgress.value
-                        drawCircle(
-                            color = Color(0xFFFF7A90).copy(alpha = 0.42f * (1f - pulseProgress.value)),
-                            radius = rippleRadius,
-                            center = center,
-                            style = Stroke(width = 2.dp.toPx()),
-                        )
-                    }
-
-                    segments.forEachIndexed { idx, fill ->
-                        val startDeg = -90f + idx * (sweepSpan + gapDeg) + gapDeg / 2f
-                        drawArc(
-                            color = if (avatarTapCount == 0) {
-                                Color(0xFF9C4D60).copy(alpha = idleGlow)
-                            } else {
-                                Color(0xFF4E333C)
-                            },
-                            startAngle = startDeg,
-                            sweepAngle = sweepSpan,
-                            useCenter = false,
-                            style = Stroke(width = arcWidth, cap = StrokeCap.Round),
-                            topLeft = androidx.compose.ui.geometry.Offset(center.x - ringRadius, center.y - ringRadius),
-                            size = androidx.compose.ui.geometry.Size(ringRadius * 2f, ringRadius * 2f),
-                        )
-                        if (fill > 0f) {
-                            drawArc(
-                                color = if (avatarTapCount >= AVATAR_TAP_TARGET) Color(0xFFFF98AA) else Color(0xFFFF5C77),
-                                startAngle = startDeg,
-                                sweepAngle = sweepSpan * fill,
-                                useCenter = false,
-                                style = Stroke(width = arcWidth, cap = StrokeCap.Round),
-                                topLeft = androidx.compose.ui.geometry.Offset(center.x - ringRadius, center.y - ringRadius),
-                                size = androidx.compose.ui.geometry.Size(ringRadius * 2f, ringRadius * 2f),
-                            )
-                        }
-                    }
-                }
-                Box(
-                    modifier = Modifier
-                        .size(86.dp)
-                        .graphicsLayer {
-                            scaleX = tapScale.value
-                            scaleY = tapScale.value
-                        }
-                        .clip(CircleShape)
-                        .clickable(
-                            enabled = avatarTapCount < AVATAR_TAP_TARGET && !mixtapeOpen,
-                            role = Role.Button,
-                            onClickLabel = stringResource(R.string.about_avatar_action),
-                        ) {
-                            if (avatarTapCount < AVATAR_TAP_TARGET && !mixtapeOpen) {
-                                preloadRequested = true
-                                avatarTapCount++
-                                haptics.play(
-                                    when (avatarTapCount) {
-                                        1 -> Haptic.Tap
-                                        2 -> Haptic.Select
-                                        else -> Haptic.Slam
-                                    },
-                                )
-                            }
-                        },
+    val colors = MaterialTheme.colorScheme
+    Column(
+        modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState())
+            .background(
+                Brush.verticalGradient(
+                    listOf(Color(0xFF28131A), colors.surface, colors.surface),
+                ),
+            )
+            .padding(horizontal = 24.dp)
+            .padding(top = 4.dp, bottom = 24.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Box(
+            modifier = Modifier
+                .size(128.dp)
+                .clip(CircleShape)
+                .clickable(
+                    enabled = avatarTapCount < AVATAR_TAP_TARGET,
+                    role = Role.Button,
+                    onClickLabel = stringResource(R.string.about_avatar_action),
                 ) {
-                    DeveloperAvatar(
-                        size = 86.dp,
-                        contentDescription = stringResource(R.string.about_developer_avatar_cd),
+                    onSpin()
+                    haptics.play(
+                        when (avatarTapCount) {
+                            0 -> Haptic.Tap
+                            1 -> Haptic.Select
+                            else -> Haptic.Slam
+                        },
                     )
                 }
-                androidx.compose.animation.AnimatedVisibility(
-                    visible = avatarTapCount < AVATAR_TAP_TARGET && !mixtapeOpen,
-                    enter = if (reduceMotion) EnterTransition.None else fadeIn() + scaleIn(),
-                    exit = if (reduceMotion) ExitTransition.None else fadeOut() + scaleOut(),
-                    modifier = Modifier
-                        .align(Alignment.BottomEnd)
-                        .padding(end = 10.dp, bottom = 10.dp),
-                ) {
-                    Surface(
-                        modifier = Modifier.size(26.dp),
-                        shape = CircleShape,
-                        color = Color(0xFF331822),
-                        border = BorderStroke(1.5.dp, Color(0xFFFF8DA1)),
-                    ) {
-                        Box(contentAlignment = Alignment.Center) {
-                            Icon(
-                                imageVector = if (avatarTapCount == 0) SfIcons.MusicNote else SfIcons.Lock,
-                                contentDescription = null,
-                                tint = Color(0xFFFFC5D0),
-                                modifier = Modifier.size(13.dp),
-                            )
-                        }
+                .semantics { customActions = listOf(CustomAccessibilityAction(revealLabel, onRevealMixtape)) },
+            contentAlignment = Alignment.Center,
+        ) {
+            Canvas(Modifier.fillMaxSize().graphicsLayer {
+                rotationZ = if (reduceMotion) 0f else grooveProgress * 48f
+            }) {
+                drawCircle(Color(0xFF21151B), radius = 62.dp.toPx())
+                repeat(AVATAR_TAP_TARGET) { index ->
+                    val radius = (49 + index * 5).dp.toPx()
+                    val grooveFill = (grooveProgress - index).coerceIn(0f, 1f)
+                    val width = 2.dp.toPx()
+                    drawCircle(Color(0xFF6E4956), radius = radius, style = Stroke(width))
+                    if (grooveFill > 0f) {
+                        drawArc(
+                            color = Color(0xFFFF9FB1),
+                            startAngle = -90f + index * 24f,
+                            sweepAngle = 356f * grooveFill,
+                            useCenter = false,
+                            topLeft = center - Offset(radius, radius),
+                            size = Size(radius * 2f, radius * 2f),
+                            style = Stroke(width = width, cap = StrokeCap.Round),
+                        )
                     }
                 }
             }
-
-            AnimatedContent(
-                targetState = avatarTapCount,
-                label = "avatarHintState",
-            ) { taps ->
-                val hintText = when (taps) {
-                    1 -> stringResource(R.string.about_avatar_hint_first)
-                    2 -> stringResource(R.string.about_avatar_hint_second)
-                    3 -> stringResource(R.string.about_avatar_hint_third)
-                    else -> stringResource(R.string.about_avatar_mixtape_hint)
-                }
-                Text(
-                    text = hintText,
-                    style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium),
-                    color = if (taps > 0) Color(0xFFFFB7C4) else Color(0xFFEADCE0),
-                    textAlign = TextAlign.Center,
-                    modifier = Modifier
-                        .padding(top = 4.dp, bottom = 10.dp)
-                        .semantics { liveRegion = LiveRegionMode.Polite },
+            Box(Modifier.graphicsLayer {
+                scaleX = tapScale.value
+                scaleY = tapScale.value
+            }) {
+                DeveloperAvatar(
+                    size = 86.dp,
+                    contentDescription = stringResource(R.string.about_developer_avatar_cd),
                 )
             }
+            androidx.compose.animation.AnimatedVisibility(
+                visible = avatarTapCount < AVATAR_TAP_TARGET,
+                enter = if (reduceMotion) EnterTransition.None else fadeIn() + scaleIn(),
+                exit = if (reduceMotion) ExitTransition.None else fadeOut() + scaleOut(),
+                modifier = Modifier
+                    .align(Alignment.BottomEnd)
+                    .padding(end = 10.dp, bottom = 10.dp),
+            ) {
+                Surface(
+                    modifier = Modifier.size(26.dp),
+                    shape = CircleShape,
+                    color = Color(0xFF331822),
+                    border = BorderStroke(1.5.dp, Color(0xFFFF8DA1)),
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(
+                            imageVector = if (avatarTapCount == 0) SfIcons.MusicNote else SfIcons.Lock,
+                            contentDescription = null,
+                            tint = Color(0xFFFFC5D0),
+                            modifier = Modifier.size(13.dp),
+                        )
+                    }
+                }
+            }
+        }
 
+        val hint = when (avatarTapCount) {
+            1 -> R.string.about_avatar_hint_first
+            2 -> R.string.about_avatar_hint_second
+            3 -> R.string.about_avatar_hint_third
+            else -> R.string.about_avatar_mixtape_hint
+        }
+        Text(
+            text = stringResource(hint),
+            style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium),
+            color = if (avatarTapCount > 0) Color(0xFFFFB7C4) else Color(0xFFEADCE0),
+            textAlign = TextAlign.Center,
+            modifier = Modifier
+                .padding(top = 4.dp, bottom = 10.dp)
+                .semantics { liveRegion = LiveRegionMode.Polite },
+        )
+
+        Text(
+            text = stringResource(R.string.about_developer_name),
+            style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.SemiBold),
+            color = Color.White,
+            textAlign = TextAlign.Center,
+            modifier = Modifier.padding(top = 8.dp).semantics { heading() },
+        )
+        Surface(
+            modifier = Modifier.padding(top = 6.dp),
+            shape = CircleShape,
+            color = Color(0xFF28181E),
+            border = BorderStroke(1.dp, Color(0xFF563743)),
+        ) {
             Text(
-                text = stringResource(R.string.about_developer_name),
-                style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.SemiBold),
-                color = Color.White,
-                textAlign = TextAlign.Center,
-                modifier = Modifier.padding(top = 8.dp).semantics { heading() },
+                text = stringResource(R.string.about_developer_role),
+                style = MaterialTheme.typography.labelLarge,
+                color = Color(0xFFFFB7C4),
+                modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp),
             )
-            Surface(
-                modifier = Modifier.padding(top = 6.dp),
+        }
+        Text(
+            text = stringResource(R.string.about_developer_bio),
+            style = MaterialTheme.typography.bodyMedium.copy(lineHeight = 22.sp),
+            color = Color(0xFFEDE2E6),
+            textAlign = TextAlign.Center,
+            modifier = Modifier.padding(top = 14.dp),
+        )
+
+        FlowRow(
+            modifier = Modifier.padding(top = 18.dp),
+            horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.CenterHorizontally),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            OutlinedButton(
+                onClick = {
+                    haptics.play(Haptic.Tap)
+                    runCatching { uriHandler.openUri(TELEGRAM_URL) }
+                },
                 shape = CircleShape,
-                color = Color(0xFF28181E),
-                border = BorderStroke(1.dp, Color(0xFF563743)),
+                border = BorderStroke(1.dp, Color(0xFF6B5860)),
+                colors = ButtonDefaults.outlinedButtonColors(
+                    containerColor = Color(0xFF1F171A),
+                    contentColor = Color.White,
+                ),
+                modifier = Modifier.heightIn(min = 48.dp),
             ) {
-                Text(
-                    text = stringResource(R.string.about_developer_role),
-                    style = MaterialTheme.typography.labelLarge,
-                    color = Color(0xFFFFB7C4),
-                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp),
-                )
+                Icon(Icons.AutoMirrored.Rounded.Send, null, Modifier.size(ButtonDefaults.IconSize))
+                Spacer(Modifier.width(ButtonDefaults.IconSpacing))
+                Text(stringResource(R.string.about_developer_telegram))
             }
-            Text(
-                text = stringResource(R.string.about_developer_bio),
-                style = MaterialTheme.typography.bodyMedium.copy(lineHeight = 22.sp),
-                color = Color(0xFFEDE2E6),
-                textAlign = TextAlign.Center,
-                modifier = Modifier.padding(top = 14.dp),
-            )
-
-            FlowRow(
-                modifier = Modifier.padding(top = 18.dp),
-                horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.CenterHorizontally),
-                verticalArrangement = Arrangement.spacedBy(10.dp),
+            OutlinedButton(
+                onClick = {
+                    haptics.play(Haptic.Tap)
+                    runCatching { uriHandler.openUri(INSTAGRAM_URL) }
+                },
+                shape = CircleShape,
+                border = BorderStroke(1.dp, Color(0xFF6B5860)),
+                colors = ButtonDefaults.outlinedButtonColors(
+                    containerColor = Color(0xFF1F171A),
+                    contentColor = Color.White,
+                ),
+                modifier = Modifier.heightIn(min = 48.dp),
             ) {
-                OutlinedButton(
-                    onClick = {
-                        haptics.play(Haptic.Tap)
-                        runCatching { uriHandler.openUri(TELEGRAM_URL) }
-                    },
-                    shape = CircleShape,
-                    border = BorderStroke(1.dp, Color(0xFF6B5860)),
-                    colors = ButtonDefaults.outlinedButtonColors(
-                        containerColor = Color(0xFF1F171A),
-                        contentColor = Color.White,
-                    ),
-                    modifier = Modifier.heightIn(min = 48.dp),
-                ) {
-                    Icon(Icons.AutoMirrored.Rounded.Send, null, Modifier.size(ButtonDefaults.IconSize))
-                    Spacer(Modifier.width(ButtonDefaults.IconSpacing))
-                    Text(stringResource(R.string.about_developer_telegram))
-                }
-                OutlinedButton(
-                    onClick = {
-                        haptics.play(Haptic.Tap)
-                        runCatching { uriHandler.openUri(INSTAGRAM_URL) }
-                    },
-                    shape = CircleShape,
-                    border = BorderStroke(1.dp, Color(0xFF6B5860)),
-                    colors = ButtonDefaults.outlinedButtonColors(
-                        containerColor = Color(0xFF1F171A),
-                        contentColor = Color.White,
-                    ),
-                    modifier = Modifier.heightIn(min = 48.dp),
-                ) {
-                    Icon(painterResource(R.drawable.ic_instagram), null, Modifier.size(ButtonDefaults.IconSize))
-                    Spacer(Modifier.width(ButtonDefaults.IconSpacing))
-                    Text(stringResource(R.string.about_instagram))
-                }
+                Icon(painterResource(R.drawable.ic_instagram), null, Modifier.size(ButtonDefaults.IconSize))
+                Spacer(Modifier.width(ButtonDefaults.IconSpacing))
+                Text(stringResource(R.string.about_instagram))
             }
         }
     }

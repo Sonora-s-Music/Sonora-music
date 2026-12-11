@@ -141,6 +141,15 @@ fun LibraryScreen(
 ) {
     val pinnedPlaylists by AppUi.host.pinnedPlaylists.collectAsStateWithLifecycle()
     val onDevice = stringResource(Res.string.on_device)
+    val shelves = (state as? UiState.Success)?.data?.shelves.orEmpty()
+    val shelfKeys = remember(shelves) {
+        val occurrences = HashMap<String, Int>()
+        shelves.map { shelf ->
+            val occurrence = occurrences.getOrDefault(shelf.title, 0)
+            occurrences[shelf.title] = occurrence + 1
+            "library-shelf:$occurrence:${shelf.title}"
+        }
+    }
     PullToRefresh(
         refreshing = refreshing,
         onRefresh = onRefresh,
@@ -166,7 +175,7 @@ fun LibraryScreen(
                 item(key = "links") { LibraryLinkList(links = links, onClick = onShelfItemClick) }
             }
             if (deviceItems.isNotEmpty()) {
-                item(key = "shelf:$onDevice") {
+                item(key = "library-on-device") {
                     val onDeviceShelf = HomeShelf(title = onDevice, items = deviceItems)
                     LibraryGridShelf(
                         shelf = onDeviceShelf,
@@ -197,9 +206,8 @@ fun LibraryScreen(
                     // is exactly the account most in need of the button that
                     // makes one — so the row is drawn either way, empty but
                     // for the tile that creates the first playlist.
-                    val shelves = state.data.shelves
                     if (shelves.none { it.title == PLAYLISTS }) {
-                        item(key = "shelf:$PLAYLISTS") {
+                        item(key = "library-empty-playlists") {
                             val emptyPlaylists = HomeShelf(PLAYLISTS, emptyList())
                             PlaylistShelf(
                                 shelf = emptyPlaylists,
@@ -211,8 +219,8 @@ fun LibraryScreen(
                             )
                         }
                     }
-                    shelves.forEach { shelf ->
-                        item(key = "shelf:${shelf.title}") {
+                    shelves.forEachIndexed { index, shelf ->
+                        item(key = shelfKeys[index]) {
                             if (shelf.title == PLAYLISTS) {
                                 val pinnedFirst = remember(shelf, pinnedPlaylists) { shelf.pinnedFirst(pinnedPlaylists) }
                                 PlaylistShelf(
@@ -556,43 +564,39 @@ fun LibraryGridPage(
     // Pinning wins over the default order, but an explicit sort is a stronger,
     // more deliberate signal than a pin and is left to reorder the whole grid,
     // pinned cards included.
-    val filteredShelf = remember(shelf, pinnedPlaylists, librarySort, query, activeFilter, downloadedIds) {
-        val base = shelf.pinnedFirst(pinnedPlaylists).sortedForLibrary(librarySort)
-        val byChip = when (activeFilter) {
-            PlaylistFilterChip.ALL -> base.items
-            PlaylistFilterChip.PINNED -> base.items.filter { it.browseId != null && it.browseId in pinnedPlaylists }
-            PlaylistFilterChip.DOWNLOADED -> base.items.filter { it.browseId != null && it.browseId in downloadedIds }
-            PlaylistFilterChip.ON_DEVICE -> base.items.filter { it.browseId?.startsWith("local:") == true }
-        }
-        val matching = filterLibraryItems(byChip, query)
-        base.copy(items = matching)
+    val sortedShelf = remember(shelf, pinnedPlaylists, librarySort) {
+        shelf.pinnedFirst(pinnedPlaylists).sortedForLibrary(librarySort)
     }
+    val byChip = remember(sortedShelf, activeFilter, pinnedPlaylists, downloadedIds) {
+        when (activeFilter) {
+            PlaylistFilterChip.ALL -> sortedShelf.items
+            PlaylistFilterChip.PINNED -> sortedShelf.items.filter { it.browseId != null && it.browseId in pinnedPlaylists }
+            PlaylistFilterChip.DOWNLOADED -> sortedShelf.items.filter { it.browseId != null && it.browseId in downloadedIds }
+            PlaylistFilterChip.ON_DEVICE -> sortedShelf.items.filter { it.browseId?.startsWith("local:") == true }
+        }
+    }
+    val filteredItems = remember(byChip, query) { filterLibraryItems(byChip, query) }
 
     val showPinnedSections = isPlaylistsPage &&
         librarySort == LibrarySort.DEFAULT &&
         query.isBlank() &&
         activeFilter == PlaylistFilterChip.ALL &&
-        filteredShelf.items.any { it.browseId != null && it.browseId in pinnedPlaylists } &&
-        filteredShelf.items.any { it.browseId == null || it.browseId !in pinnedPlaylists }
+        filteredItems.any { it.browseId != null && it.browseId in pinnedPlaylists } &&
+        filteredItems.any { it.browseId == null || it.browseId !in pinnedPlaylists }
 
-    val pinnedItems = remember(filteredShelf.items, pinnedPlaylists, showPinnedSections) {
+    val (pinnedItems, regularItems) = remember(filteredItems, pinnedPlaylists, showPinnedSections) {
         if (showPinnedSections) {
-            filteredShelf.items.filter { it.browseId != null && it.browseId in pinnedPlaylists }
+            filteredItems.withIndex().partition { (_, item) ->
+                item.browseId?.let { it in pinnedPlaylists } == true
+            }
         } else {
-            emptyList()
-        }
-    }
-    val regularItems = remember(filteredShelf.items, pinnedPlaylists, showPinnedSections) {
-        if (showPinnedSections) {
-            filteredShelf.items.filter { it.browseId == null || it.browseId !in pinnedPlaylists }
-        } else {
-            filteredShelf.items
+            emptyList<IndexedValue<ShelfItem>>() to filteredItems.withIndex().toList()
         }
     }
 
-    val rowKeys = remember(filteredShelf.items) {
+    val rowKeys = remember(filteredItems) {
         val occurrences = mutableMapOf<String, Int>()
-        filteredShelf.items.associateWith { item ->
+        filteredItems.map { item ->
             val identity = item.browseId?.let { "id:$it" } ?: "title:${item.title}"
             val occurrence = occurrences.getOrDefault(identity, 0)
             occurrences[identity] = occurrence + 1
@@ -699,7 +703,7 @@ fun LibraryGridPage(
                     }
                 }
             }
-            if (filteredShelf.items.isEmpty() && shelf.items.isNotEmpty()) {
+            if (filteredItems.isEmpty() && shelf.items.isNotEmpty()) {
                 item(key = "empty-filter", span = { GridItemSpan(maxLineSpan) }) {
                     MessageState(
                         message = if (query.isNotBlank()) {
@@ -724,9 +728,9 @@ fun LibraryGridPage(
                 }
                 items(
                     count = pinnedItems.size,
-                    key = { rowKeys[pinnedItems[it]] ?: "pinned:$it" },
+                    key = { rowKeys[pinnedItems[it].index] },
                 ) { index ->
-                    val item = pinnedItems[index]
+                    val item = pinnedItems[index].value
                     LibraryGridEntry(
                         item = item,
                         gridView = gridView,
@@ -747,9 +751,9 @@ fun LibraryGridPage(
                 }
                 items(
                     count = regularItems.size,
-                    key = { rowKeys[regularItems[it]] ?: "all:$it" },
+                    key = { rowKeys[regularItems[it].index] },
                 ) { index ->
-                    val item = regularItems[index]
+                    val item = regularItems[index].value
                     LibraryGridEntry(
                         item = item,
                         gridView = gridView,
@@ -761,9 +765,9 @@ fun LibraryGridPage(
             } else {
                 items(
                     count = regularItems.size,
-                    key = { rowKeys[regularItems[it]] ?: "item:$it" },
+                    key = { rowKeys[regularItems[it].index] },
                 ) { index ->
-                    val item = regularItems[index]
+                    val item = regularItems[index].value
                     val isPinned = item.browseId != null && item.browseId in pinnedPlaylists
                     LibraryGridEntry(
                         item = item,
@@ -876,11 +880,14 @@ private fun LibraryFilterField(
     }
 }
 
+private val filterMarks = Regex("\\p{M}+")
+private val filterWhitespace = Regex("\\s+")
+
 private fun foldFilterText(text: String): String =
-    Normalizer.normalize(text, Normalizer.Form.NFKD).replace(Regex("\\p{M}+"), "").lowercase(Locale.ROOT)
+    Normalizer.normalize(text, Normalizer.Form.NFKD).replace(filterMarks, "").lowercase(Locale.ROOT)
 
 private fun filterLibraryItems(items: List<ShelfItem>, query: String): List<ShelfItem> {
-    val words = foldFilterText(query).split(Regex("\\s+")).filter { it.isNotEmpty() }
+    val words = foldFilterText(query).split(filterWhitespace).filter { it.isNotEmpty() }
     if (words.isEmpty()) return items
     return items.filter { item ->
         val haystack = foldFilterText("${item.title} ${item.subtitle}")

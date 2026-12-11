@@ -43,6 +43,15 @@ class SourcesTest {
         const val RACE_ARTIST = "Atif Aslam"
     }
 
+    @Test
+    fun `quality upgrades require a measurable gain over an existing lossless stream`() {
+        val playing = StreamFormat(codec = "flac", bitDepth = 16, sampleRateHz = 44_100)
+        assertFalse(SourceResolver.worthSwapping(playing.copy(kbps = 2_000), playing))
+        assertFalse(SourceResolver.worthSwapping(StreamFormat(codec = "flac"), playing))
+        assertTrue(SourceResolver.worthSwapping(playing.copy(bitDepth = 24), playing))
+        assertTrue(SourceResolver.worthSwapping(playing.copy(sampleRateHz = 96_000), playing))
+    }
+
     // ---- Track identity -----------------------------------------------------
 
     @Test
@@ -1362,6 +1371,30 @@ class SourcesTest {
         )!!
         assertEquals("JioSaavn", source.displayName)
         assertEquals(320, stream.format.kbps)
+    }
+
+    @Test
+    fun `Race keeps the first completed match even when another ready answer has higher quality`() = runBlocking {
+        val first = FakeSource("First addon", answerAfterMs = 0, format = StreamFormat("mp3", kbps = 128))
+        val second = FakeSource("Second addon", answerAfterMs = 0, format = StreamFormat("flac"))
+        val (source, _) = SourceResolver.bestAcross(
+            listOf(first, second), raceTarget(), StreamRequest.Lossless, firstUsable = true,
+        )!!
+        assertEquals(first, source)
+        assertTrue(second.asked)
+    }
+
+    @Test
+    fun `Race skips a miss and cancels the source still looking after a match wins`() = runBlocking {
+        val miss = FakeSource("Miss", answerAfterMs = 0, format = null)
+        val slow = FakeSource("Slow", answerAfterMs = 2_000, format = StreamFormat("flac"))
+        val winner = FakeSource("Winner", answerAfterMs = 5, format = StreamFormat("aac"))
+        val (source, _) = SourceResolver.bestAcross(
+            listOf(miss, slow, winner), raceTarget(), StreamRequest.Lossless, firstUsable = true,
+        )!!
+        assertEquals(winner, source)
+        assertTrue(miss.asked)
+        assertTrue(slow.cancelled)
     }
 
     /**

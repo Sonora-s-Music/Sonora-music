@@ -1692,4 +1692,7 @@
     <string name="about_license_title">Licencja open source</string>
     <string name="about_libraries_title">Open source i usługi</string>
     <string name="about_libraries_subtitle">Wykorzystuje Media3, FFmpeg, Oboe, libusb, NewPipeExtractor, Beat This!, Signalsmith Stretch, LRCLIB, Musixmatch, Last.fm i ListenBrainz.</string>
+    <string name="show_player_action_labels">Pokaż etykiety Tekst i Kolejka</string>
+    <string name="sources_race">Wyścig dodatków</string>
+    <string name="sources_race_subtitle">Wyszukuje utwory YouTube Music we wszystkich dostępnych dodatkach jednocześnie. Odtwarza pierwszy pasujący wynik.</string>
 </resources>

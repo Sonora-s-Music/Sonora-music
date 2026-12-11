@@ -4,12 +4,17 @@ import android.net.Uri
 import android.util.Log
 import moe.susil.sonora.data.TrackLog
 import moe.susil.sonora.data.NerdStats
+import moe.susil.sonora.data.sources.SourceRegistry
 import moe.susil.sonora.data.sources.SourceResolver
 import moe.susil.sonora.data.sources.SourceStream
 import moe.susil.sonora.data.sources.StreamFormat
 import moe.susil.sonora.data.sources.StreamRequest
 import moe.susil.sonora.data.sources.TrackMatcher
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Deferred
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.withTimeoutOrNull
 import java.util.concurrent.ConcurrentHashMap
 
 /**
@@ -25,7 +30,7 @@ import java.util.concurrent.ConcurrentHashMap
  * waiting costs the FLAC. Neither is a good trade, and neither has to be made
  * once the search can happen with sound already coming out of the speaker.
  *
- * So: play whatever can be had now, then look again with no time limit, and
+ * So: play whatever can be had now, then look again with a separate time budget, and
  * swap only if the answer is genuinely the same recording *and* genuinely
  * better than what is playing — which is usually the lossless copy that was
  * asked for, but is also a 320kbps module stream against YouTube's 160kbps
@@ -49,6 +54,8 @@ import java.util.concurrent.ConcurrentHashMap
 object QualityUpgrade {
 
     private const val TAG = "Sonora"
+    private const val STARTUP_LOOKUP_GRACE_MS = 3_000L
+    private const val SWAP_BUFFER_MARGIN_MS = 1_500L
 
     /** The marker that distinguishes an upgraded item from the one it replaced. */
     const val MARKER = "q"
@@ -286,6 +293,7 @@ object QualityUpgrade {
         // overruled — see [askByHand].
         if (mediaId !in handAsked && uri.getQueryParameter(MARKER) != null) return false
         if (mediaId in asked || mediaId in refused || pending.containsKey(mediaId)) return false
+        if (mediaId !in handAsked && SourceResolver.isAddonRaceActive()) return false
         // Direct Source Stream never swaps an addon's answer on its own. A track
         // it had to start on YouTube is still looked for, as it is with the
         // setting off. Asking by hand always works: that is the listener
@@ -436,6 +444,9 @@ object QualityUpgrade {
         }
     }
 
+    internal fun bufferCoversSwap(startedAtMs: Long, bufferedToMs: Long, positionMs: Long): Boolean =
+        positionMs >= startedAtMs && bufferedToMs - positionMs >= SWAP_BUFFER_MARGIN_MS
+
     suspend fun lookAgain(mediaId: String, playingDurationSec: Int?): SourceStream? {
         val waiting = pending[mediaId] ?: return null
         var found: SourceStream? = null
@@ -474,8 +485,15 @@ object QualityUpgrade {
             // against the length the decoder is reporting. Measured here, the
             // difference was a 189-second cut swapped into a 163-second song,
             // which played for five seconds of silence and was then put back.
-            waiting.inFlight?.let { lookup ->
-                val late = runCatching { lookup.await() }.getOrNull()
+            val lateMatch = waiting.inFlight?.let { lookup ->
+                val late = withTimeoutOrNull(STARTUP_LOOKUP_GRACE_MS) {
+                    try {
+                        lookup.await()
+                    } catch (_: CancellationException) {
+                        currentCoroutineContext().ensureActive()
+                        null
+                    }
+                }
                 val slack = SourceResolver.upgradeSlackSec()
                 val sameLength = late != null &&
                     SourceResolver.sameRecordingAs(late.durationSec, effectiveDurationSec, slack)
@@ -491,50 +509,42 @@ object QualityUpgrade {
                         about = mediaId,
                     )
                 }
-                if (late != null && sameLength &&
-                    SourceResolver.worthSwapping(late.format, waiting.playing)
-                ) {
-                    found = late
-                    if (needsLosslessFollowUp(late.format)) {
-                        followUps[mediaId] = waiting.copy(
-                            target = waiting.target.copy(durationSec = effectiveDurationSec),
-                            inFlight = null,
-                            playing = late.format,
-                            servedBy = late.sourceConfigId,
-                        )
-                    }
-                    answered = true
-                    return late
+                late?.takeIf {
+                    sameLength && SourceResolver.worthSwapping(it.format, waiting.playing) &&
+                        SourceRegistry.permitsForPlayback(it.sourceConfigId)
                 }
             }
-            // It finished with nothing better, so the question gets asked
-            // again from scratch — this time waiting on every module, which is
-            // what the live path could not afford to do. The source already
-            // serving the track is left out — see [SourceResolver.upgradeFor].
-            SourceResolver.upgradeFor(
-                waiting.target.copy(durationSec = effectiveDurationSec),
-                playing = waiting.playing,
-                servedBy = waiting.servedBy,
-            ).also {
-                found = it
-                if (it != null && needsLosslessFollowUp(it.format)) {
-                    followUps[mediaId] = waiting.copy(
-                        target = waiting.target.copy(durationSec = effectiveDurationSec),
-                        inFlight = null,
-                        playing = it.format,
-                        servedBy = it.sourceConfigId,
-                    )
-                }
-                answered = true
+            val target = waiting.target.copy(durationSec = effectiveDurationSec)
+            // Keep a worthwhile lossy match in reserve while looking for lossless.
+            val candidate = if (lateMatch != null && !needsLosslessFollowUp(lateMatch.format)) {
+                lateMatch
+            } else {
+                SourceResolver.upgradeFor(
+                    target,
+                    playing = lateMatch?.format ?: waiting.playing,
+                    servedBy = waiting.servedBy,
+                ) ?: lateMatch
             }
+            if (pending[mediaId] !== waiting) return null
+            found = candidate
+            if (candidate != null && needsLosslessFollowUp(candidate.format)) {
+                followUps[mediaId] = waiting.copy(
+                    target = target,
+                    inFlight = null,
+                    playing = candidate.format,
+                    servedBy = candidate.sourceConfigId,
+                )
+            }
+            answered = true
+            candidate
         } finally {
-            if (answered) {
+            if (answered && pending.remove(mediaId, waiting)) {
                 // The question has now been asked, whatever the answer. Leaving
                 // it pending would re-run the whole search on every pause and
                 // resume, and leaving it out of [asked] would let
                 // [adoptUnresolved] offer the same track again at the next
                 // progress sample.
-                pending.remove(mediaId)
+                waiting.inFlight?.cancel()
                 asked += mediaId
             }
             // Otherwise the search was cancelled — the queue moved on while it

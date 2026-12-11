@@ -134,6 +134,7 @@ fun SourcesScreen(
     val cellularQuality by AppSettings.audioQualityCellular.collectAsStateWithLifecycle()
     val metered by AppSettings.meteredConnection.collectAsStateWithLifecycle()
     val upgradeLengthSlackSeconds by AppSettings.upgradeLengthSlackSeconds.collectAsStateWithLifecycle()
+    val raceAddons by AppSettings.raceAddons.collectAsStateWithLifecycle()
     val webdavUrl by AppSettings.webdavUrl.collectAsStateWithLifecycle()
     val webdavUsername by AppSettings.webdavUsername.collectAsStateWithLifecycle()
     val webdavPassword by AppSettings.webdavPassword.collectAsStateWithLifecycle()
@@ -212,6 +213,17 @@ fun SourcesScreen(
                     subtitle = source,
                 )
             }
+        }
+
+        SettingsGroup(topSpacing = 8.dp) {
+            SettingsRow(
+                title = stringResource(R.string.sources_race),
+                subtitle = stringResource(R.string.sources_race_subtitle),
+                trailing = {
+                    IosSwitch(checked = raceAddons, onCheckedChange = AppSettings::setRaceAddons)
+                },
+                onClick = { AppSettings.setRaceAddons(!raceAddons) },
+            )
         }
 
         SettingsGroup(

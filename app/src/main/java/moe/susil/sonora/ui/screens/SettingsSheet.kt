@@ -266,6 +266,7 @@ fun SettingsScreen(
     val fullBleedArtwork by AppSettings.fullBleedArtwork.collectAsStateWithLifecycle()
     val fullBleedDetailArtwork by AppSettings.fullBleedDetailArtwork.collectAsStateWithLifecycle()
     val showTotalDuration by AppSettings.showTotalDuration.collectAsStateWithLifecycle()
+    val showPlayerActionLabels by AppSettings.showPlayerActionLabels.collectAsStateWithLifecycle()
     val playerTheme by AppSettings.playerTheme.collectAsStateWithLifecycle()
     val syncedLyrics by AppSettings.syncedLyrics.collectAsStateWithLifecycle()
     val hideLyricsPreview by AppSettings.hideLyricsPreview.collectAsStateWithLifecycle()
@@ -1279,6 +1280,20 @@ fun SettingsScreen(
                         )
                     },
                     onClick = { AppSettings.setShowTotalDuration(!showTotalDuration) },
+                )
+            }
+            val showPlayerActionLabelsTitle = stringResource(R.string.show_player_action_labels)
+            row(showPlayerActionLabelsTitle, "now playing", "lyrics", "queue", "labels") {
+                SettingsRow(
+                    icon = SfIcons.Font,
+                    title = showPlayerActionLabelsTitle,
+                    trailing = {
+                        IosSwitch(
+                            checked = showPlayerActionLabels,
+                            onCheckedChange = AppSettings::setShowPlayerActionLabels,
+                        )
+                    },
+                    onClick = { AppSettings.setShowPlayerActionLabels(!showPlayerActionLabels) },
                 )
             }
             val playerThemeTitle = stringResource(R.string.player_theme)

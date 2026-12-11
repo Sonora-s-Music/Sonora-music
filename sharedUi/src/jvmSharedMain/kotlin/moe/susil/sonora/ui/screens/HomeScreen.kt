@@ -194,6 +194,15 @@ fun HomeScreen(
             if (title != null) {
                 item { HomeTitle(greetingName = greetingName, seed = greetingSeed) }
             }
+            if (!signedIn && onSignIn != null) {
+                item(key = "signed-out-banner") {
+                    SignInBanner(
+                        onSignIn = onSignIn,
+                        modifier = Modifier.padding(bottom = 8.dp),
+                        motion = LocalArtworkMotion.current && !listState.isScrollInProgress,
+                    )
+                }
+            }
             val leadRecents = (state as? UiState.Success)?.data?.firstOrNull()
                 ?.takeIf { it.title.equals(RECENTS_TITLE, ignoreCase = true) }
             if (leadRecents != null) {
@@ -204,18 +213,6 @@ fun HomeScreen(
                         onItemLongPress = onItemLongPress,
                         currentSong = currentSong,
                         isPlaying = isPlaying,
-                    )
-                }
-            }
-            if (!signedIn && onSignIn != null) {
-                item {
-                    // Read in this item, so a scroll starting or ending
-                    // recomposes the banner alone.
-                    SignInBanner(
-                        onSignIn = onSignIn,
-                        modifier = Modifier.padding(bottom = 8.dp),
-                        motion = false,
-                        compact = true,
                     )
                 }
             }

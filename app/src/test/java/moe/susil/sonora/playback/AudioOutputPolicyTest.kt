@@ -1,11 +1,22 @@
 package moe.susil.sonora.playback
 
+import android.media.AudioDeviceInfo
+import moe.susil.sonora.data.settings.BitPerfectMode
 import moe.susil.sonora.data.settings.OutputPcmMode
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class AudioOutputPolicyTest {
+    @Test
+    fun exclusiveSinksRebuildForTheMatchingOutputOnly() {
+        assertTrue(AudioOutputPolicy.needsExclusiveSinkRebuild(BitPerfectMode.USB_ANDROID, AudioDeviceInfo.TYPE_USB_HEADSET))
+        assertTrue(AudioOutputPolicy.needsExclusiveSinkRebuild(BitPerfectMode.DAP_EXCLUSIVE, AudioDeviceInfo.TYPE_WIRED_HEADPHONES))
+        assertFalse(AudioOutputPolicy.needsExclusiveSinkRebuild(BitPerfectMode.USB_ANDROID, AudioDeviceInfo.TYPE_WIRED_HEADPHONES))
+        assertFalse(AudioOutputPolicy.needsExclusiveSinkRebuild(BitPerfectMode.DAP_EXCLUSIVE, AudioDeviceInfo.TYPE_BUILTIN_SPEAKER))
+        assertFalse(AudioOutputPolicy.needsExclusiveSinkRebuild(BitPerfectMode.USB_DIRECT, AudioDeviceInfo.TYPE_USB_HEADSET))
+    }
+
     @Test
     fun floatRequiresPreferredUsbRouteAndAdvertisedSupport() {
         assertTrue(

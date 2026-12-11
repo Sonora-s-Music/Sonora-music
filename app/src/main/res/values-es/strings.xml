@@ -1617,4 +1617,7 @@
     <string name="about_license_title">Licencia de código abierto</string>
     <string name="about_libraries_title">Código abierto y servicios</string>
     <string name="about_libraries_subtitle">Con tecnología de Media3, FFmpeg, Oboe, libusb, NewPipeExtractor, Beat This!, Signalsmith Stretch, LRCLIB, Musixmatch, Last.fm y ListenBrainz.</string>
+    <string name="show_player_action_labels">Mostrar las etiquetas de Letras y Cola</string>
+    <string name="sources_race">Carrera de complementos</string>
+    <string name="sources_race_subtitle">Consulta a la vez los complementos disponibles para las canciones de YouTube Music. Se reproduce el primer resultado válido.</string>
 </resources>

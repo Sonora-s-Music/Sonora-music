@@ -5924,6 +5924,7 @@ private fun SonoraApp(
                     ListenTogether.nickname().ifBlank { account?.name.orEmpty() }
                 },
                 reduceMotion = reduceOnboardingMotion,
+                onNameChosen = ListenTogether::setNickname,
                 onSignIn = { webSession = WebSessionMode.SIGN_IN },
                 onFinish = AppSettings::setOnboardingComplete,
             )

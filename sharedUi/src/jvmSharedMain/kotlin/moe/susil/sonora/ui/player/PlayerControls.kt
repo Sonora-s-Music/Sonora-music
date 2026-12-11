@@ -789,6 +789,7 @@ internal fun PlayerActionRow(
     onOpenListenTogetherMembers: () -> Unit,
 ) {
     val showPartyButton by PlayerSettings.showListenTogetherButton.collectAsStateWithLifecycle()
+    val showLabels by PlayerSettings.showPlayerActionLabels.collectAsStateWithLifecycle()
     val inParty = rememberPartyBadge().inParty
     BoxWithConstraints(Modifier.fillMaxWidth()) {
         val edgeInset = ((maxWidth - BOTTOM_ACTION_SIZE * 2 - pillWidth(3)) / 4).coerceAtLeast(0.dp)
@@ -809,14 +810,7 @@ internal fun PlayerActionRow(
                     highlighted = lyricsOpen,
                     vibrant = true,
                 )
-                Text(
-                    text = stringResource(Res.string.player_lyrics_label),
-                    color = Color.White,
-                    style = MaterialTheme.typography.labelSmall,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.clearAndSetSemantics {},
-                )
+                if (showLabels) PlayerActionLabel(stringResource(Res.string.player_lyrics_label))
             }
             AnimatedContent(
                 targetState = queueOpen,
@@ -896,17 +890,22 @@ internal fun PlayerActionRow(
                     haptic = if (queueOpen) Haptic.Tap else Haptic.Expand,
                     vibrant = true,
                 )
-                Text(
-                    text = stringResource(Res.string.queue),
-                    color = Color.White,
-                    style = MaterialTheme.typography.labelSmall,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.clearAndSetSemantics {},
-                )
+                if (showLabels) PlayerActionLabel(stringResource(Res.string.queue))
             }
         }
     }
+}
+
+@Composable
+private fun PlayerActionLabel(text: String) {
+    Text(
+        text = text,
+        color = Color.White,
+        style = MaterialTheme.typography.labelSmall,
+        maxLines = 1,
+        overflow = TextOverflow.Ellipsis,
+        modifier = Modifier.clearAndSetSemantics {},
+    )
 }
 
 /** How much more of the ink [CircleGlyph]'s disc takes than its plain white — 0.45 at rest, 0.85 lit. */

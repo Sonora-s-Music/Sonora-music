@@ -3,14 +3,9 @@ package moe.susil.sonora.ui.canvas
 import android.content.Intent
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
-import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
-import androidx.compose.animation.core.tween
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -37,9 +32,14 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -58,6 +58,7 @@ import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -171,7 +172,6 @@ internal fun SonoraCanvasScreen(
                 .statusBarsPadding()
                 .navigationBarsPadding(),
         ) {
-            // Top bar: Back navigation, Sonora Canvas title, zoom preview, Reset
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -192,20 +192,6 @@ internal fun SonoraCanvasScreen(
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f),
                 )
-                IconButton(
-                    onClick = {
-                        if (previewBitmap != null) {
-                            haptics.play(Haptic.Tap)
-                            showFullscreenPreview = true
-                        }
-                    },
-                    enabled = previewBitmap != null,
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.ZoomOutMap,
-                        contentDescription = stringResource(R.string.sonora_canvas_fullscreen_preview),
-                    )
-                }
                 TextButton(
                     onClick = {
                         haptics.play(Haptic.Tap)
@@ -223,51 +209,45 @@ internal fun SonoraCanvasScreen(
                 }
             }
 
-            // Live Poster Preview Stage (main visual centerpiece)
-            PlaylistPosterPreviewStage(
-                previewBitmap = previewBitmap,
-                ratio = config.ratio,
-                palette = palette,
-                playlistTitle = data.title,
-                trackCountLabel = formatPosterTrackCountLabel(context, data),
-                busy = isLoadingArtwork || isRenderingPreview,
-                onExpandClick = {
-                    if (previewBitmap != null) {
-                        haptics.play(Haptic.Tap)
-                        showFullscreenPreview = true
-                    }
-                },
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .weight(0.50f)
-                    .padding(horizontal = 20.dp, vertical = 6.dp),
-            )
-
-            // Organized Category Tabs
-            CanvasCategoryTabs(
-                activeTab = activeTab,
+            ShareEditorWorkspace(
+                tabs = CanvasControlTab.entries,
+                selected = activeTab,
                 onSelect = { tab ->
                     if (tab != activeTab) {
                         haptics.play(Haptic.Tap)
                         activeTab = tab
                     }
                 },
+                tabLabel = { tab ->
+                    stringResource(
+                        when (tab) {
+                            CanvasControlTab.STYLE -> R.string.sonora_canvas_tab_style
+                            CanvasControlTab.LAYOUT -> R.string.sonora_canvas_tab_layout
+                            CanvasControlTab.COLORS -> R.string.sonora_canvas_tab_colors
+                            CanvasControlTab.CONTENT -> R.string.sonora_canvas_tab_content
+                        },
+                    )
+                },
                 modifier = Modifier
                     .fillMaxWidth()
+                    .weight(1f)
                     .padding(horizontal = 16.dp, vertical = 6.dp),
-            )
-
-            // Active Category Controls (scrollable on compact phones)
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .weight(0.42f),
-            ) {
-                AnimatedContent(
-                    targetState = activeTab,
-                    transitionSpec = { fadeIn(tween(150)) togetherWith fadeOut(tween(120)) },
-                    label = "canvasTabContent",
-                ) { tab ->
+                preview = { previewModifier ->
+                    PlaylistPosterPreviewStage(
+                        previewBitmap = previewBitmap,
+                        ratio = config.ratio,
+                        palette = palette,
+                        playlistTitle = data.title,
+                        trackCountLabel = formatPosterTrackCountLabel(context, data),
+                        busy = isLoadingArtwork || isRenderingPreview,
+                        onExpandClick = {
+                            haptics.play(Haptic.Tap)
+                            showFullscreenPreview = true
+                        },
+                        modifier = previewModifier,
+                    )
+                },
+                controls = { tab ->
                     when (tab) {
                         CanvasControlTab.STYLE -> StyleControlsTab(
                             selected = config.style,
@@ -331,17 +311,17 @@ internal fun SonoraCanvasScreen(
                             },
                         )
                     }
-                }
-            }
+                },
+            )
 
-            // Bottom Pinned Export Bar
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(horizontal = 16.dp, vertical = 10.dp),
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                val canExport = previewBitmap != null && !isExporting
+                val canExport = previewBitmap != null && !isRenderingPreview && !isExporting
                 ShareAction(
                     label = stringResource(R.string.save),
                     savedLabel = stringResource(R.string.saved),
@@ -450,11 +430,13 @@ private fun PlaylistPosterPreviewStage(
         label = "previewAspect",
     )
     val previewDescription = stringResource(R.string.playlist_share_preview, playlistTitle, trackCountLabel)
+    val expandLabel = stringResource(R.string.sonora_canvas_fullscreen_preview)
 
     Box(
         modifier = modifier
             .clip(RoundedCornerShape(24.dp))
-            .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f)),
+            .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f))
+            .clickable(enabled = previewBitmap != null, onClickLabel = expandLabel, onClick = onExpandClick),
         contentAlignment = Alignment.Center,
     ) {
         Box(
@@ -464,8 +446,7 @@ private fun PlaylistPosterPreviewStage(
                 .aspectRatio(animatedRatio, matchHeightConstraintsFirst = true)
                 .clip(RoundedCornerShape(18.dp))
                 .background(Color(palette.ambientBottom))
-                .border(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.25f), RoundedCornerShape(18.dp))
-                .clickable(enabled = previewBitmap != null, onClick = onExpandClick),
+                .border(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.25f), RoundedCornerShape(18.dp)),
             contentAlignment = Alignment.Center,
         ) {
             Crossfade(targetState = previewBitmap, label = "posterCrossfade") { bmp ->
@@ -476,7 +457,7 @@ private fun PlaylistPosterPreviewStage(
                         contentScale = ContentScale.Fit,
                         modifier = Modifier.fillMaxSize(),
                     )
-                } else {
+                } else if (busy) {
                     CircularProgressIndicator(modifier = Modifier.size(28.dp), strokeWidth = 2.5.dp)
                 }
             }
@@ -498,54 +479,24 @@ private fun PlaylistPosterPreviewStage(
                 }
             }
         }
-    }
-}
-
-@Composable
-private fun CanvasCategoryTabs(
-    activeTab: CanvasControlTab,
-    onSelect: (CanvasControlTab) -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    Row(
-        modifier = modifier
-            .clip(CircleShape)
-            .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.65f))
-            .padding(4.dp),
-        horizontalArrangement = Arrangement.spacedBy(4.dp),
-    ) {
-        CanvasControlTab.entries.forEach { tab ->
-            val selected = tab == activeTab
-            val label = when (tab) {
-                CanvasControlTab.STYLE -> stringResource(R.string.sonora_canvas_tab_style)
-                CanvasControlTab.LAYOUT -> stringResource(R.string.sonora_canvas_tab_layout)
-                CanvasControlTab.COLORS -> stringResource(R.string.sonora_canvas_tab_colors)
-                CanvasControlTab.CONTENT -> stringResource(R.string.sonora_canvas_tab_content)
-            }
-            Box(
+        if (previewBitmap != null) {
+            Icon(
+                imageVector = Icons.Rounded.ZoomOutMap,
+                contentDescription = null,
+                tint = Color.White,
                 modifier = Modifier
-                    .weight(1f)
-                    .clip(CircleShape)
-                    .background(
-                        if (selected) MaterialTheme.colorScheme.primary else Color.Transparent,
-                    )
-                    .clickable { onSelect(tab) }
-                    .padding(vertical = 8.dp),
-                contentAlignment = Alignment.Center,
-            ) {
-                Text(
-                    text = label,
-                    style = MaterialTheme.typography.labelLarge,
-                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                    color = if (selected) {
-                        MaterialTheme.colorScheme.onPrimary
-                    } else {
-                        MaterialTheme.colorScheme.onSurfaceVariant
-                    },
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
+                    .align(Alignment.TopEnd)
+                    .padding(10.dp)
+                    .size(34.dp)
+                    .background(Color.Black.copy(alpha = 0.66f), CircleShape)
+                    .padding(8.dp),
+            )
+        } else if (!busy) {
+            Text(
+                text = stringResource(R.string.couldnt_draw_picture),
+                style = MaterialTheme.typography.bodyMedium,
+                modifier = Modifier.padding(16.dp),
+            )
         }
     }
 }
@@ -556,10 +507,12 @@ private fun StyleControlsTab(
     extracted: ExtractedArtworkColors,
     onSelect: (PlaylistPosterStyle) -> Unit,
 ) {
-    LazyRow(
-        modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    LazyVerticalGrid(
+        columns = GridCells.Adaptive(132.dp),
+        modifier = Modifier.fillMaxSize().selectableGroup(),
+        contentPadding = PaddingValues(vertical = 4.dp),
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         items(PlaylistPosterStyle.entries) { style ->
             val isSelected = style == selected
@@ -582,7 +535,7 @@ private fun StyleControlsTab(
             )
             Column(
                 modifier = Modifier
-                    .width(126.dp)
+                    .fillMaxWidth()
                     .graphicsLayer {
                         scaleX = scale
                         scaleY = scale
@@ -604,7 +557,11 @@ private fun StyleControlsTab(
                         },
                         shape = RoundedCornerShape(18.dp),
                     )
-                    .clickable { onSelect(style) }
+                    .selectable(
+                        selected = isSelected,
+                        role = Role.RadioButton,
+                        onClick = { onSelect(style) },
+                    )
                     .padding(10.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
@@ -613,7 +570,7 @@ private fun StyleControlsTab(
                     extracted = extracted,
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(104.dp)
+                        .height(72.dp)
                         .clip(RoundedCornerShape(12.dp)),
                 )
                 Text(
@@ -1165,7 +1122,7 @@ private fun ContentToggleRow(
             .heightIn(min = 48.dp)
             .clip(RoundedCornerShape(12.dp))
             .alpha(if (enabled) 1f else 0.45f)
-            .clickable(enabled = enabled, role = Role.Switch) { onCheckedChange(!checked) }
+            .toggleable(value = checked, enabled = enabled, role = Role.Switch, onValueChange = onCheckedChange)
             .padding(horizontal = 4.dp, vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -1186,7 +1143,7 @@ private fun ContentToggleRow(
         Spacer(Modifier.width(12.dp))
         IosSwitch(
             checked = checked,
-            onCheckedChange = { if (enabled) onCheckedChange(it) },
+            onCheckedChange = null,
             enabled = enabled,
         )
     }

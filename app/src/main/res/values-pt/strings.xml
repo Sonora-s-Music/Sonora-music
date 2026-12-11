@@ -1650,4 +1650,7 @@
     <string name="about_license_title">Licença de código aberto</string>
     <string name="about_libraries_title">Código aberto e serviços</string>
     <string name="about_libraries_subtitle">Com tecnologia de Media3, FFmpeg, Oboe, libusb, NewPipeExtractor, Beat This!, Signalsmith Stretch, LRCLIB, Musixmatch, Last.fm e ListenBrainz.</string>
+    <string name="show_player_action_labels">Mostrar rótulos de Letras e Fila</string>
+    <string name="sources_race">Corrida de complementos</string>
+    <string name="sources_race_subtitle">Pesquisa faixas do YouTube Music em todos os complementos disponíveis em simultâneo. Reproduz o primeiro resultado válido.</string>
 </resources>

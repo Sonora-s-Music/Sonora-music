@@ -424,13 +424,20 @@ fun rememberPlayerState(controller: MediaController?): PlayerState {
     val queueRefreshRevision = queueSnapshotRefreshRevision.longValue
 
     DisposableEffect(controller, queueRefreshRevision, context) {
-        val player = controller ?: return@DisposableEffect onDispose {}
+        val player = controller
+        if (player == null) {
+            position.report(0L, isPlaying = false)
+            state = PlayerState(position = position)
+            return@DisposableEffect onDispose {}
+        }
 
         // A MediaController reads each item across the session boundary. Keep
         // the converted queue until its timeline actually changes; playback,
         // buffering, repeat and metadata events do not require another O(n)
         // walk over a large playlist.
         var queueSnapshot = emptyList<Song>()
+        var currentItemSnapshot: MediaItem? = null
+        var currentSongSnapshot: Song? = null
 
         // Set when the timeline change was the *contents* changing, which is the
         // only kind this has to convert again.
@@ -445,22 +452,30 @@ fun rememberPlayerState(controller: MediaController?): PlayerState {
         var queueChanged = false
         var authoritativeQueueChange = false
 
+        fun MediaItem.queueSong(): Song {
+            val song = toSong()
+            val override = song.queueEntryId?.let { queueTierOverrides[song.videoId to it] }
+            return if (override == null) song else song.copy(queueTier = override)
+        }
+
         fun sync(
             rebuildQueue: Boolean = false,
             refreshCurrentQueueItem: Boolean = false,
         ) {
             val item = player.currentMediaItem
+            val index = player.currentMediaItemIndex
+            if (item !== currentItemSnapshot || refreshCurrentQueueItem || rebuildQueue) {
+                currentItemSnapshot = item
+                currentSongSnapshot = item?.toSong()
+            }
             if (rebuildQueue) {
-                queueSnapshot = (0 until player.mediaItemCount)
-                    .map { player.getMediaItemAt(it).toSong() }
-                    .map { song ->
-                        val override = song.queueEntryId?.let { queueTierOverrides[song.videoId to it] }
-                        if (override == null) song else song.copy(queueTier = override)
-                    }
+                queueSnapshot = List(player.mediaItemCount) { player.getMediaItemAt(it).queueSong() }
             } else if (refreshCurrentQueueItem && item != null) {
-                val index = player.currentMediaItemIndex
                 if (index in queueSnapshot.indices) {
-                    queueSnapshot = queueSnapshot.toMutableList().also { it[index] = item.toSong() }
+                    val updated = item.queueSong()
+                    if (updated != queueSnapshot[index]) {
+                        queueSnapshot = queueSnapshot.toMutableList().also { it[index] = updated }
+                    }
                 }
             }
             // Synced here too, so seeking while paused or buffering still moves
@@ -468,7 +483,7 @@ fun rememberPlayerState(controller: MediaController?): PlayerState {
             val playing = player.isPlaying
             position.report(player.currentPosition.coerceAtLeast(0L), isPlaying = playing)
             state = state.copy(
-                song = item?.toSong(),
+                song = currentSongSnapshot,
                 isPlaying = playing,
                 durationMs = player.duration.coerceAtLeast(0L),
                 error = player.playerError?.let { error ->
@@ -489,7 +504,7 @@ fun rememberPlayerState(controller: MediaController?): PlayerState {
                 isLoading = player.playbackState == Player.STATE_BUFFERING,
                 repeatMode = player.repeatMode,
                 queue = queueSnapshot,
-                queueIndex = player.currentMediaItemIndex,
+                queueIndex = index,
                 hasPrevious = player.hasPreviousMediaItem(),
                 hasNext = player.hasNextMediaItem(),
                 isQualityUpgraded = item?.mediaMetadata?.extras
@@ -512,11 +527,12 @@ fun rememberPlayerState(controller: MediaController?): PlayerState {
                     for (i in 0 until timeline.windowCount) {
                         timeline.getWindow(i, window)
                         val item = window.mediaItem
-                        val entryId = item.mediaMetadata.extras?.getString(EXTRA_QUEUE_ENTRY_ID)
-                            ?: mediaItemEntryIds[item]
-                        if (item.mediaId != queueSnapshot[i].videoId ||
-                            (entryId != null && entryId != queueSnapshot[i].queueEntryId) ||
-                            item.queueTier != queueSnapshot[i].queueTier
+                        val row = queueSnapshot[i]
+                        val entryId = item.queueEntryId
+                        val tierOverride = entryId?.let { queueTierOverrides[item.mediaId to it] }
+                        if (item.mediaId != row.videoId ||
+                            (entryId != null && entryId != row.queueEntryId) ||
+                            (tierOverride ?: item.queueTier) != row.queueTier
                         ) {
                             queueChanged = true
                             break

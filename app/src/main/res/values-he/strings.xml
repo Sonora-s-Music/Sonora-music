@@ -1650,4 +1650,7 @@
     <string name="about_license_title">רישיון קוד פתוח</string>
     <string name="about_libraries_title">קוד פתוח ושירותים</string>
     <string name="about_libraries_subtitle">מופעל באמצעות Media3, FFmpeg, Oboe, libusb, NewPipeExtractor, Beat This!, Signalsmith Stretch, LRCLIB, Musixmatch, Last.fm ו-ListenBrainz.</string>
+    <string name="show_player_action_labels">הצגת תוויות למילים ולתור</string>
+    <string name="sources_race">מרוץ תוספים</string>
+    <string name="sources_race_subtitle">כל התוספים הזמינים מחפשים במקביל שירים מ־YouTube Music. התוצאה הראשונה שניתנת לניגון תושמע.</string>
 </resources>
