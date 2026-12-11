@@ -10,7 +10,8 @@ package moe.susil.sonora.data.listentogether
 object JamInvite {
 
     const val ORIGIN = "https://sonora-listen-together.onrender.com"
-    private val invitePrefixes = listOf("$ORIGIN/invite/")
+    const val VERCEL_ORIGIN = "https://sonora-listen-together.vercel.app"
+    private val invitePrefixes = listOf("$ORIGIN/invite/", "$VERCEL_ORIGIN/invite/")
 
     /** How many characters a party code carries. */
     const val CODE_LENGTH = 6

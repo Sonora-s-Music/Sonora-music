@@ -32,6 +32,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -135,6 +136,7 @@ internal fun QueueSelectionBar(
     onAction: suspend (List<Song>, QueueBulkAction) -> Boolean,
     onRemoveSelected: suspend (List<QueueEntryIdentity>) -> Unit,
     hazeState: HazeState,
+    controlsLocked: Boolean,
 ) {
     val scope = rememberCoroutineScope()
     AnimatedVisibility(
@@ -146,7 +148,7 @@ internal fun QueueSelectionBar(
         label = "queue-selection-bar",
     ) {
         val selected = selection.selected(rows)
-        val enabled = selected.isNotEmpty() && !selection.busy
+        val enabled = selected.isNotEmpty() && !selection.busy && !controlsLocked
         // One action at a time; a selection closed or restarted meanwhile is left alone.
         fun run(block: suspend () -> Boolean) {
             if (!enabled || !selection.active) return
@@ -170,17 +172,27 @@ internal fun QueueSelectionBar(
                 .padding(horizontal = 4.dp, vertical = 6.dp),
             contentAlignment = Alignment.Center,
         ) {
-            // Capped so the three actions stay grouped on tablets and unfolded foldables.
-            Row(Modifier.widthIn(max = 520.dp).fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                BulkActionButton(SonoraIcons.Plus, stringResource(Res.string.queue_add_to_playlist), enabled) {
-                    run { onAction(songs, QueueBulkAction.PLAYLIST) }
-                }
-                BulkActionButton(Icons.Rounded.Delete, stringResource(Res.string.queue_selection_remove), enabled) {
-                    val identities = selectedQueueEntryIdentities(selected, timeline)
-                    run { onRemoveSelected(identities); true }
-                }
-                BulkActionButton(SonoraIcons.Download, stringResource(Res.string.queue_download), enabled) {
-                    run { onAction(songs, QueueBulkAction.DOWNLOAD) }
+            Column(
+                Modifier.widthIn(max = 520.dp).fillMaxWidth(),
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                Text(
+                    text = stringResource(Res.string.queue_selected_count, selected.size),
+                    style = MaterialTheme.typography.labelLarge,
+                    color = Color.White,
+                    modifier = Modifier.padding(top = 4.dp),
+                )
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    BulkActionButton(SonoraIcons.Plus, stringResource(Res.string.queue_add_to_playlist), enabled) {
+                        run { onAction(songs, QueueBulkAction.PLAYLIST) }
+                    }
+                    BulkActionButton(Icons.Rounded.Delete, stringResource(Res.string.queue_selection_remove), enabled) {
+                        val identities = selectedQueueEntryIdentities(selected, timeline)
+                        run { onRemoveSelected(identities); true }
+                    }
+                    BulkActionButton(SonoraIcons.Download, stringResource(Res.string.queue_download), enabled) {
+                        run { onAction(songs, QueueBulkAction.DOWNLOAD) }
+                    }
                 }
             }
         }

@@ -4,7 +4,6 @@ import android.content.Intent
 import android.graphics.Bitmap
 import android.widget.Toast
 import androidx.annotation.StringRes
-import androidx.compose.animation.Crossfade
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -20,7 +19,6 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -248,7 +246,7 @@ internal fun AndroidLyricsShareSheet(
         scrollContent = false,
     ) {
         Column(
-            modifier = Modifier.fillMaxWidth().weight(1f),
+            modifier = Modifier.fillMaxWidth().weight(1f, fill = false),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
@@ -327,8 +325,9 @@ internal fun AndroidLyricsShareSheet(
                         },
                     )
                 },
-                modifier = Modifier.fillMaxWidth().weight(1f),
+                modifier = Modifier.fillMaxWidth().weight(1f, fill = false),
                 dark = true,
+                compactPortrait = true,
                 preview = { previewModifier ->
                     val bitmap = image
                     val ratio = bitmap?.let { it.width.toFloat() / it.height }
@@ -349,7 +348,6 @@ internal fun AndroidLyricsShareSheet(
                             Box(
                                 modifier = Modifier
                                     .padding(8.dp)
-                                    .fillMaxHeight()
                                     .aspectRatio(ratio, matchHeightConstraintsFirst = true)
                                     .clip(RoundedCornerShape(12.dp)),
                             ) {
@@ -361,7 +359,7 @@ internal fun AndroidLyricsShareSheet(
                                     )
                                     Box(Modifier.matchParentSize().background(Color.Black.copy(alpha = CLIP_SCRIM)))
                                 }
-                                CardPreview(painter, bitmap, timeline.takeIf { isVideo }, Modifier.matchParentSize())
+                                CardPreview(painter, bitmap, timeline.takeIf { isVideo }, Modifier.fillMaxSize())
                             }
                         }
                         if (!failed && !renderReady) {
@@ -570,7 +568,7 @@ private fun LyricsStyleTab(
 ) {
     LazyVerticalGrid(
         columns = GridCells.Adaptive(132.dp),
-        modifier = Modifier.fillMaxSize().selectableGroup(),
+        modifier = Modifier.fillMaxWidth().selectableGroup(),
         contentPadding = PaddingValues(vertical = 4.dp),
         horizontalArrangement = Arrangement.spacedBy(10.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp),
@@ -675,7 +673,7 @@ private fun LyricsFormatTab(
 ) {
     Column(
         modifier = Modifier
-            .fillMaxSize()
+            .fillMaxWidth()
             .verticalScroll(rememberScrollState()),
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
@@ -797,7 +795,7 @@ private fun LyricsColorsTab(
 ) {
     Column(
         modifier = Modifier
-            .fillMaxSize()
+            .fillMaxWidth()
             .verticalScroll(rememberScrollState()),
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
@@ -903,7 +901,7 @@ private fun LyricsContentTab(
     }
     Column(
         modifier = Modifier
-            .fillMaxSize()
+            .fillMaxWidth()
             .verticalScroll(rememberScrollState()),
         verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
@@ -1102,14 +1100,12 @@ private fun CardPreview(
 ) {
     val description = stringResource(R.string.your_lyrics_card)
     if (painter == null || timeline == null) {
-        Crossfade(targetState = card, label = "lyricsCardBitmap") { bmp ->
-            Image(
-                bitmap = remember(bmp) { bmp.asImageBitmap() },
-                contentDescription = description,
-                contentScale = ContentScale.Fit,
-                modifier = modifier,
-            )
-        }
+        Image(
+            bitmap = remember(card) { card.asImageBitmap() },
+            contentDescription = description,
+            contentScale = ContentScale.Fit,
+            modifier = modifier,
+        )
         return
     }
     var elapsedMs by remember(painter, timeline) { mutableLongStateOf(0L) }

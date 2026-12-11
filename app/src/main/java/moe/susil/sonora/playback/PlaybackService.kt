@@ -6296,23 +6296,6 @@ class PlaybackService : MediaLibraryService() {
         if (StreamChoice.substitutesRefused(videoId)) {
             return Resolved.YouTube(StreamResolver.resolve(videoId))
         }
-        if (SourceResolver.isAddonRaceActive()) {
-            val winner = try {
-                DirectSourceGate.lookup(videoId, target)
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                TrackLog.w("Sonora", "Addon race failed for $videoId: ${e.message}", about = videoId)
-                null
-            }
-            if (winner != null) return Resolved.Module(winner)
-            return try {
-                Resolved.YouTube(StreamResolver.resolve(videoId))
-            } catch (e: Exception) {
-                if (e is CancellationException) throw e
-                Resolved.Module(DirectSourceGate.stillLooking(videoId)?.await() ?: throw e)
-            }
-        }
         if (DirectSourceGate.isActive()) return resolveDirect(videoId, target)
         NerdStats.onLosslessRaceStart(videoId)
         // Both legs are parented to the service's scope rather than to the

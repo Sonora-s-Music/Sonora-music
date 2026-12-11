@@ -21,7 +21,6 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -139,12 +138,12 @@ internal fun SonoraCanvasScreen(
     }
 
     val config by posterViewModel.config.collectAsStateWithLifecycle()
-    val previewBitmap by posterViewModel.previewBitmap.collectAsStateWithLifecycle()
+    val preview by posterViewModel.preview.collectAsStateWithLifecycle()
+    val previewBitmap = preview.bitmap
     val palette by posterViewModel.palette.collectAsStateWithLifecycle()
     val extractedColors by posterViewModel.extractedColors.collectAsStateWithLifecycle()
     val selectedKeys by posterViewModel.selectedTrackKeys.collectAsStateWithLifecycle()
     val isLoadingArtwork by posterViewModel.isLoadingArtwork.collectAsStateWithLifecycle()
-    val isRenderingPreview by posterViewModel.isRenderingPreview.collectAsStateWithLifecycle()
     val isExporting by posterViewModel.isExporting.collectAsStateWithLifecycle()
     val savedToGallery by posterViewModel.savedToGallery.collectAsStateWithLifecycle()
     val maxFittingTracks by posterViewModel.maxFittingTracks.collectAsStateWithLifecycle()
@@ -239,7 +238,9 @@ internal fun SonoraCanvasScreen(
                         palette = palette,
                         playlistTitle = data.title,
                         trackCountLabel = formatPosterTrackCountLabel(context, data),
-                        busy = isLoadingArtwork || isRenderingPreview,
+                        busy = isLoadingArtwork || preview is PlaylistPosterPreview.Loading,
+                        failed = preview is PlaylistPosterPreview.Failed,
+                        onRetry = posterViewModel::retryPreview,
                         onExpandClick = {
                             haptics.play(Haptic.Tap)
                             showFullscreenPreview = true
@@ -321,7 +322,7 @@ internal fun SonoraCanvasScreen(
                     .padding(horizontal = 16.dp, vertical = 10.dp),
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                val canExport = previewBitmap != null && !isRenderingPreview && !isExporting
+                val canExport = preview is PlaylistPosterPreview.Ready && !isExporting
                 ShareAction(
                     label = stringResource(R.string.save),
                     savedLabel = stringResource(R.string.saved),
@@ -405,7 +406,7 @@ internal fun SonoraCanvasScreen(
 
     if (showFullscreenPreview && previewBitmap != null) {
         FullscreenPreviewDialog(
-            bitmap = previewBitmap!!,
+            bitmap = previewBitmap,
             ratio = config.ratio,
             contentDescription = stringResource(R.string.playlist_share_preview, data.title, ""),
             onDismiss = { showFullscreenPreview = false },
@@ -421,6 +422,8 @@ private fun PlaylistPosterPreviewStage(
     playlistTitle: String,
     trackCountLabel: String,
     busy: Boolean,
+    failed: Boolean,
+    onRetry: () -> Unit,
     onExpandClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -442,7 +445,6 @@ private fun PlaylistPosterPreviewStage(
         Box(
             modifier = Modifier
                 .padding(14.dp)
-                .fillMaxHeight()
                 .aspectRatio(animatedRatio, matchHeightConstraintsFirst = true)
                 .clip(RoundedCornerShape(18.dp))
                 .background(Color(palette.ambientBottom))
@@ -491,12 +493,22 @@ private fun PlaylistPosterPreviewStage(
                     .background(Color.Black.copy(alpha = 0.66f), CircleShape)
                     .padding(8.dp),
             )
-        } else if (!busy) {
-            Text(
-                text = stringResource(R.string.couldnt_draw_picture),
-                style = MaterialTheme.typography.bodyMedium,
-                modifier = Modifier.padding(16.dp),
-            )
+        }
+        if (failed && !busy) {
+            Column(
+                modifier = Modifier
+                    .align(if (previewBitmap == null) Alignment.Center else Alignment.BottomCenter)
+                    .padding(10.dp)
+                    .background(MaterialTheme.colorScheme.surface, RoundedCornerShape(12.dp))
+                    .padding(horizontal = 12.dp, vertical = 4.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                Text(
+                    text = stringResource(R.string.couldnt_draw_picture),
+                    style = MaterialTheme.typography.bodyMedium,
+                )
+                TextButton(onClick = onRetry) { Text(stringResource(R.string.retry)) }
+            }
         }
     }
 }

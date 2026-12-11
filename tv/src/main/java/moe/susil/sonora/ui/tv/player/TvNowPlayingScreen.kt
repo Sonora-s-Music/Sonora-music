@@ -13,6 +13,7 @@ import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -126,10 +127,14 @@ fun TvNowPlayingScreen(
     var flash by remember { mutableStateOf<TvFlash?>(null) }
     var flashTick by remember { mutableIntStateOf(0) }
     // A scrub in progress: where the playhead will go once the presses stop.
-    var scrubTarget by remember { mutableStateOf<Long?>(null) }
-    var scrubJob by remember { mutableStateOf<Job?>(null) }
+    var scrubTarget by remember(song.videoId) { mutableStateOf<Long?>(null) }
+    var scrubJob by remember(song.videoId) { mutableStateOf<Job?>(null) }
+    DisposableEffect(song.videoId, mediaController) {
+        onDispose { scrubJob?.cancel() }
+    }
 
     val stageFocus = remember { FocusRequester() }
+    val playButtonFocus = remember { FocusRequester() }
     val scrubberFocus = remember { FocusRequester() }
     val upNextFocus = remember { FocusRequester() }
 
@@ -140,13 +145,23 @@ fun TvNowPlayingScreen(
         flash = it
         flashTick++
     }
+    val canSkipNext = mediaController?.isCommandAvailable(Player.COMMAND_SEEK_TO_NEXT_MEDIA_ITEM) == true
+    val canSkipPrevious = mediaController?.isCommandAvailable(Player.COMMAND_SEEK_TO_PREVIOUS) == true
     val skipNext: () -> Unit = {
-        mediaController?.seekToNextMediaItem()
-        if (!controlsVisible) showFlash(TvFlash.Next)
+        if (canSkipNext) {
+            scrubJob?.cancel()
+            scrubTarget = null
+            mediaController?.seekToNextMediaItem()
+            if (!controlsVisible) showFlash(TvFlash.Next)
+        }
     }
     val skipPrevious: () -> Unit = {
-        mediaController?.seekToPrevious()
-        if (!controlsVisible) showFlash(TvFlash.Previous)
+        if (canSkipPrevious) {
+            scrubJob?.cancel()
+            scrubTarget = null
+            mediaController?.seekToPrevious()
+            if (!controlsVisible) showFlash(TvFlash.Previous)
+        }
     }
     val commitScrub: () -> Unit = {
         scrubJob?.cancel()
@@ -157,9 +172,11 @@ fun TvNowPlayingScreen(
         val from = scrubTarget ?: position.positionMs
         scrubTarget = (from + delta).coerceIn(0L, durationMs.coerceAtLeast(0L))
         scrubJob?.cancel()
+        val mediaId = mediaController?.currentMediaItem?.mediaId
         scrubJob = scope.launch {
             delay(ScrubCommitDelayMs)
-            commitScrub()
+            if (mediaId != null && mediaId == mediaController?.currentMediaItem?.mediaId) commitScrub()
+            else scrubTarget = null
         }
     }
     val revealControls: () -> Unit = { controlsVisible = true }
@@ -176,24 +193,31 @@ fun TvNowPlayingScreen(
             hideControls()
         }
     }
-    // Focus follows what's on screen: the scrubber when the transport rises,
+    // Focus follows what's on screen: Play/Pause when the transport rises,
     // the stage (which takes the remote's presses) when it goes.
     LaunchedEffect(controlsVisible) {
         delay(60)
-        runCatching { if (controlsVisible) scrubberFocus.requestFocus() else stageFocus.requestFocus() }
+        runCatching {
+            when {
+                !controlsVisible -> stageFocus.requestFocus()
+                scrubTarget != null || mediaController == null -> scrubberFocus.requestFocus()
+                else -> playButtonFocus.requestFocus()
+            }
+        }
     }
     LaunchedEffect(upNextOpen) {
         if (upNextOpen) {
             delay(60)
             runCatching { upNextFocus.requestFocus() }
-        } else if (controlsVisible) {
-            runCatching { scrubberFocus.requestFocus() }
         }
     }
 
     BackHandler(enabled = sheet == null) {
         when {
-            upNextOpen -> upNextOpen = false
+            upNextOpen -> {
+                upNextOpen = false
+                runCatching { scrubberFocus.requestFocus() }
+            }
             controlsVisible -> hideControls()
             else -> onBack()
         }
@@ -225,8 +249,7 @@ fun TvNowPlayingScreen(
     ) {
         TvPlayerBackground(artworkUrl = song.thumbnailUrl, style = playerStyle)
 
-        // The stage: takes the remote while the transport is down. Select or a
-        // vertical press brings the transport up; left and right change track.
+        // Left/right keep their seek behavior when the controls are hidden.
         Box(
             modifier = Modifier
                 .fillMaxSize()
@@ -236,8 +259,8 @@ fun TvNowPlayingScreen(
                     when (event.nativeKeyEvent.keyCode) {
                         KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_NUMPAD_ENTER,
                         KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_DPAD_DOWN -> { revealControls(); true }
-                        KeyEvent.KEYCODE_DPAD_LEFT -> { if (event.nativeKeyEvent.repeatCount == 0) skipPrevious(); true }
-                        KeyEvent.KEYCODE_DPAD_RIGHT -> { if (event.nativeKeyEvent.repeatCount == 0) skipNext(); true }
+                        KeyEvent.KEYCODE_DPAD_LEFT -> { revealControls(); scrubBy(-ScrubStepMs); true }
+                        KeyEvent.KEYCODE_DPAD_RIGHT -> { revealControls(); scrubBy(ScrubStepMs); true }
                         else -> false
                     }
                 }
@@ -274,7 +297,14 @@ fun TvNowPlayingScreen(
                 lyricsAvailable = hasLyrics,
                 lyricsOn = showLyrics,
                 upNextOpen = upNextOpen,
+                playButtonFocus = playButtonFocus,
                 scrubberFocus = scrubberFocus,
+                canSkipPrevious = canSkipPrevious,
+                canSkipNext = canSkipNext,
+                canTogglePlay = mediaController?.isCommandAvailable(Player.COMMAND_PLAY_PAUSE) == true,
+                onPrevious = skipPrevious,
+                onTogglePlay = togglePlay,
+                onNext = skipNext,
                 onScrub = scrubBy,
                 onSelectOnScrubber = {
                     if (scrubTarget != null) commitScrub() else togglePlay()

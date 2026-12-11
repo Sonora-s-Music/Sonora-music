@@ -1373,30 +1373,6 @@ class SourcesTest {
         assertEquals(320, stream.format.kbps)
     }
 
-    @Test
-    fun `Race keeps the first completed match even when another ready answer has higher quality`() = runBlocking {
-        val first = FakeSource("First addon", answerAfterMs = 0, format = StreamFormat("mp3", kbps = 128))
-        val second = FakeSource("Second addon", answerAfterMs = 0, format = StreamFormat("flac"))
-        val (source, _) = SourceResolver.bestAcross(
-            listOf(first, second), raceTarget(), StreamRequest.Lossless, firstUsable = true,
-        )!!
-        assertEquals(first, source)
-        assertTrue(second.asked)
-    }
-
-    @Test
-    fun `Race skips a miss and cancels the source still looking after a match wins`() = runBlocking {
-        val miss = FakeSource("Miss", answerAfterMs = 0, format = null)
-        val slow = FakeSource("Slow", answerAfterMs = 2_000, format = StreamFormat("flac"))
-        val winner = FakeSource("Winner", answerAfterMs = 5, format = StreamFormat("aac"))
-        val (source, _) = SourceResolver.bestAcross(
-            listOf(miss, slow, winner), raceTarget(), StreamRequest.Lossless, firstUsable = true,
-        )!!
-        assertEquals(winner, source)
-        assertTrue(miss.asked)
-        assertTrue(slow.cancelled)
-    }
-
     /**
      * A source that simply doesn't have the track must not end the race. This
      * is the difference between "nobody has it" and "the first one to answer

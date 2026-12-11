@@ -10,6 +10,42 @@ import kotlin.test.assertTrue
 class PlaylistDescriptionTest {
 
     @Test
+    fun `empty editable playlist ignores the description placeholder`() {
+        val response = Json.parseToJsonElement(
+            """
+            { "header": { "musicEditablePlaylistDetailHeaderRenderer": {
+              "editHeader": { "musicPlaylistEditHeaderRenderer": {
+                "editDescription": { "runs": [{ "text": " Description " }] }
+              } },
+              "header": { "musicResponsiveHeaderRenderer": {
+                "description": { "musicDescriptionShelfRenderer": {
+                  "description": { "runs": [{ "text": "Description" }] }
+                } }
+              } }
+            } } }
+            """,
+        )
+        assertNull(InnertubeParser.parseDescription(response))
+    }
+
+    @Test
+    fun `editable playlist keeps real text when another header shows the placeholder`() {
+        val response = Json.parseToJsonElement(
+            """
+            { "header": { "musicEditablePlaylistDetailHeaderRenderer": {
+              "editHeader": { "musicPlaylistEditHeaderRenderer": {
+                "editDescription": { "runs": [{ "text": "Description of my favourite songs" }] }
+              } },
+              "header": { "musicResponsiveHeaderRenderer": {
+                "description": { "runs": [{ "text": "Description" }] }
+              } }
+            } } }
+            """,
+        )
+        assertEquals("Description of my favourite songs", InnertubeParser.parseDescription(response))
+    }
+
+    @Test
     fun `playlist header keeps the curator separate from the catalogue total`() {
         val response = Json.parseToJsonElement(
             """

@@ -5,6 +5,7 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
@@ -57,9 +58,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalAccessibilityManager
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.heading
@@ -67,7 +70,9 @@ import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -95,13 +100,14 @@ import moe.susil.sonora.data.Http
 import moe.susil.sonora.data.listentogether.ListenTogether
 import moe.susil.sonora.data.YtMusicRepository
 import moe.susil.sonora.data.innertube.StreamResolver
-import moe.susil.sonora.data.model.HEADER_ART_PX
+import moe.susil.sonora.data.model.CARD_ART_PX
 import moe.susil.sonora.data.model.Song
 import moe.susil.sonora.data.model.artworkAt
 import moe.susil.sonora.data.settings.AppSettings
 import moe.susil.sonora.ui.haptics.Haptic
 import moe.susil.sonora.ui.haptics.rememberHaptics
 import moe.susil.sonora.ui.icons.SfIcons
+import moe.susil.sonora.ui.theme.rememberArtworkPalette
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.Request
 
@@ -147,7 +153,13 @@ private val MixtapeTracks = listOf(
 private val DefaultMixtapeEntries = MixtapeTracks.map { MixtapeEntry(song = it) }
 
 private const val REMOTE_FETCH_TIMEOUT_SECONDS = 4L
-private const val DEAL_CONFIRMATION_HOLD_MS = 2_500L
+private const val DEAL_CONFIRMATION_HOLD_MS = 2_000L
+private val MixtapeCardPadding = 16.dp
+private val MixtapeArtworkSize = 80.dp
+private val MixtapeHeaderSpacing = 14.dp
+private val MixtapeArtistSpacing = 4.dp
+private val MixtapeNoteSpacing = 8.dp
+private val MixtapeMaxNoteHeight = 192.dp
 
 internal fun mixtapeQueue(
     metadata: Map<String, Song>,
@@ -354,7 +366,8 @@ internal object SecretMixtapeRepository {
 }
 
 private val ProfileSheetColors = darkColorScheme(
-    surface = Color(0xFF0D0A0B),
+    primary = Color(0xFFFFB7C5),
+    surface = Color(0xFF140D12),
     surfaceVariant = Color(0xFF1E171A),
     onSurface = Color(0xFFFFFFFF),
     onSurfaceVariant = Color(0xFFE6DADF),
@@ -479,237 +492,279 @@ internal fun SecretMixtapeContent(
     val colors = MaterialTheme.colorScheme
     val fallbackNote = mixtape.intro ?: stringResource(R.string.secret_mixtape_intro)
     val noteStyle = MaterialTheme.typography.bodyMedium.copy(fontSize = 15.sp, lineHeight = 22.sp)
+    val caption = mixtape.caption ?: stringResource(R.string.secret_mixtape_caption)
+    val captionStyle = MaterialTheme.typography.bodyMedium.copy(fontStyle = FontStyle.Italic, lineHeight = 20.sp)
+    val trackTitleStyle = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold)
+    val trackArtistStyle = MaterialTheme.typography.bodyMedium.copy(lineHeight = 19.sp)
+    val trackTextMeasurer = rememberTextMeasurer()
+    val tracks = remember(entries, mixtape.metadata) {
+        entries.map { resolveMixtapeSong(it.song, mixtape.metadata) }
+    }
     Column(
-        modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState())
-            .padding(start = 22.dp, end = 22.dp, bottom = 24.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp),
+        modifier = Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, bottom = 20.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalAlignment = Alignment.CenterVertically,
+        Column(
+            modifier = Modifier.fillMaxWidth().weight(1f, fill = false).verticalScroll(rememberScrollState()),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
         ) {
-            IconButton(onClick = onBack) {
-                Icon(
-                    imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
-                    contentDescription = stringResource(R.string.about_developer_profile_back),
-                    tint = Color(0xFFFFC5D0),
-                )
-            }
-            Surface(
-                modifier = Modifier.weight(1f, fill = false),
-                shape = CircleShape,
-                color = Color(0xFF2B171E),
-                border = BorderStroke(1.dp, Color(0xFF5D3441)),
-            ) {
-                Row(
-                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                ) {
-                    Icon(SfIcons.Lock, null, Modifier.size(14.dp), tint = Color(0xFFFFA8B8))
-                    Text(
-                        text = stringResource(R.string.secret_mixtape_eyebrow).uppercase(),
-                        style = MaterialTheme.typography.labelSmall.copy(
-                            fontWeight = FontWeight.SemiBold,
-                            letterSpacing = 0.8.sp,
-                        ),
-                        color = Color(0xFFFFC5D0),
-                    )
-                }
-            }
-        }
-
-        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            Text(
-                text = mixtape.title ?: stringResource(R.string.secret_mixtape_title),
-                style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.SemiBold),
-                color = colors.onSurface,
-                modifier = Modifier.semantics { heading() },
-            )
-            Text(
-                text = mixtape.subtitle ?: stringResource(R.string.secret_mixtape_subtitle),
-                style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.Medium),
-                color = Color(0xFFF0E5E9),
-            )
-        }
-
-        if (entries.size > 1) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Text(
-                    text = stringResource(
-                        R.string.secret_mixtape_track_of,
-                        (pagerState.settledPage + 1).coerceAtMost(entries.size),
-                        entries.size,
-                    ),
-                    style = MaterialTheme.typography.labelMedium,
-                    color = Color(0xFFFFB2C0),
-                    modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
-                )
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(2.dp),
-                ) {
-                    IconButton(
-                        onClick = {
-                            val prev = (pagerState.currentPage - 1).coerceAtLeast(0)
-                            scope.launch {
-                                if (reduceMotion) pagerState.scrollToPage(prev) else pagerState.animateScrollToPage(prev)
-                            }
-                        },
-                        enabled = pagerState.currentPage > 0 && !loading,
-                        modifier = Modifier.size(48.dp),
-                    ) {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowLeft,
-                            contentDescription = stringResource(R.string.secret_mixtape_previous_track),
-                            tint = if (pagerState.currentPage > 0) Color(0xFFFFC5D0) else Color(0xFF624D55),
-                        )
-                    }
-                    IconButton(
-                        onClick = {
-                            val next = (pagerState.currentPage + 1).coerceAtMost(entries.lastIndex)
-                            scope.launch {
-                                if (reduceMotion) pagerState.scrollToPage(next) else pagerState.animateScrollToPage(next)
-                            }
-                        },
-                        enabled = pagerState.currentPage < entries.lastIndex && !loading,
-                        modifier = Modifier.size(48.dp),
-                    ) {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
-                            contentDescription = stringResource(R.string.secret_mixtape_next_track),
-                            tint = if (pagerState.currentPage < entries.lastIndex) {
-                                Color(0xFFFFC5D0)
-                            } else {
-                                Color(0xFF624D55)
-                            },
-                        )
-                    }
+                IconButton(onClick = onBack) {
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
+                        contentDescription = stringResource(R.string.about_developer_profile_back),
+                        tint = colors.primary,
+                    )
                 }
+                Text(
+                    text = mixtape.title ?: stringResource(R.string.secret_mixtape_title),
+                    style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.SemiBold),
+                    color = colors.onSurface,
+                    modifier = Modifier.weight(1f).semantics { heading() },
+                )
             }
-        }
 
-        HorizontalPager(
-            state = pagerState,
-            contentPadding = PaddingValues(0.dp),
-            pageSpacing = 12.dp,
-            // A feed refresh can replace the tracks while the pager still holds an old index.
-            key = { index -> pageKeys.getOrNull(index) ?: index },
-            userScrollEnabled = entries.size > 1 && !loading,
-        ) { pageIndex ->
-            val entry = entries.getOrNull(pageIndex) ?: return@HorizontalPager
-            val song = resolveMixtapeSong(entry.song, mixtape.metadata)
-            Surface(
-                modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(22.dp),
-                color = Color(0xFF171114),
-                border = BorderStroke(1.dp, Color(0xFF47323A)),
-            ) {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .background(
-                            Brush.verticalGradient(
-                                listOf(Color(0xFF28161C), Color(0xFF171114)),
-                            ),
-                        )
-                        .padding(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(14.dp),
+            mixtape.subtitle?.let { subtitle ->
+                Text(
+                    text = subtitle,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = colors.onSurfaceVariant,
+                    modifier = Modifier.padding(horizontal = 6.dp),
+                )
+            }
+
+            if (entries.size > 1) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
                 ) {
+                    Text(
+                        text = stringResource(
+                            R.string.secret_mixtape_track_of,
+                            (pagerState.settledPage + 1).coerceAtMost(entries.size),
+                            entries.size,
+                        ),
+                        style = MaterialTheme.typography.labelMedium,
+                        color = Color(0xFFFFB2C0),
+                        modifier = Modifier.padding(start = 6.dp).semantics { liveRegion = LiveRegionMode.Polite },
+                    )
                     Row(
-                        modifier = Modifier.fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(14.dp),
+                        horizontalArrangement = Arrangement.spacedBy(2.dp),
                     ) {
-                        Box(
-                            modifier = Modifier
-                                .size(72.dp)
-                                .clip(RoundedCornerShape(14.dp))
-                                .background(Color(0xFF2F1A22)),
-                            contentAlignment = Alignment.Center,
+                        IconButton(
+                            onClick = {
+                                val prev = (pagerState.currentPage - 1).coerceAtLeast(0)
+                                scope.launch {
+                                    if (reduceMotion) pagerState.scrollToPage(prev) else pagerState.animateScrollToPage(prev)
+                                }
+                            },
+                            enabled = pagerState.currentPage > 0 && !loading,
+                            modifier = Modifier.size(48.dp),
                         ) {
                             Icon(
-                                imageVector = SfIcons.MusicNote,
-                                contentDescription = null,
-                                tint = Color(0xFFFFA8B8),
-                                modifier = Modifier.size(28.dp),
+                                imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowLeft,
+                                contentDescription = stringResource(R.string.secret_mixtape_previous_track),
+                                tint = if (pagerState.currentPage > 0) Color(0xFFFFC5D0) else Color(0xFF624D55),
                             )
-                            song.artworkAt(HEADER_ART_PX)?.let { art ->
-                                AsyncImage(
-                                    model = art,
-                                    contentDescription = song.title,
-                                    contentScale = ContentScale.Crop,
-                                    modifier = Modifier.fillMaxSize(),
-                                )
-                            }
                         }
-                        Column(
-                            modifier = Modifier.weight(1f),
-                            verticalArrangement = Arrangement.spacedBy(4.dp),
+                        IconButton(
+                            onClick = {
+                                val next = (pagerState.currentPage + 1).coerceAtMost(entries.lastIndex)
+                                scope.launch {
+                                    if (reduceMotion) pagerState.scrollToPage(next) else pagerState.animateScrollToPage(next)
+                                }
+                            },
+                            enabled = pagerState.currentPage < entries.lastIndex && !loading,
+                            modifier = Modifier.size(48.dp),
                         ) {
-                            Text(
-                                text = song.title,
-                                style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
-                                color = Color.White,
-                                maxLines = 2,
-                                overflow = TextOverflow.Ellipsis,
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
+                                contentDescription = stringResource(R.string.secret_mixtape_next_track),
+                                tint = if (pagerState.currentPage < entries.lastIndex) {
+                                    Color(0xFFFFC5D0)
+                                } else {
+                                    Color(0xFF624D55)
+                                },
                             )
-                            if (song.artist.isNotBlank()) {
-                                Text(
-                                    text = song.artist,
-                                    style = MaterialTheme.typography.bodyMedium.copy(lineHeight = 19.sp),
-                                    color = Color(0xFFEADEE2),
-                                    maxLines = 2,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
-                            }
                         }
-                    }
-
-                    HorizontalDivider(color = Color(0xFF3A2930))
-
-                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Text(
-                            text = entry.note ?: fallbackNote,
-                            style = noteStyle,
-                            color = Color(0xFFF4ECEF),
-                        )
-                        Text(
-                            text = mixtape.caption ?: stringResource(R.string.secret_mixtape_caption),
-                            style = MaterialTheme.typography.bodyMedium.copy(
-                                fontStyle = FontStyle.Italic,
-                                lineHeight = 20.sp,
-                            ),
-                            color = Color(0xFFFFB7C5),
-                        )
                     }
                 }
             }
-        }
 
-        if (unavailable || party.controlsLocked) {
-            Surface(
-                modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(14.dp),
-                color = Color(0xFF34151D),
-                border = BorderStroke(1.dp, Color(0xFF8C3B48)),
-            ) {
-                Text(
-                    stringResource(
-                        if (party.controlsLocked) R.string.secret_mixtape_host_locked
-                        else R.string.secret_mixtape_unavailable,
-                    ),
-                    color = Color(0xFFFFD6DA),
-                    style = MaterialTheme.typography.bodyMedium.copy(lineHeight = 20.sp),
-                    modifier = Modifier
-                        .padding(horizontal = 14.dp, vertical = 10.dp)
-                        .semantics { liveRegion = LiveRegionMode.Polite },
-                )
+            BoxWithConstraints(Modifier.fillMaxWidth()) {
+                val density = LocalDensity.current
+                val textWidth = constraints.maxWidth - with(density) {
+                    2 * MixtapeCardPadding.roundToPx() +
+                        MixtapeArtworkSize.roundToPx() + MixtapeHeaderSpacing.roundToPx()
+                }
+                val textConstraints = Constraints(maxWidth = textWidth.coerceAtLeast(0))
+                val noteConstraints = Constraints(maxWidth = (
+                    constraints.maxWidth - with(density) { 2 * MixtapeCardPadding.roundToPx() }
+                ).coerceAtLeast(0))
+                // Keep the extra room around each title and artist pair. Their own
+                // text still wraps naturally, so a short title never leaves an empty line.
+                val trackHeaderHeight = remember(tracks, textConstraints, trackTitleStyle, trackArtistStyle, trackTextMeasurer, density) {
+                    with(density) {
+                        tracks.maxOf { song ->
+                            val titleHeight = trackTextMeasurer.measure(
+                                song.title, style = trackTitleStyle, maxLines = 2,
+                                overflow = TextOverflow.Ellipsis, constraints = textConstraints,
+                            ).size.height
+                            val artistHeight = if (song.artist.isBlank()) 0 else {
+                                MixtapeArtistSpacing.roundToPx() + trackTextMeasurer.measure(
+                                    song.artist, style = trackArtistStyle, maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis, constraints = textConstraints,
+                                ).size.height
+                            }
+                            titleHeight + artistHeight
+                        }.toDp().coerceAtLeast(MixtapeArtworkSize)
+                    }
+                }
+
+                // Give every track the same note viewport while keeping long notes scrollable.
+                val noteHeight = remember(entries, fallbackNote, caption, noteStyle, captionStyle, noteConstraints, trackTextMeasurer, density) {
+                    val tallestNote = entries.maxOf { entry ->
+                        trackTextMeasurer.measure(
+                            entry.note ?: fallbackNote, style = noteStyle, maxLines = 10,
+                            constraints = noteConstraints,
+                        ).size.height
+                    }
+                    val captionHeight = trackTextMeasurer.measure(
+                        caption, style = captionStyle, maxLines = 6, constraints = noteConstraints,
+                    ).size.height
+                    with(density) {
+                        ((tallestNote + captionHeight).toDp() + MixtapeNoteSpacing)
+                            .coerceAtMost(MixtapeMaxNoteHeight)
+                    }
+                }
+
+                HorizontalPager(
+                    state = pagerState,
+                    contentPadding = PaddingValues(0.dp),
+                    pageSpacing = 12.dp,
+                    // A feed refresh can replace the tracks while the pager still holds an old index.
+                    key = { index -> pageKeys.getOrNull(index) ?: index },
+                    userScrollEnabled = entries.size > 1 && !loading,
+                ) { pageIndex ->
+                    val entry = entries.getOrNull(pageIndex) ?: return@HorizontalPager
+                    val song = tracks[pageIndex]
+                    val artworkPalette = rememberArtworkPalette(song.thumbnailUrl, dark = true, artPx = CARD_ART_PX)
+                    val cardBase = lerp(colors.surface, artworkPalette.accent, 0.08f)
+                    val cardTint = lerp(colors.surface, artworkPalette.accent, 0.22f)
+                    val cardBorder = lerp(colors.surface, artworkPalette.accent, 0.32f)
+                    val noteAccent = lerp(colors.onSurface, artworkPalette.accent, 0.38f)
+                    Surface(
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(22.dp),
+                        color = cardBase,
+                        border = BorderStroke(1.dp, cardBorder),
+                    ) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .background(
+                                    Brush.verticalGradient(listOf(cardTint, cardBase)),
+                                )
+                                .padding(MixtapeCardPadding),
+                            verticalArrangement = Arrangement.spacedBy(14.dp),
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth().heightIn(min = trackHeaderHeight),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(MixtapeHeaderSpacing),
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(MixtapeArtworkSize)
+                                        .clip(RoundedCornerShape(14.dp))
+                                        .background(cardTint),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    Icon(
+                                        imageVector = SfIcons.MusicNote,
+                                        contentDescription = null,
+                                        tint = noteAccent,
+                                        modifier = Modifier.size(28.dp),
+                                    )
+                                    song.artworkAt(CARD_ART_PX)?.let { art ->
+                                        AsyncImage(
+                                            model = art,
+                                            contentDescription = null,
+                                            contentScale = ContentScale.Crop,
+                                            modifier = Modifier.fillMaxSize(),
+                                        )
+                                    }
+                                }
+                                Column(
+                                    modifier = Modifier.weight(1f),
+                                    verticalArrangement = Arrangement.spacedBy(MixtapeArtistSpacing),
+                                ) {
+                                    Text(
+                                        text = song.title,
+                                        style = trackTitleStyle,
+                                        color = Color.White,
+                                        maxLines = 2,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                    if (song.artist.isNotBlank()) {
+                                        Text(
+                                            text = song.artist,
+                                            style = trackArtistStyle,
+                                            color = Color(0xFFEADEE2),
+                                            maxLines = 2,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                    }
+                                }
+                            }
+
+                            HorizontalDivider(color = cardBorder)
+
+                            Column(
+                                modifier = Modifier.fillMaxWidth().height(noteHeight).verticalScroll(rememberScrollState()),
+                                verticalArrangement = Arrangement.spacedBy(MixtapeNoteSpacing),
+                            ) {
+                                Text(
+                                    text = entry.note ?: fallbackNote,
+                                    style = noteStyle,
+                                    color = Color(0xFFF4ECEF),
+                                )
+                                Text(
+                                    text = caption,
+                                    style = captionStyle,
+                                    color = noteAccent,
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            if (unavailable || party.controlsLocked) {
+                Surface(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(14.dp),
+                    color = Color(0xFF34151D),
+                    border = BorderStroke(1.dp, Color(0xFF8C3B48)),
+                ) {
+                    Text(
+                        stringResource(
+                            if (party.controlsLocked) R.string.secret_mixtape_host_locked
+                            else R.string.secret_mixtape_unavailable,
+                        ),
+                        color = Color(0xFFFFD6DA),
+                        style = MaterialTheme.typography.bodyMedium.copy(lineHeight = 20.sp),
+                        modifier = Modifier
+                            .padding(horizontal = 14.dp, vertical = 10.dp)
+                            .semantics { liveRegion = LiveRegionMode.Polite },
+                    )
+                }
             }
         }
 

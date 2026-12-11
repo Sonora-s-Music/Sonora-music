@@ -489,7 +489,7 @@ private fun HomeTitle(
         },
     )
     val greeting = greetings[Math.floorMod(seed, greetings.size)]
-    val namedTemplate = stringResource(Res.string.greeting_named, greeting, "__NAME__")
+    val namedTemplate = stringResource(Res.string.greeting_named, greeting, "__NAME__\u00A0❤️")
     val lines = stringArrayResource(Res.array.home_quotes)
     val line = lines[Math.floorMod(seed * 7 + 3, lines.size)]
     val textMeasurer = rememberTextMeasurer()

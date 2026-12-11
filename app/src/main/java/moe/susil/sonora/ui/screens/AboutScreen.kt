@@ -82,6 +82,7 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
@@ -646,7 +647,7 @@ private fun DeveloperProfileSheet(
         AnimatedContent(
             targetState = mixtapeOpen,
             transitionSpec = {
-                val enter = if (reduceMotion) EnterTransition.None else fadeIn(tween(180))
+                val enter = if (reduceMotion) EnterTransition.None else fadeIn(tween(220))
                 (enter togetherWith ExitTransition.None).using(null)
             },
             label = "developerProfilePage",
@@ -718,13 +719,17 @@ private fun DeveloperProfileContent(
     val colors = MaterialTheme.colorScheme
     Column(
         modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState())
-            .background(
-                Brush.verticalGradient(
-                    listOf(Color(0xFF28131A), colors.surface, colors.surface),
-                ),
-            )
+            .drawBehind {
+                drawRect(
+                    Brush.radialGradient(
+                        colors = listOf(Color(0xFF442431), colors.surface),
+                        center = Offset(size.width / 2f, 76.dp.toPx()),
+                        radius = 174.dp.toPx(),
+                    ),
+                )
+            }
             .padding(horizontal = 24.dp)
-            .padding(top = 4.dp, bottom = 24.dp),
+            .padding(top = 14.dp, bottom = 24.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         Box(
@@ -785,7 +790,7 @@ private fun DeveloperProfileContent(
                 exit = if (reduceMotion) ExitTransition.None else fadeOut() + scaleOut(),
                 modifier = Modifier
                     .align(Alignment.BottomEnd)
-                    .padding(end = 10.dp, bottom = 10.dp),
+                    .padding(end = 17.dp, bottom = 17.dp),
             ) {
                 Surface(
                     modifier = Modifier.size(26.dp),
@@ -813,40 +818,34 @@ private fun DeveloperProfileContent(
         }
         Text(
             text = stringResource(hint),
-            style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium),
+            style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Medium),
             color = if (avatarTapCount > 0) Color(0xFFFFB7C4) else Color(0xFFEADCE0),
             textAlign = TextAlign.Center,
             modifier = Modifier
-                .padding(top = 4.dp, bottom = 10.dp)
+                .padding(top = 8.dp)
                 .semantics { liveRegion = LiveRegionMode.Polite },
         )
 
         Text(
             text = stringResource(R.string.about_developer_name),
-            style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.SemiBold),
+            style = MaterialTheme.typography.headlineMedium.copy(fontWeight = FontWeight.SemiBold),
             color = Color.White,
             textAlign = TextAlign.Center,
-            modifier = Modifier.padding(top = 8.dp).semantics { heading() },
+            modifier = Modifier.padding(top = 16.dp).semantics { heading() },
         )
-        Surface(
-            modifier = Modifier.padding(top = 6.dp),
-            shape = CircleShape,
-            color = Color(0xFF28181E),
-            border = BorderStroke(1.dp, Color(0xFF563743)),
-        ) {
-            Text(
-                text = stringResource(R.string.about_developer_role),
-                style = MaterialTheme.typography.labelLarge,
-                color = Color(0xFFFFB7C4),
-                modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp),
-            )
-        }
+        Text(
+            text = stringResource(R.string.about_developer_role),
+            style = MaterialTheme.typography.labelLarge,
+            color = Color(0xFFFFB7C4),
+            textAlign = TextAlign.Center,
+            modifier = Modifier.padding(top = 4.dp),
+        )
         Text(
             text = stringResource(R.string.about_developer_bio),
             style = MaterialTheme.typography.bodyMedium.copy(lineHeight = 22.sp),
             color = Color(0xFFEDE2E6),
             textAlign = TextAlign.Center,
-            modifier = Modifier.padding(top = 14.dp),
+            modifier = Modifier.widthIn(max = 360.dp).padding(top = 14.dp),
         )
 
         FlowRow(

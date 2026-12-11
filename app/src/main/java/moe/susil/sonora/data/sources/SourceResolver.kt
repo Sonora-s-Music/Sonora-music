@@ -11,7 +11,6 @@ import moe.susil.sonora.playback.StreamContainer
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.async
-import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.selects.select
 import kotlinx.coroutines.withTimeoutOrNull
@@ -318,8 +317,6 @@ object SourceResolver {
      */
     fun directAddons(): List<MusicSource> {
         val active = SourceRegistry.activeForPlayback()
-        val race = addonRaceSources(active)
-        if (race.isNotEmpty()) return race
         val youtube = active.firstOrNull { it.kind == SourceKind.YOUTUBE } ?: return emptyList()
         return rankedAbove(youtube.configId, active).filter {
             it.kind == SourceKind.ADDON || it.kind == SourceKind.QOBUZ_EXTENSION
@@ -386,7 +383,6 @@ object SourceResolver {
                 driftSec = upgradeSlackSec(),
                 lengthLater = length?.let { pending -> { pending.await() } },
                 checkFileLength = true,
-                firstUsable = AppSettings.raceAddons.value,
             )
         } finally {
             length?.cancel()
@@ -451,7 +447,6 @@ object SourceResolver {
      * been pinned, so the ordinary resolve at playback time is untouched.
      */
     suspend fun prefetchSubstitute(target: TrackMatcher.Target): SourceStream? {
-        if (isAddonRaceActive()) return null
         if (target.title.isBlank() || target.isVideo) return null
         val active = SourceRegistry.activeForPlayback()
         val youtube = active.firstOrNull { it.kind == SourceKind.YOUTUBE } ?: return null
@@ -947,16 +942,8 @@ object SourceResolver {
      */
     fun canSubstituteForYouTube(): Boolean {
         val active = SourceRegistry.activeForPlayback()
-        return addonRaceSources(active).isNotEmpty() ||
-            active.indexOfFirst { it.kind == SourceKind.YOUTUBE } > 0
+        return active.indexOfFirst { it.kind == SourceKind.YOUTUBE } > 0
     }
-
-    internal fun isAddonRaceActive(): Boolean =
-        AppSettings.raceAddons.value && SourceRegistry.activeForPlayback().any { it is AddonSource }
-
-    private fun addonRaceSources(active: List<MusicSource>): List<AddonSource> =
-        if (AppSettings.raceAddons.value) active.filterIsInstance<AddonSource>() else emptyList()
-
 
     /**
      * The sources ranked above [configId], in order.
@@ -1047,11 +1034,9 @@ object SourceResolver {
         checkFileLength: Boolean = false,
         refine: suspend (MusicSource, SourceStream) -> SourceStream? = { _, stream -> stream },
         timeoutMs: Long? = null,
-        firstUsable: Boolean = false,
         accept: (MusicSource, SourceStream) -> Boolean = { _, _ -> true },
     ): Pair<MusicSource, SourceStream>? = coroutineScope {
         val until = timeoutMs?.let { System.nanoTime() + it * 1_000_000 }
-        val completions = if (firstUsable) Channel<Pair<MusicSource, SourceStream?>>(sources.size) else null
         val rank = sources.withIndex().associate { (index, source) -> source to index }
         val running: MutableList<Deferred<Pair<MusicSource, SourceStream?>>> = sources
             .map { source ->
@@ -1066,26 +1051,13 @@ object SourceResolver {
                         driftSec,
                         lengthLater,
                         checkFileLength,
-                        firstUsable = firstUsable,
                     )?.let { refine(source, it) }
-                    (source to stream).also { completions?.trySend(it) }
+                    source to stream
                 }
             }
             .toMutableList()
         var best: Pair<MusicSource, SourceStream>? = null
         try {
-            if (completions != null) {
-                // Use completion order even when several sources finish before the caller resumes.
-                repeat(sources.size) {
-                    val (source, stream) = if (until == null) {
-                        completions.receive()
-                    } else {
-                        withTimeoutOrNull(remainingMs(until)) { completions.receive() } ?: return@coroutineScope null
-                    }
-                    if (stream != null && accept(source, stream)) return@coroutineScope source to stream
-                }
-                return@coroutineScope null
-            }
             while (running.isNotEmpty()) {
                 val awaiting = suspend {
                     select {
@@ -1167,7 +1139,6 @@ object SourceResolver {
         driftSec: Int = UPGRADE_DRIFT_SEC,
         lengthLater: (suspend () -> Int?)? = null,
         checkFileLength: Boolean = false,
-        firstUsable: Boolean = false,
     ): SourceStream? {
         var matchOn = target
         val attemptedRows = mutableSetOf<String>()
@@ -1259,7 +1230,6 @@ object SourceResolver {
                 // Only the patient lookups can afford to open more than one row.
                 compareRows = waitForAll,
                 checkFileLength = checkFileLength,
-                firstUsable = firstUsable,
             )
             if (stream != null) return stream
         }
@@ -1372,7 +1342,6 @@ object SourceResolver {
         sameLengthSec: Int = SAME_RECORDING_SEC,
         compareRows: Boolean = false,
         checkFileLength: Boolean = false,
-        firstUsable: Boolean = false,
     ): SourceStream? {
         val wantsLossless = request is StreamRequest.Lossless
         val ordered = preferred(matches, target, wantsLossless, sameLengthSec)
@@ -1398,10 +1367,6 @@ object SourceResolver {
             // copy of the recording, it is not the recording.
             if (checkFileLength && cutShort(source, match, stream, target)) continue
             val served = stream.format
-            if (firstUsable) {
-                val belowRequest = wantsLossless && served.isLossless == false && !served.isDolbyAtmos
-                return stream.copy(belowRequest = belowRequest)
-            }
             if (!wantsLossless || served.isLossless == true || served.isDolbyAtmos || served.statesNothingLossy) {
                 TrackLog.d(
                     TAG,

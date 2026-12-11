@@ -1612,6 +1612,4 @@
     <string name="about_libraries_title">开源组件与服务</string>
     <string name="about_libraries_subtitle">由 Media3、FFmpeg、Oboe、libusb、NewPipeExtractor、Beat This!、Signalsmith Stretch、LRCLIB、Musixmatch、Last.fm 和 ListenBrainz 提供支持。</string>
     <string name="show_player_action_labels">显示歌词和播放队列标签</string>
-    <string name="sources_race">插件竞速</string>
-    <string name="sources_race_subtitle">同时在符合条件的插件中查找 YouTube Music 曲目，并播放第一个可播放的匹配结果。</string>
 </resources>

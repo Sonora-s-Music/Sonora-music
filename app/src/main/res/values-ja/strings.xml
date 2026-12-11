@@ -1613,6 +1613,4 @@
     <string name="about_libraries_title">オープンソースとサービス</string>
     <string name="about_libraries_subtitle">Media3、FFmpeg、Oboe、libusb、NewPipeExtractor、Beat This!、Signalsmith Stretch、LRCLIB、Musixmatch、Last.fm、ListenBrainz を使用しています。</string>
     <string name="show_player_action_labels">「歌詞」と「キュー」のラベルを表示</string>
-    <string name="sources_race">アドオンレース</string>
-    <string name="sources_race_subtitle">YouTube Music の曲を利用可能なアドオンで同時に検索し、最初に再生できる結果を使います。</string>
 </resources>

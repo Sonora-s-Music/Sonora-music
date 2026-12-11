@@ -1145,6 +1145,7 @@ internal fun PartyTrack.toSong(): Song = Song(
         "%d:%02d".format(total / 60, total % 60)
     },
     queueTier = if (fromAutoplay) QueueTier.AUTOPLAY else QueueTier.USER_QUEUE,
+    queueAddedByName = addedByName,
 )
 
 internal data class QueueMoveDelta(

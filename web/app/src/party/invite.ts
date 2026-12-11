@@ -4,6 +4,7 @@
  */
 
 export const INVITE_ORIGIN = 'https://sonora-listen-together.onrender.com';
+const VERCEL_INVITE_ORIGIN = 'https://sonora-listen-together.vercel.app';
 export const CODE_LENGTH = 6;
 
 /** Letters and digits only, upper case; null unless it's six of them. */
@@ -17,7 +18,7 @@ export function sanitizeServerUrl(raw: string | null | undefined): string | null
   if (!trimmed) return null;
   const withScheme = /^https?:\/\//i.test(trimmed) ? trimmed : `https://${trimmed}`;
   try {
-    return new URL(withScheme).host ? withScheme : null;
+    return new URL(withScheme).host ? (withScheme.toLowerCase() === VERCEL_INVITE_ORIGIN ? INVITE_ORIGIN : withScheme) : null;
   } catch {
     return null;
   }
@@ -37,7 +38,8 @@ export function parseInvite(value: string): { code: string; serverUrl: string | 
   }
   const match = url.pathname.match(/^\/invite\/([A-Za-z0-9]{6})$/);
   if ((url.protocol === 'https:' || url.protocol === 'http:') && match) {
-    return { code: match[1]!.toUpperCase(), serverUrl: url.origin === INVITE_ORIGIN ? INVITE_ORIGIN : server };
+    const publicHost = url.origin === INVITE_ORIGIN || url.origin === VERCEL_INVITE_ORIGIN;
+    return { code: match[1]!.toUpperCase(), serverUrl: server ?? (publicHost ? INVITE_ORIGIN : null) };
   }
   return null;
 }

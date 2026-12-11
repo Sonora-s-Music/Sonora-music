@@ -97,17 +97,23 @@ internal class OnboardingWelcomeCueController(
 ) {
     private var playJob: Job? = null
     private var activePlayer: MediaPlayer? = null
+    private var prepared = false
+    private var startWhenPrepared: ((MediaPlayer) -> Unit)? = null
     private var triggered = false
 
-    fun startOnce(alreadyPlayed: () -> Boolean, onMarkPlayed: () -> Unit) {
-        if (triggered || activePlayer != null) return
-        val env = readWelcomeCueEnvironment(context, triggered, alreadyPlayed())
-        if (!shouldPlayOnboardingWelcomeCue(env)) return
-
+    fun prepare(alreadyPlayed: Boolean) {
+        if (triggered || alreadyPlayed || activePlayer != null) return
         val player = runCatching { MediaPlayer() }.getOrNull() ?: return
         activePlayer = player
         runCatching {
-            player.setOnPreparedListener { playPrepared(it, alreadyPlayed, onMarkPlayed) }
+            player.setOnPreparedListener { ready ->
+                if (activePlayer === ready) {
+                    prepared = true
+                    val start = startWhenPrepared
+                    startWhenPrepared = null
+                    start?.invoke(ready)
+                }
+            }
             player.setOnCompletionListener(::releasePlayer)
             player.setOnErrorListener { failed, _, _ ->
                 releasePlayer(failed)
@@ -125,6 +131,21 @@ internal class OnboardingWelcomeCueController(
             player.setVolume(0f, 0f)
             player.prepareAsync()
         }.onFailure { releasePlayer(player) }
+    }
+
+    fun startOnce(alreadyPlayed: () -> Boolean, onMarkPlayed: () -> Unit) {
+        if (triggered || startWhenPrepared != null) return
+        if (!shouldPlayOnboardingWelcomeCue(readWelcomeCueEnvironment(context, triggered, alreadyPlayed()))) {
+            stop()
+            return
+        }
+        prepare(alreadyPlayed = false)
+        val player = activePlayer ?: return
+        if (prepared) {
+            playPrepared(player, alreadyPlayed, onMarkPlayed)
+        } else {
+            startWhenPrepared = { ready -> playPrepared(ready, alreadyPlayed, onMarkPlayed) }
+        }
     }
 
     private fun playPrepared(player: MediaPlayer, alreadyPlayed: () -> Boolean, onMarkPlayed: () -> Unit) {
@@ -165,6 +186,8 @@ internal class OnboardingWelcomeCueController(
     private fun releasePlayer(player: MediaPlayer) {
         if (activePlayer !== player) return
         activePlayer = null
+        prepared = false
+        startWhenPrepared = null
         runCatching { player.release() }
     }
 }

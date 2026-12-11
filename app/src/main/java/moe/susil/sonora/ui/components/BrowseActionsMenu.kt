@@ -258,8 +258,7 @@ fun BrowseActionsMenu(
             onShareImage?.let {
                 ActionRow(
                     icon = SfIcons.Share,
-                    label = stringResource(R.string.playlist_share_image),
-                    value = stringResource(R.string.sonora_canvas_title),
+                    label = stringResource(R.string.sonora_canvas_title),
                     onClick = it,
                 )
             }

@@ -32,6 +32,7 @@ data class PartyTrack(
     val durationMs: Long? = null,
     /** Preserves the queue's shared manual/AutoPlay section boundary. */
     val fromAutoplay: Boolean = false,
+    val addedByName: String? = null,
 )
 
 /** One signed-in device in the party, as every other device sees it. */

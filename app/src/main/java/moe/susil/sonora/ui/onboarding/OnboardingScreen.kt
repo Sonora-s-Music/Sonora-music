@@ -80,6 +80,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -141,7 +142,6 @@ import moe.susil.sonora.ui.player.cyclingMeshPalette
 import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.sin
-import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -205,15 +205,16 @@ fun OnboardingScreen(
     }
     val totalSteps = if (signedIn) 2 else 3
 
-    LaunchedEffect(page, cueController, lifecycleOwner) {
-        if (page != PAGE_WELCOME) return@LaunchedEffect
+    LaunchedEffect(cueController, lifecycleOwner) {
         lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
             try {
-                cueController.startOnce(
-                    alreadyPlayed = { AppSettings.onboardingWelcomeCuePlayed.value },
-                    onMarkPlayed = AppSettings::setOnboardingWelcomeCuePlayed,
-                )
-                awaitCancellation()
+                snapshotFlow { page }.collect { shown ->
+                    when (shown) {
+                        PAGE_NAME -> cueController.prepare(AppSettings.onboardingWelcomeCuePlayed.value)
+                        PAGE_CONNECT -> cueController.stop()
+                        else -> Unit
+                    }
+                }
             } finally {
                 cueController.stop()
             }
@@ -297,6 +298,13 @@ fun OnboardingScreen(
                         onNext = next@{
                             val chosen = name.trim()
                             if (chosen.isEmpty() || page != PAGE_NAME) return@next
+                            // Start the prepared cue before the welcome transition.
+                            if (lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) {
+                                cueController.startOnce(
+                                    alreadyPlayed = { AppSettings.onboardingWelcomeCuePlayed.value },
+                                    onMarkPlayed = AppSettings::setOnboardingWelcomeCuePlayed,
+                                )
+                            }
                             focusManager.clearFocus()
                             onNameChosen(chosen)
                             page = PAGE_WELCOME

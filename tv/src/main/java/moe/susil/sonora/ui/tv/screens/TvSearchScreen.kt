@@ -29,6 +29,8 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.Dp
@@ -83,8 +85,14 @@ fun TvSearchScreen(
     val suggestions by viewModel.suggestions.collectAsState()
     val loadingMore by viewModel.searchLoadingMore.collectAsState()
     val keyboard = LocalSoftwareKeyboardController.current
+    val queryFocus = remember { FocusRequester() }
     val scope = rememberCoroutineScope()
     var menuSong by remember { mutableStateOf<Song?>(null) }
+    val submitSearch = {
+        keyboard?.hide()
+        viewModel.submitSearch()
+    }
+    val uniqueSuggestions = remember(suggestions) { suggestions.distinct() }
 
     val listState = rememberLazyListState()
     TvChromeScrollEffect(listState)
@@ -154,15 +162,22 @@ fun TvSearchScreen(
                 TvTextField(
                     value = query,
                     onValueChange = viewModel::onQueryChange,
-                    placeholder = "Artists, Songs, Albums and More",
+                    placeholder = "Search songs, artists, albums, or playlists",
                     leadingIcon = Icons.Rounded.Search,
                     imeAction = ImeAction.Search,
-                    onImeAction = {
-                        keyboard?.hide()
-                        viewModel.submitSearch()
-                    },
-                    modifier = Modifier.widthIn(max = 576.dp),
+                    onImeAction = submitSearch,
+                    modifier = Modifier.widthIn(max = 576.dp).focusRequester(queryFocus),
                 )
+                Row(
+                    modifier = Modifier.padding(top = 10.dp),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    TvButton("Search", onClick = submitSearch, isPrimary = true, enabled = query.isNotBlank())
+                    TvButton("Clear", enabled = query.isNotEmpty(), onClick = {
+                        queryFocus.requestFocus()
+                        viewModel.onQueryChange("")
+                    })
+                }
                 if (resultsState != null) {
                     Spacer(modifier = Modifier.height(14.dp))
                     TvSegmented(
@@ -176,8 +191,8 @@ fun TvSearchScreen(
         }
 
         when (val state = resultsState) {
-            null -> if (query.isNotBlank() && suggestions.isNotEmpty()) {
-                items(suggestions, key = { "suggest:$it" }) { suggestion ->
+            null -> if (query.isNotBlank() && uniqueSuggestions.isNotEmpty()) {
+                items(uniqueSuggestions, key = { "suggest:$it" }) { suggestion ->
                     Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
                         TvListRow(
                             title = suggestion,
@@ -466,11 +481,11 @@ private fun List<SearchResult>.deduplicated(): List<SearchResult> {
     val names = HashSet<String>()
     return filter { result ->
         when (result) {
-            is SearchResult.Browse -> result.item.browseId.isBlank() || ids.add("b:" + result.item.browseId)
+            is SearchResult.Browse -> result.item.browseId.isNotBlank() && ids.add("b:" + result.item.browseId)
             else -> {
                 val song = result.song() ?: return@filter true
                 val name = song.title.trim().lowercase() + "|" + song.artist.trim().lowercase()
-                (song.videoId.isBlank() || ids.add("t:" + song.videoId)) && names.add(name)
+                song.videoId.isNotBlank() && ids.add("t:" + song.videoId) && names.add(name)
             }
         }
     }

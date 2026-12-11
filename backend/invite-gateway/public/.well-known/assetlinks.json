@@ -1,0 +1,12 @@
+[
+  {
+    "relation": ["delegate_permission/common.handle_all_urls"],
+    "target": {
+      "namespace": "android_app",
+      "package_name": "moe.susil.sonora",
+      "sha256_cert_fingerprints": [
+        "E9:64:14:7E:05:16:E4:7F:6C:3F:88:FF:CD:42:9F:AB:F2:71:67:51:00:3D:FB:34:9E:A9:39:DD:B0:A0:DE:F7"
+      ]
+    }
+  }
+]

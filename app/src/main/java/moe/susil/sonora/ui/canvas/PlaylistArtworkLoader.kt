@@ -136,7 +136,8 @@ internal object PlaylistArtworkLoader {
         val h = (source.height * scale).toInt().coerceIn(32, BLUR_SOURCE_MAX_PX)
         val scaled = Bitmap.createScaledBitmap(source, w, h, true)
         val blurred = stackBlur(scaled, radius = 14)
-        if (scaled != blurred && !scaled.isRecycled) {
+        // A same-size scale can return the caller's cached cover.
+        if (scaled !== source && scaled !== blurred && !scaled.isRecycled) {
             scaled.recycle()
         }
         blurredCache.put(cacheKey, blurred)

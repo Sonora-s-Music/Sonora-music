@@ -633,15 +633,14 @@ func handleLeaveParty(w http.ResponseWriter, r *http.Request) {
 
 	memberId := member.MemberId
 	p.Remove(memberId)
-	membersFrame := membersFrame(p)
-	p.Unlock()
 
 	// Notify room and drop leaving member socket
-	hubInst.Send(p.Code, memberId, map[string]interface{}{
+	hubInst.SendAndClose(p.Code, memberId, map[string]interface{}{
 		"type":   protocol.FrameBye,
 		"reason": "left",
 	})
-	hubInst.Broadcast(p.Code, membersFrame, memberId)
+	hubInst.Broadcast(p.Code, membersFrame(p), memberId)
+	p.Unlock()
 
 	jsonResponse(w, http.StatusOK, map[string]bool{"ok": true})
 }
@@ -1186,35 +1185,25 @@ func handleWebSocket(w http.ResponseWriter, r *http.Request) {
 
 	p.Lock()
 	p.MarkConnected(member, true)
-	p.Unlock()
-
-	sc := hubInst.Attach(p.Code, member.MemberId, conn)
-
-	// Send welcome frame
-	p.Lock()
+	// Queue the welcome before publishing the socket to room broadcasts.
 	welcome := map[string]interface{}{
 		"type":     protocol.FrameWelcome,
 		"you":      member.ToWire(),
 		"party":    p.ToWire(),
 		"serverMs": clock.NowMs(),
 	}
-	membersF := membersFrame(p)
+	sc := hubInst.Attach(p.Code, member.MemberId, conn, welcome)
+	hubInst.Broadcast(p.Code, membersFrame(p), "")
 	p.Unlock()
 
-	_ = sc.WriteJSON(welcome)
-	hubInst.Broadcast(p.Code, membersF, "")
-
-	// Read loop
 	defer func() {
-		hubInst.Detach(p.Code, member.MemberId, sc)
 		_ = sc.Close()
-
 		p.Lock()
-		p.MarkConnected(member, false)
-		mFrame := membersFrame(p)
+		if hubInst.Detach(p.Code, member.MemberId, sc) {
+			p.MarkConnected(member, false)
+			hubInst.Broadcast(p.Code, membersFrame(p), "")
+		}
 		p.Unlock()
-
-		hubInst.Broadcast(p.Code, mFrame, "")
 	}()
 
 	for {
@@ -1389,6 +1378,11 @@ func applyControl(p *party.Party, member *party.Member, action string, frame map
 			}
 		}
 		playNext, _ := frame["playNext"].(bool)
+		for _, track := range tracksToAdd {
+			if !track.FromAutoplay {
+				track.AddedByName = member.DisplayName
+			}
+		}
 		ok, reason := p.Playback.AddUpcoming(&member.MemberId, tracksToAdd, playNext)
 		if !ok {
 			if reason == "queue_full" {
@@ -1482,12 +1476,11 @@ func applyControl(p *party.Party, member *party.Member, action string, frame map
 		if !member.IsHost { return false, "host_only", "Only the host can remove listeners." }
 		if targetID == "" || targetID == member.MemberId { return false, "invalid_member", "Choose another listener to remove." }
 		if p.Remove(targetID) == nil { return false, "not_found", "That listener is no longer in this party." }
-		hubInst.Send(p.Code, targetID, map[string]interface{}{
+		hubInst.SendAndClose(p.Code, targetID, map[string]interface{}{
 			"type":    protocol.FrameBye,
 			"reason":  "kicked",
 			"message": "The host removed you from this party.",
 		})
-		hubInst.CloseMember(p.Code, targetID)
 		return true, "", ""
 
 	default:
@@ -1628,18 +1621,19 @@ func heartbeatFanOut(codes []string, beat func(code string)) {
 func heartbeatPass() {
 	now := clock.NowMs()
 	codes := make([]string, 0, 8)
-	frames := make(map[string]interface{}, 8)
+	parties := make(map[string]*party.Party, 8)
 	for _, p := range store.All() {
 		if len(hubInst.MembersOnline(p.Code)) == 0 {
 			continue
 		}
-		p.Lock()
-		frames[p.Code] = stateFrame(p)
-		p.Unlock()
+		parties[p.Code] = p
 		codes = append(codes, p.Code)
 	}
 	heartbeatFanOut(codes, func(code string) {
-		hubInst.Broadcast(code, frames[code], "")
+		p := parties[code]
+		p.Lock()
+		defer p.Unlock()
+		hubInst.Broadcast(code, stateFrame(p), "")
 	})
 
 	changed := store.Sweep(now)

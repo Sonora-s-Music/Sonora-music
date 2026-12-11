@@ -11,10 +11,7 @@ import (
 	"github.com/gorilla/websocket"
 )
 
-// SEC-13: a broadcast waits for every target write, each capped by the 5 s
-// write deadline in SafeConn. That delay is only a defect if it reaches parties
-// the slow client is not in, if it grows without bound, or if it makes the
-// heartbeat loop fall behind. This measures all three.
+// A blocked listener must not back up broadcasts for other rooms.
 func TestSlowClientDoesNotDelayOtherParties(t *testing.T) {
 	upgrader := websocket.Upgrader{CheckOrigin: func(*http.Request) bool { return true }}
 	serverConns := make(chan *websocket.Conn, 4)
@@ -61,13 +58,10 @@ func TestSlowClientDoesNotDelayOtherParties(t *testing.T) {
 	}()
 
 	h := NewHub()
-	h.Attach("AAAAAA", "slow", slowServer)
-	h.Attach("BBBBBB", "fast", fastServer)
+	defer h.Attach("AAAAAA", "slow", slowServer).Close()
+	defer h.Attach("BBBBBB", "fast", fastServer).Close()
 
 	big := strings.Repeat("x", 8<<20)
-	baselineFast := time.Since(time.Now())
-	_ = baselineFast
-
 	before := runtime.NumGoroutine()
 	slowDone := make(chan time.Duration, 1)
 	go func() {
@@ -93,16 +87,15 @@ func TestSlowClientDoesNotDelayOtherParties(t *testing.T) {
 	if otherParty > 500*time.Millisecond {
 		t.Errorf("a blocked client delayed an unrelated party by %v", otherParty)
 	}
-	if slowTook < 500*time.Millisecond {
-		t.Logf("note: the slow write did not block; the socket buffer absorbed the payload")
+	if slowTook >= time.Second {
+		t.Errorf("broadcast waited for a blocked listener: %v", slowTook)
 	}
 	if after > before+4 {
 		t.Errorf("goroutines grew from %d to %d around one broadcast", before, after)
 	}
 }
 
-// The same party: a blocked member must not stop the others from being written
-// to, because Broadcast writes to every target concurrently.
+// A blocked member must not delay either the current or the next room frame.
 func TestSlowClientDoesNotStopItsOwnParty(t *testing.T) {
 	upgrader := websocket.Upgrader{CheckOrigin: func(*http.Request) bool { return true }}
 	serverConns := make(chan *websocket.Conn, 4)
@@ -132,8 +125,8 @@ func TestSlowClientDoesNotStopItsOwnParty(t *testing.T) {
 	fastServer := <-serverConns
 
 	h := NewHub()
-	h.Attach("AAAAAA", "slow", slowServer)
-	h.Attach("AAAAAA", "fast", fastServer)
+	defer h.Attach("AAAAAA", "slow", slowServer).Close()
+	defer h.Attach("AAAAAA", "fast", fastServer).Close()
 
 	got := make(chan time.Time, 8)
 	go func() {
@@ -146,12 +139,20 @@ func TestSlowClientDoesNotStopItsOwnParty(t *testing.T) {
 	}()
 
 	big := strings.Repeat("y", 8<<20)
-	go h.Broadcast("AAAAAA", big, "")
+	go func() {
+		h.Broadcast("AAAAAA", big, "")
+		h.Broadcast("AAAAAA", "next playback update", "")
+	}()
 
 	select {
 	case at := <-got:
 		t.Logf("the healthy member of the same party was written to at %v", at.Format("15:04:05.000"))
 	case <-time.After(2 * time.Second):
 		t.Fatal("a blocked member stopped its own party from being written to")
+	}
+	select {
+	case <-got:
+	case <-time.After(2 * time.Second):
+		t.Fatal("a blocked member delayed a later broadcast")
 	}
 }

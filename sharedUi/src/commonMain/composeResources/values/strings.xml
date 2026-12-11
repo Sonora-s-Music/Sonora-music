@@ -286,6 +286,8 @@
     <string name="mix_view_bpm">%1$d bpm</string>
     <string name="automix_overview_unavailable">No Automix transition coming up</string>
     <string name="queue_selected_count">%1$d selected</string>
+    <string name="queue_added_by">Added by %1$s</string>
+    <string name="queue_host_controls_playback">Host controls playback</string>
     <string name="queue_select_all">Select all</string>
     <string name="queue_select">Select</string>
     <string name="queue_close_selection">Close selection mode</string>

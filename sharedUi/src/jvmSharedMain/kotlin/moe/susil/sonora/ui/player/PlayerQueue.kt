@@ -326,13 +326,25 @@ private fun LazyListScope.queueHeadingItem(
  * items, so this targets the first heading that is actually shown.
  */
 private fun upcomingStartIndex(tracks: QueueTracks): Int {
-    if (tracks.history.isEmpty()) return 0
-    val userHeading = 1 + tracks.history.size
+    val userHeading = nowPlayingQueueIndex(tracks) + if (tracks.nowPlaying == null) 0 else 1
     if (tracks.user.isNotEmpty()) return userHeading
     val contextHeading = userHeading + 1
     if (tracks.context.isNotEmpty()) return contextHeading
     // Autoplay heading; with nothing upcoming the list clamps to its end.
     return contextHeading + 1
+}
+
+private fun nowPlayingQueueIndex(tracks: QueueTracks): Int =
+    if (tracks.history.isEmpty()) 0 else 1 + tracks.history.size
+
+private fun QueueTracks.queueRowIndices(): Map<String, Int> = buildMap {
+    history.forEachIndexed { slot, track -> put(track.key, slot + 1) }
+    // After Now Playing each section keeps a heading slot, even while hidden.
+    var slot = nowPlayingQueueIndex(this@queueRowIndices) + 1
+    for (section in QueueSection.entries) {
+        slot++
+        for (track in this@queueRowIndices[section]) put(track.key, slot++)
+    }
 }
 
 /** The live queue, in the player itself. */
@@ -395,7 +407,8 @@ internal fun InlineQueue(
     val allTracks = remember(tracks) { tracks.rows }
     val latestTracks by rememberUpdatedState(tracks)
     val drag = rememberQueueDrag(listState, tracks, onMove, onDragActiveChange)
-    LaunchedEffect(tracks, selectionState.active) {
+    LaunchedEffect(tracks, selectionState.active, controlsLocked) {
+        if (controlsLocked && selectionState.active) selectionState.clear()
         selectionState.retain(allTracks)
         if (selectionState.active) drag.held?.let { drag.end(it.key) }
     }
@@ -459,6 +472,7 @@ internal fun InlineQueue(
     // holders: written from a click and from apply, never read by composition.
     val pendingTap = remember { arrayOfNulls<QueueTap>(1) }
     val anchoredTapKey = remember { arrayOfNulls<String>(1) }
+    val lastLayoutTracks = remember { arrayOfNulls<QueueTracks>(1) }
     val jumpTo: (Int) -> Unit = { index ->
         val row = latestTracks.rows.firstOrNull { it.timelineIndex == index }
         val offset = row?.let { r -> listState.layoutInfo.visibleItemsInfo.firstOrNull { it.key == r.key }?.offset }
@@ -466,6 +480,22 @@ internal fun InlineQueue(
             QueueTap(row, offset, fromHistory = latestTracks.history.any { it.key == row.key })
         } else null
         onJumpTo(index)
+    }
+    SideEffect {
+        val before = lastLayoutTracks[0]
+        lastLayoutTracks[0] = tracks
+        if (before == null || before === tracks || pendingTap[0] != null ||
+            drag.held != null || listState.isScrollInProgress
+        ) return@SideEffect
+        val layout = listState.layoutInfo
+        val first = layout.visibleItemsInfo.firstOrNull { it.index == listState.firstVisibleItemIndex }
+            ?: return@SideEffect
+        val removedKey = first.key as? String ?: return@SideEffect
+        if (before.rows.none { it.key == removedKey } || tracks.rows.any { it.key == removedKey }) return@SideEffect
+        val slots = tracks.queueRowIndices()
+        val anchor = layout.visibleItemsInfo.firstOrNull { it.key in slots } ?: return@SideEffect
+        // A removed first-visible row has no key to anchor. Use its nearest visible survivor.
+        listState.requestScrollToItem(slots.getValue(anchor.key as String), -anchor.offset)
     }
     // During apply, so the list lays the new rows out at the anchor in the
     // same frame instead of showing a jump first.
@@ -483,19 +513,15 @@ internal fun InlineQueue(
         listState.requestScrollToItem(upcomingStartIndex(tracks), -tap.viewportOffset)
     }
     LaunchedEffect(currentIndex, nowPlaying?.key, showHistory) {
-        val target = upcomingStartIndex(latestTracks)
+        val target = nowPlayingQueueIndex(latestTracks)
         val scrolledAway = listState.firstVisibleItemIndex != target || listState.firstVisibleItemScrollOffset != 0
         val anchoredByTap = nowPlaying != null && anchoredTapKey[0] == nowPlaying.key
         anchoredTapKey[0] = null
         // A change that isn't the tapped song (the track ended first) drops the tap.
         pendingTap[0]?.let { tap -> if (nowPlaying == null || !tap.matches(nowPlaying)) pendingTap[0] = null }
-        if (!selectionState.active && drag.held == null && nowPlaying != null) {
+        if (!hasScrolledOnce && !selectionState.active && drag.held == null && nowPlaying != null) {
             if (scrolledAway && !anchoredByTap) {
-                if (hasScrolledOnce) {
-                    listState.animateScrollToItem(target)
-                } else {
-                    listState.scrollToItem(target)
-                }
+                listState.scrollToItem(target)
             }
             hasScrolledOnce = true
         }
@@ -507,9 +533,7 @@ internal fun InlineQueue(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Text(
-                text = if (selectionState.active) {
-                    stringResource(Res.string.queue_selected_count, selectionState.selected(allTracks).size)
-                } else stringResource(Res.string.queue),
+                text = stringResource(Res.string.queue),
                 style = MaterialTheme.typography.titleLarge,
                 color = Color.White,
                 modifier = Modifier.weight(1f),
@@ -535,6 +559,14 @@ internal fun InlineQueue(
                         .padding(horizontal = 8.dp, vertical = 4.dp),
                 )
             }
+        }
+        if (controlsLocked) {
+            Text(
+                text = stringResource(Res.string.queue_host_controls_playback),
+                style = MaterialTheme.typography.bodySmall,
+                color = Color.White.copy(alpha = 0.72f),
+                modifier = Modifier.padding(top = 4.dp, bottom = 4.dp),
+            )
         }
         Spacer(Modifier.height(4.dp))
         Box(
@@ -588,12 +620,25 @@ internal fun InlineQueue(
                         )
                     }
                 }
+                if (nowPlaying != null) {
+                    item(key = "now-playing-summary") {
+                        Column(Modifier.padding(top = 10.dp, bottom = 8.dp)) {
+                            QueueHeading(title = stringResource(Res.string.now_playing))
+                            InlineQueueRow(
+                                song = nowPlaying.song,
+                                onClick = {},
+                                preview = true,
+                                locked = true,
+                            )
+                        }
+                    }
+                }
                 queueHeadingItem(
                     "header-user-queue", tracks.user.isNotEmpty(), reduceAnimation,
-                    hasPreviousSection = tracks.history.isNotEmpty(),
+                    hasPreviousSection = nowPlaying != null || tracks.history.isNotEmpty(),
                 ) {
                     QueueHeading(
-                        title = stringResource(Res.string.next_in_queue),
+                        title = stringResource(Res.string.up_next),
                         modifier = Modifier.padding(top = 16.dp, bottom = 6.dp),
                         hasClearAction = true,
                     ) {
@@ -614,13 +659,13 @@ internal fun InlineQueue(
                 }
                 queueHeadingItem(
                     "header-context", tracks.context.isNotEmpty(), reduceAnimation,
-                    hasPreviousSection = tracks.history.isNotEmpty() || tracks.user.isNotEmpty(),
+                    hasPreviousSection = nowPlaying != null || tracks.history.isNotEmpty() || tracks.user.isNotEmpty(),
                 ) {
                     QueueHeading(
                         title = if (contextTitle != null) {
                             stringResource(Res.string.next_from, contextTitle)
                         } else {
-                            stringResource(Res.string.queue)
+                            stringResource(Res.string.up_next)
                         },
                         modifier = Modifier.padding(top = 16.dp, bottom = 6.dp),
                     ) {
@@ -633,7 +678,7 @@ internal fun InlineQueue(
                 }
                 queueHeadingItem(
                     "autoplay-heading", autoplayEnabled || tracks.autoplay.isNotEmpty(), reduceAnimation,
-                    hasPreviousSection = tracks.history.isNotEmpty() || tracks.user.isNotEmpty() || tracks.context.isNotEmpty(),
+                    hasPreviousSection = nowPlaying != null || tracks.history.isNotEmpty() || tracks.user.isNotEmpty() || tracks.context.isNotEmpty(),
                 ) {
                     AutoplayHeading(hasTracks = tracks.autoplay.isNotEmpty()) {
                         if (canAddAll && !selectionState.active && tracks.autoplay.isNotEmpty()) {
@@ -677,6 +722,7 @@ internal fun InlineQueue(
                     onBulkAction,
                     onRemoveSelected,
                     hazeState,
+                    controlsLocked,
                 )
             }
         }
@@ -1240,6 +1286,15 @@ private fun InlineQueueRow(
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
+            song.queueAddedByName?.takeIf(String::isNotBlank)?.let { addedBy ->
+                Text(
+                    text = stringResource(Res.string.queue_added_by, addedBy),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = Color.White.copy(alpha = 0.68f),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
         }
         when {
             selectionChecked != null -> Spacer(Modifier.width(24.dp))

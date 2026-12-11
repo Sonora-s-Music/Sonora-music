@@ -78,6 +78,7 @@ data class Song(
      * and persistence.
      */
     val queueEntryId: String? = null,
+    val queueAddedByName: String? = null,
     /**
      * The seed title of an explicitly started radio queue. Every item in that
      * queue carries the same value, so the player can keep naming the station

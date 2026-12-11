@@ -16,8 +16,8 @@ data class ParsedJamInvite(
 /** Relays a web or scheme invite from [moe.susil.sonora.MainActivity] to Compose. */
 object JamInviteLink {
 
-    private const val HOST = "sonora-listen-together.onrender.com"
-    const val ORIGIN = "https://$HOST"
+    const val ORIGIN = JamInvite.ORIGIN
+    private val publicHosts = setOf(URI(ORIGIN).host, URI(JamInvite.VERCEL_ORIGIN).host)
 
     private const val EXTRA_CONSUMED = "sonora.jamInviteConsumed"
     private const val CUSTOM_SCHEME = "sonora"
@@ -49,7 +49,7 @@ object JamInviteLink {
 
     /**
      * Parses an incoming invite:
-     * Sonora's Render invite names the same server that serves its landing page.
+     * Both public invite hosts lead to the Render room server by default.
      * Legacy web invites and custom-scheme invites can carry an explicit server.
      */
     fun parseInvite(value: String?): ParsedJamInvite? {
@@ -67,7 +67,7 @@ object JamInviteLink {
             return ParsedJamInvite(code = code, serverUrl = server)
         }
 
-        if (scheme == "https" && host == HOST) {
+        if (scheme == "https" && host in publicHosts && uri.userInfo == null && (uri.port == -1 || uri.port == 443)) {
             val match = INVITE_PATH.matchEntire(uri.path.orEmpty()) ?: return null
             val code = match.groupValues[1].uppercase()
             return ParsedJamInvite(code = code, serverUrl = server ?: ORIGIN)
@@ -116,7 +116,7 @@ object JamInviteLink {
         }
         val uri = runCatching { URI(withScheme) }.getOrNull() ?: return null
         if (uri.host.isNullOrBlank()) return null
-        return withScheme
+        return if (withScheme.equals(JamInvite.VERCEL_ORIGIN, ignoreCase = true)) ORIGIN else withScheme
     }
 
     private val INVITE_PATH = Regex("""/invite/([A-Za-z0-9]{${ListenTogether.CODE_LENGTH}})""")

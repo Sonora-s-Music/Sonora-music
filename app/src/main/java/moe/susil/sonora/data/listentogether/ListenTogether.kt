@@ -374,6 +374,11 @@ object ListenTogether {
         is ServerUrlValidationResult.Valid -> res.normalizedUrl
         is ServerUrlValidationResult.Invalid -> error("Invalid BuildConfig.LISTEN_TOGETHER_SERVER: ${BuildConfig.LISTEN_TOGETHER_SERVER}")
     }
+    private val secondaryServer = (parseAndNormalizeServerUrl(BuildConfig.LISTEN_TOGETHER_SECONDARY_SERVER)
+        as? ServerUrlValidationResult.Valid)?.normalizedUrl?.takeUnless {
+        it == defaultServer || it == JamInvite.VERCEL_ORIGIN
+    }
+    private val builtInServers = listOfNotNull(defaultServer, secondaryServer)
 
     /**
      * The dynamic server currently determined to be healthy and available for IDLE operations.
@@ -521,6 +526,7 @@ object ListenTogether {
         defaultServer: String,
         probeCustom: suspend () -> ProbeResult,
         probeDefault: suspend () -> ProbeResult,
+        alternate: Pair<String, suspend () -> ProbeResult>? = null,
     ): Pair<String, ServerConnectionState> {
         val normCustom = when (val res = parseAndNormalizeServerUrl(customServer)) {
             is ServerUrlValidationResult.Valid -> res.normalizedUrl
@@ -528,23 +534,28 @@ object ListenTogether {
         }
         val hasCustom = normCustom.isNotBlank() && normCustom != defaultServer
 
+        suspend fun probeBuiltIn(): Pair<String, ProbeResult>? = if (alternate == null) {
+            probeDefault().takeIf { it.isOnline }?.let { defaultServer to it }
+        } else {
+            firstHealthyPartyServer(mapOf(defaultServer to probeDefault, alternate))
+        }
+
         return if (hasCustom) {
             val customProbe = probeCustom()
             if (customProbe.isOnline) {
                 normCustom to ServerConnectionState.CustomOnline(customProbe.latencyMs)
             } else {
-                val defaultProbe = probeDefault()
-                if (defaultProbe.isOnline) {
-                    // Invariant: CustomFallback latency is strictly the default server's latency
-                    defaultServer to ServerConnectionState.CustomFallback(defaultProbe.latencyMs)
+                val online = probeBuiltIn()
+                if (online != null) {
+                    online.first to ServerConnectionState.CustomFallback(online.second.latencyMs)
                 } else {
                     defaultServer to ServerConnectionState.Offline
                 }
             }
         } else {
-            val defaultProbe = probeDefault()
-            if (defaultProbe.isOnline) {
-                defaultServer to ServerConnectionState.DefaultOnline(defaultProbe.latencyMs)
+            val online = probeBuiltIn()
+            if (online != null) {
+                online.first to ServerConnectionState.DefaultOnline(online.second.latencyMs)
             } else {
                 defaultServer to ServerConnectionState.Offline
             }
@@ -570,6 +581,9 @@ object ListenTogether {
             defaultServer = defaultServer,
             probeCustom = { probeHealthWithLatency(custom, CUSTOM_SERVER_TIMEOUT_MS) },
             probeDefault = { probeHealthWithLatency(defaultServer, DEFAULT_SERVER_TIMEOUT_MS) },
+            alternate = secondaryServer?.let { server ->
+                server to suspend { probeHealthWithLatency(server, DEFAULT_SERVER_TIMEOUT_MS) }
+            },
         )
 
         resolutionMutex.withLock {
@@ -826,34 +840,47 @@ object ListenTogether {
     // ------------------------------------------------------------ joining --
 
     suspend fun createParty(nickname: String = nickname(), maxMembers: Int = 5): Result<String> = switchMutex.withLock {
-        val primary = effectiveIdleServerBase()
+        if (secondaryServer != null && _customServer.value.isBlank() &&
+            _serverConnectionState.value.health != Health.ONLINE
+        ) {
+            val winner = firstHealthyPartyServer(builtInServers.associateWith { server ->
+                suspend { probeHealthWithLatency(server, DEFAULT_SERVER_TIMEOUT_MS) }
+            })
+            if (winner != null) return@withLock createOnSelectedServer(winner.first, nickname, maxMembers)
+        }
+        createOnSelectedServer(effectiveIdleServerBase(), nickname, maxMembers)
+    }
+
+    private suspend fun createOnSelectedServer(primary: String, nickname: String, maxMembers: Int): Result<String> {
         val primaryNormalized = resolveHttpBase(primary)
         val attempt = runCatching {
             doCreateOnServer(primaryNormalized, nickname, maxMembers)
         }
 
         if (attempt.isSuccess) {
-            return@withLock Result.success(attempt.getOrThrow())
+            return attempt
         }
 
-        val failure = attempt.exceptionOrNull() ?: return@withLock Result.failure(IllegalStateException("Unknown create failure"))
+        val failure = attempt.exceptionOrNull() ?: return attempt
+        if (failure is CancellationException) throw failure
 
-        if (normalizeServerBase(primary) != defaultServer && isEligibleForFallback(failure)) {
+        if (normalizeServerBase(primary) !in builtInServers && isEligibleForFallback(failure)) {
             Log.w(TAG, "createParty failed on custom server, falling back to default: ${redact(failure.message)}")
             val fallbackNormalized = resolveHttpBase(defaultServer)
             val fallbackAttempt = runCatching {
                 doCreateOnServer(fallbackNormalized, nickname, maxMembers)
             }
             if (fallbackAttempt.isSuccess) {
-                return@withLock Result.success(fallbackAttempt.getOrThrow())
+                return fallbackAttempt
             }
             val fallbackFailure = fallbackAttempt.exceptionOrNull() ?: failure
+            if (fallbackFailure is CancellationException) throw fallbackFailure
             _state.update { it.copy(error = fallbackFailure.displayMessage()) }
-            return@withLock Result.failure(fallbackFailure)
+            return Result.failure(fallbackFailure)
         }
 
         _state.update { it.copy(error = failure.displayMessage()) }
-        Result.failure(failure)
+        return Result.failure(failure)
     }
 
     private suspend fun doCreateOnServer(serverBase: String, nickname: String, maxMembers: Int): String {
@@ -904,11 +931,31 @@ object ListenTogether {
     suspend fun joinParty(code: String, nickname: String = nickname()): Result<String> = switchMutex.withLock {
         val targetServer = resolveHttpBase(effectiveIdleServerBase())
         runCatching {
-            doJoinOnServer(targetServer, code, nickname)
+            try {
+                doJoinOnServer(targetServer, code, nickname)
+            } catch (failure: PartyException) {
+                val other = otherBuiltInServer(targetServer)
+                if (other == null || failure.code != "no_such_party") throw failure
+                doJoinOnServer(other, code, nickname)
+            }
         }.onFailure { failure ->
+            if (failure is CancellationException) throw failure
             Log.w(TAG, "could not enter a party: ${redact(failure.message)}")
             _state.update { it.copy(error = failure.displayMessage()) }
         }
+    }
+
+    private fun otherBuiltInServer(base: String): String? =
+        if (base in builtInServers) builtInServers.firstOrNull { it != base } else null
+
+    /** A typed code can be on either built-in server. A link always names its own server. */
+    suspend fun previewPartyWithServer(code: String, server: String?): Result<Pair<PartyPreview, String>> {
+        val base = resolveHttpBase(server ?: effectiveIdleServerBase())
+        val preview = previewParty(code, base)
+        val failure = preview.exceptionOrNull() as? PartyException
+        val alternate = if (server == null && failure?.code == "no_such_party") otherBuiltInServer(base) else null
+        return if (alternate != null) previewParty(code, alternate).map { it to alternate }
+        else preview.map { it to base }
     }
 
     private suspend fun doJoinOnServer(serverBase: String, code: String, nickname: String): String {

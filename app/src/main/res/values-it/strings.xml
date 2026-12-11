@@ -1585,6 +1585,4 @@
     <string name="about_libraries_title">Open source e servizi</string>
     <string name="about_libraries_subtitle">Basato su Media3, FFmpeg, Oboe, libusb, NewPipeExtractor, Beat This!, Signalsmith Stretch, LRCLIB, Musixmatch, Last.fm e ListenBrainz.</string>
     <string name="show_player_action_labels">Mostra le etichette Testo e Coda</string>
-    <string name="sources_race">Gara tra componenti aggiuntivi</string>
-    <string name="sources_race_subtitle">Cerca i brani di YouTube Music in tutti i componenti compatibili contemporaneamente. Viene riprodotto il primo risultato disponibile.</string>
 </resources>

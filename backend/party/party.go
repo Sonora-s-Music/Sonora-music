@@ -36,6 +36,7 @@ type Track struct {
 	ThumbnailUrl *string `json:"thumbnailUrl,omitempty"`
 	DurationMs   *int64  `json:"durationMs,omitempty"`
 	FromAutoplay bool    `json:"fromAutoplay"`
+	AddedByName  string  `json:"addedByName,omitempty"`
 }
 
 func TrackFromWire(raw map[string]interface{}) *Track {

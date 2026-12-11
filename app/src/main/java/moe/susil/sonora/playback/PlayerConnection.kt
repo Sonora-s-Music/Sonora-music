@@ -624,6 +624,7 @@ fun MediaItem.toSong() = Song(
     sourceHiRes = mediaMetadata.extras?.getBoolean(EXTRA_SOURCE_HI_RES) == true,
     queueTier = this.queueTier,
     queueEntryId = this.queueEntryId,
+    queueAddedByName = mediaMetadata.extras?.getString(EXTRA_QUEUE_ADDED_BY_NAME),
     radioName = mediaMetadata.extras?.getString(EXTRA_RADIO_NAME),
     playbackSource = mediaMetadata.extras?.getString(EXTRA_PLAYBACK_SOURCE),
     playbackSourceType = mediaMetadata.extras?.getString(EXTRA_PLAYBACK_SOURCE_TYPE)
@@ -634,6 +635,7 @@ fun MediaItem.toSong() = Song(
 )
 
 internal val mediaItemTiers = java.util.Collections.synchronizedMap(java.util.WeakHashMap<MediaItem, QueueTier>())
+private const val EXTRA_QUEUE_ADDED_BY_NAME = "sonora.queue_added_by_name"
 internal val mediaItemEntryIds = java.util.Collections.synchronizedMap(java.util.WeakHashMap<MediaItem, String>())
 internal val mediaItemCanonicalIndices = java.util.Collections.synchronizedMap(java.util.WeakHashMap<MediaItem, Int>())
 
@@ -913,7 +915,7 @@ fun Song.toMediaItem(): MediaItem {
             // back a null duration and later matching loses the `&d=` it
             // depends on.
             .apply {
-                if (queueTier != QueueTier.CONTEXT || queueEntryId != null || fromAutoplay ||
+                if (queueTier != QueueTier.CONTEXT || queueEntryId != null || queueAddedByName != null || fromAutoplay ||
                     offlineUri != null || durationText != null ||
                     artistId != null || albumId != null || setVideoId != null ||
                     isExplicit != null || isVideo || isVideoOrigin || radioName != null ||
@@ -924,6 +926,7 @@ fun Song.toMediaItem(): MediaItem {
                         bundleOf(
                             EXTRA_QUEUE_TIER to queueTier.name,
                             EXTRA_QUEUE_ENTRY_ID to queueEntryId,
+                            EXTRA_QUEUE_ADDED_BY_NAME to queueAddedByName,
                             EXTRA_FROM_AUTOPLAY to fromAutoplay,
                             EXTRA_RADIO_NAME to radioName,
                             EXTRA_PLAYBACK_SOURCE to playbackSource,

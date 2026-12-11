@@ -14,7 +14,6 @@ import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
@@ -306,6 +305,7 @@ private fun TvMainShell(
     val detailStack = remember { mutableStateListOf<TvDetailRoute>() }
     val tabFocus = remember { FocusRequester() }
     var barHasFocus by remember { mutableStateOf(false) }
+    var focusHomeOnBack by remember { mutableStateOf(false) }
     // The card each pushed page was opened from, so Back can hand focus back to it.
     val returnFocus = remember { mutableListOf<FocusRequester?>() }
 
@@ -378,13 +378,23 @@ private fun TvMainShell(
                 chrome.scrollToTopRequests++
                 runCatching { tabFocus.requestFocus() }
             }
-            else -> select(TvDestination.HOME)
+            else -> {
+                select(TvDestination.HOME)
+                chrome.scrollToTopRequests++
+                focusHomeOnBack = true
+            }
         }
     }
 
     LaunchedEffect(Unit) {
         delay(60)
         runCatching { tabFocus.requestFocus() }
+    }
+    LaunchedEffect(focusHomeOnBack) {
+        if (focusHomeOnBack) {
+            focusHomeOnBack = false
+            runCatching { tabFocus.requestFocus() }
+        }
     }
     // The tab bar only ever sits over a page at its top: taking focus sends the
     // page home, rather than leaving the bar floating over scrolled content.
@@ -584,18 +594,9 @@ private fun TvTopBar(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             listOf(TvDestination.HOME, TvDestination.EXPLORE, TvDestination.LIBRARY).forEach { tab ->
-                val interaction = remember { MutableInteractionSource() }
-                val focused by interaction.collectIsFocusedAsState()
-                LaunchedEffect(focused) {
-                    if (focused && destination != tab) {
-                        delay(140)
-                        onSelect(tab)
-                    }
-                }
                 TvTabPill(
                     label = tab.label,
                     selected = destination == tab,
-                    interactionSource = interaction,
                     onClick = { onSelect(tab) },
                     modifier = downToContent.then(if (destination == tab) Modifier.focusRequester(tabFocus) else Modifier),
                 )

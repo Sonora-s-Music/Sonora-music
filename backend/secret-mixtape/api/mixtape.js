@@ -1,7 +1,12 @@
 const crypto = require('node:crypto');
 
 const STORAGE_TIMEOUT_MS = 5000;
+const READ_TIMEOUT_MS = 2500;
+const FRESH_MS = 15000;
+const STALE_MS = 5 * 60000;
 const STORAGE_KEY = 'sonora:secret_mixtape:v1';
+let lastGood = null;
+let readInFlight = null;
 
 const DEFAULT_MIXTAPE = {
   title: 'Secret Mixtape 💌',
@@ -40,7 +45,7 @@ async function readStoredMixtape() {
 
   const res = await fetch(`${cfg.url}/get/${encodeURIComponent(STORAGE_KEY)}`, {
     headers: { Authorization: `Bearer ${cfg.token}` },
-    signal: AbortSignal.timeout(STORAGE_TIMEOUT_MS),
+    signal: AbortSignal.timeout(READ_TIMEOUT_MS),
   });
   if (!res.ok) {
     throw new Error(`Storage read failed (${res.status})`);
@@ -52,6 +57,34 @@ async function readStoredMixtape() {
     parsed = JSON.parse(parsed);
   }
   return parsed && typeof parsed === 'object' ? parsed : null;
+}
+
+async function publicMixtape() {
+  if (lastGood && Date.now() - lastGood.loadedAt < FRESH_MS) return lastGood;
+  if (readInFlight) return readInFlight;
+
+  const read = (async () => {
+    try {
+      const stored = await readStoredMixtape();
+      const hasStored = Array.isArray(stored?.tracks) && stored.tracks.length > 0;
+      const result = {
+        payload: hasStored ? stored : DEFAULT_MIXTAPE,
+        source: hasStored ? 'stored' : 'default',
+        loadedAt: Date.now(),
+      };
+      if (readInFlight === read) lastGood = result;
+      return lastGood || result;
+    } catch {
+      if (lastGood?.source === 'stored' && Date.now() - lastGood.loadedAt < STALE_MS) {
+        return { ...lastGood, source: 'stored-stale' };
+      }
+      return { payload: DEFAULT_MIXTAPE, source: 'fallback-error' };
+    } finally {
+      if (readInFlight === read) readInFlight = null;
+    }
+  })();
+  readInFlight = read;
+  return read;
 }
 
 async function writeStoredMixtape(payload) {
@@ -158,16 +191,9 @@ module.exports = async function handler(req, res) {
 
   if (req.method === 'GET') {
     res.setHeader('Cache-Control', 'no-store, max-age=0');
-    try {
-      const stored = await readStoredMixtape();
-      const hasStored = stored && Array.isArray(stored.tracks) && stored.tracks.length > 0;
-      const payload = hasStored ? stored : DEFAULT_MIXTAPE;
-      res.setHeader('X-Mixtape-Source', hasStored ? 'stored' : 'default');
-      res.status(200).json(payload);
-    } catch {
-      res.setHeader('X-Mixtape-Source', 'fallback-error');
-      res.status(200).json(DEFAULT_MIXTAPE);
-    }
+    const { payload, source } = await publicMixtape();
+    res.setHeader('X-Mixtape-Source', source);
+    res.status(200).json(payload);
     return;
   }
 
@@ -190,6 +216,8 @@ module.exports = async function handler(req, res) {
     }
     try {
       await writeStoredMixtape(cleaned);
+      lastGood = null;
+      readInFlight = null;
       res.status(200).json({ ok: true, mixtape: cleaned });
     } catch {
       res.status(503).json({ error: 'Storage could not save the mixtape. Check the Redis configuration and retry.' });

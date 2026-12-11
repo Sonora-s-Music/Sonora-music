@@ -91,6 +91,27 @@ class PlaylistPosterLayoutEngineTest {
     }
 
     @Test
+    fun blankDescriptionOccupiesNoSpaceInAnyStyle() {
+        val data = makeData(trackCount = 1, description = "  ")
+        for (style in PlaylistPosterStyle.entries) {
+            val plan = PlaylistPosterLayoutEngine.layout(
+                data = data,
+                config = PlaylistPosterConfig(
+                    style = style,
+                    visibility = PlaylistPosterContentVisibility(showDescription = true),
+                ),
+                selectedTracks = data.tracks,
+                hasValidQrUrl = false,
+                accurateDurationText = null,
+                metaTrackCountText = "1 Track",
+                ownerDisplayText = null,
+            )
+            assertNull("$style reserved space for a blank description", plan.descriptionRect)
+            assertNull("$style rendered a blank description", plan.descriptionText)
+        }
+    }
+
+    @Test
     fun emptyAndSingleTrackPlaylistsRenderCleanly() {
         val emptyData = makeData(trackCount = 0, description = null)
         val emptyPlan = PlaylistPosterLayoutEngine.layout(

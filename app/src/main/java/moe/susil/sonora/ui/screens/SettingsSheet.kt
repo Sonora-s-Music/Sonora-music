@@ -1287,6 +1287,7 @@ fun SettingsScreen(
                 SettingsRow(
                     icon = SfIcons.Font,
                     title = showPlayerActionLabelsTitle,
+                    subtitle = stringResource(R.string.show_player_action_labels_subtitle),
                     trailing = {
                         IosSwitch(
                             checked = showPlayerActionLabels,

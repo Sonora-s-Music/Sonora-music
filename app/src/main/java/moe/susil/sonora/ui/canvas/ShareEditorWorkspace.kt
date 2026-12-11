@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.selection.selectable
@@ -36,11 +37,12 @@ internal fun <Tab : Enum<Tab>> ShareEditorWorkspace(
     tabLabel: @Composable (Tab) -> String,
     modifier: Modifier = Modifier,
     dark: Boolean = false,
+    compactPortrait: Boolean = false,
     preview: @Composable (Modifier) -> Unit,
     controls: @Composable (Tab) -> Unit,
 ) {
     val tabStates = rememberSaveableStateHolder()
-    val settings: @Composable (Modifier) -> Unit = { paneModifier ->
+    val settings: @Composable (Modifier, Boolean) -> Unit = { paneModifier, fillHeight ->
         Column(modifier = paneModifier, verticalArrangement = Arrangement.spacedBy(8.dp)) {
             val colors = MaterialTheme.colorScheme
             val surface = if (dark) Color.White.copy(alpha = 0.09f) else colors.surfaceVariant
@@ -80,7 +82,7 @@ internal fun <Tab : Enum<Tab>> ShareEditorWorkspace(
                     }
                 }
             }
-            Box(Modifier.fillMaxWidth().weight(1f)) {
+            Box(Modifier.fillMaxWidth().weight(1f, fill = fillHeight)) {
                 tabStates.SaveableStateProvider(selected.name) { controls(selected) }
             }
         }
@@ -89,12 +91,18 @@ internal fun <Tab : Enum<Tab>> ShareEditorWorkspace(
         if (maxWidth >= 520.dp && (maxWidth >= 600.dp || maxWidth > maxHeight)) {
             Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
                 preview(Modifier.weight(1f).fillMaxHeight())
-                settings(Modifier.weight(1.12f).fillMaxHeight())
+                settings(Modifier.weight(1.12f).fillMaxHeight(), true)
+            }
+        } else if (compactPortrait) {
+            val previewHeight = minOf(maxHeight * 0.46f, 260.dp)
+            Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                preview(Modifier.fillMaxWidth().height(previewHeight))
+                settings(Modifier.fillMaxWidth().weight(1f, fill = false), false)
             }
         } else {
             Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 preview(Modifier.fillMaxWidth().weight(0.85f))
-                settings(Modifier.fillMaxWidth().weight(1.15f))
+                settings(Modifier.fillMaxWidth().weight(1.15f), true)
             }
         }
     }

@@ -36,6 +36,10 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.MoreHoriz
+import androidx.compose.material.icons.rounded.Pause
+import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.SkipNext
+import androidx.compose.material.icons.rounded.SkipPrevious
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -57,6 +61,7 @@ import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
@@ -331,7 +336,14 @@ internal fun TvTransport(
     lyricsAvailable: Boolean,
     lyricsOn: Boolean,
     upNextOpen: Boolean,
+    playButtonFocus: FocusRequester,
     scrubberFocus: FocusRequester,
+    canSkipPrevious: Boolean,
+    canSkipNext: Boolean,
+    canTogglePlay: Boolean,
+    onPrevious: () -> Unit,
+    onTogglePlay: () -> Unit,
+    onNext: () -> Unit,
     onScrub: (Long) -> Unit,
     onSelectOnScrubber: () -> Unit,
     onOpenUpNext: () -> Unit,
@@ -348,7 +360,7 @@ internal fun TvTransport(
             .drawBehind { drawRect(TransportScrim) }
             .padding(start = 45.dp, end = 45.dp, top = 77.dp, bottom = 24.dp),
     ) {
-        Row(verticalAlignment = Alignment.Bottom) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
             Column(modifier = Modifier.weight(1f)) {
                 Text(
                     text = song.title,
@@ -366,11 +378,41 @@ internal fun TvTransport(
                 )
                 TvQualityLine(showStats = showStats, modifier = Modifier.padding(top = 6.dp))
             }
-            Row(horizontalArrangement = Arrangement.spacedBy(11.dp)) {
+            val toScrubber = Modifier.focusProperties { down = scrubberFocus }
+            Row(
+                modifier = Modifier.padding(start = 14.dp),
+                horizontalArrangement = Arrangement.spacedBy(9.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                TvTransportButton(
+                    icon = Icons.Rounded.SkipPrevious,
+                    contentDescription = "Previous",
+                    enabled = canSkipPrevious,
+                    onClick = onPrevious,
+                    modifier = toScrubber,
+                )
+                TvTransportButton(
+                    icon = if (isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
+                    contentDescription = if (isPlaying) "Pause" else "Play",
+                    active = true,
+                    enabled = canTogglePlay,
+                    size = 46.dp,
+                    onClick = onTogglePlay,
+                    modifier = Modifier.focusRequester(playButtonFocus).then(toScrubber),
+                )
+                TvTransportButton(
+                    icon = Icons.Rounded.SkipNext,
+                    contentDescription = "Next",
+                    enabled = canSkipNext,
+                    onClick = onNext,
+                    modifier = toScrubber,
+                )
+                Spacer(Modifier.width(4.dp))
                 TvTransportButton(
                     icon = if (isLiked) SonoraIcons.StarFilled else SonoraIcons.Star,
                     contentDescription = if (isLiked) "Unfavorite" else "Favorite",
                     onClick = onToggleLike,
+                    modifier = toScrubber,
                 )
                 TvTransportButton(
                     icon = SonoraIcons.LyricsQuote,
@@ -378,17 +420,20 @@ internal fun TvTransport(
                     active = lyricsOn,
                     enabled = lyricsAvailable,
                     onClick = onToggleLyrics,
+                    modifier = toScrubber,
                 )
                 TvTransportButton(
                     icon = SonoraIcons.Queue,
                     contentDescription = "Up Next",
                     active = upNextOpen,
                     onClick = onToggleUpNext,
+                    modifier = toScrubber,
                 )
                 TvTransportButton(
                     icon = Icons.Rounded.MoreHoriz,
                     contentDescription = "More",
                     onClick = onMore,
+                    modifier = toScrubber,
                 )
             }
         }
@@ -400,6 +445,7 @@ internal fun TvTransport(
             isLoading = isLoading,
             scrubTarget = scrubTarget,
             focusRequester = scrubberFocus,
+            playButtonFocus = playButtonFocus.takeIf { canTogglePlay },
             onScrub = onScrub,
             onSelect = onSelectOnScrubber,
             onDown = onOpenUpNext,
@@ -423,6 +469,7 @@ private fun TvTransportButton(
     icon: ImageVector?,
     contentDescription: String,
     onClick: () -> Unit,
+    modifier: Modifier = Modifier,
     active: Boolean = false,
     enabled: Boolean = true,
     size: androidx.compose.ui.unit.Dp = 37.dp,
@@ -431,7 +478,7 @@ private fun TvTransportButton(
     val interaction = remember { MutableInteractionSource() }
     val focused by interaction.collectIsFocusedAsState()
     Box(
-        modifier = Modifier
+        modifier = modifier
             .size(size)
             .graphicsLayer { alpha = if (enabled) 1f else 0.4f }
             .tvLift(interaction, CircleShape, focusedScale = 1.1f, elevation = 10.dp)
@@ -475,6 +522,7 @@ private fun TvScrubber(
     isLoading: Boolean,
     scrubTarget: Long?,
     focusRequester: FocusRequester,
+    playButtonFocus: FocusRequester?,
     onScrub: (Long) -> Unit,
     onSelect: () -> Unit,
     onDown: () -> Unit,
@@ -493,6 +541,7 @@ private fun TvScrubber(
                 .fillMaxWidth()
                 .height(18.dp)
                 .focusRequester(focusRequester)
+                .focusProperties { if (playButtonFocus != null) up = playButtonFocus }
                 .onKeyEvent { event ->
                     if (event.type != KeyEventType.KeyDown) return@onKeyEvent false
                     when (event.nativeKeyEvent.keyCode) {
@@ -723,6 +772,7 @@ internal fun TvUpNext(
                     active = autoplay,
                     size = 32.dp,
                     onClick = onToggleAutoplay,
+                    modifier = if (upcoming.isEmpty()) Modifier.focusRequester(firstCardFocus) else Modifier,
                 )
             }
         }
@@ -731,10 +781,7 @@ internal fun TvUpNext(
                 text = if (autoplay) "Similar music will play when this song ends." else "Nothing is queued after this song.",
                 style = TvType.Callout,
                 color = TvGlass.TextSecondary,
-                modifier = Modifier
-                    .padding(vertical = 21.dp)
-                    .focusRequester(firstCardFocus)
-                    .focusable(),
+                modifier = Modifier.padding(vertical = 21.dp),
             )
         } else {
             val indexed = remember(upcoming) { upcoming.withIndex().toList() }

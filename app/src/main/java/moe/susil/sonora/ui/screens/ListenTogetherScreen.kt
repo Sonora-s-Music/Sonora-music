@@ -220,11 +220,10 @@ fun ListenTogetherScreen(
         failure = null
         val originatingSheet = sheet
         scope.launch {
-            val target = previewServer ?: ListenTogether.effectiveIdleServerBase()
             try {
-                val result = ListenTogether.previewParty(previewCode, target)
+                val result = ListenTogether.previewPartyWithServer(previewCode, previewServer)
                 if (sheet == originatingSheet) {
-                    result.onSuccess { sheet = PartySheet.Confirm(it, target) }
+                    result.onSuccess { (preview, target) -> sheet = PartySheet.Confirm(preview, target) }
                         .onFailure { failure = it.message }
                 }
             } finally {

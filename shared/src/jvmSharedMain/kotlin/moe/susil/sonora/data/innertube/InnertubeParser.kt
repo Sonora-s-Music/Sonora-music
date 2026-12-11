@@ -1232,21 +1232,30 @@ object InnertubeParser {
      * or inside `musicPlaylistEditHeaderRenderer` for an editable playlist.
      */
     fun parseDescription(root: JsonElement): String? {
+        val editHeader = collectRenderers(root, "musicPlaylistEditHeaderRenderer").firstOrNull()
+        val isEditablePlaylist = editHeader != null ||
+            collectRenderers(root, "musicEditablePlaylistDetailHeaderRenderer").isNotEmpty()
+
+        fun playlistDescriptionOrNull(text: String): String? {
+            val trimmed = text.trim()
+            // Editable YouTube Music playlists can return the field label as its value.
+            return trimmed.takeIf {
+                it.isNotEmpty() && (!isEditablePlaylist || !it.equals("Description", ignoreCase = true))
+            }
+        }
+
         val shelf = collectRenderers(root, "musicDescriptionShelfRenderer")
             .firstOrNull()?.o("description").runs()
-        if (shelf.isNotBlank()) return shelf
+        playlistDescriptionOrNull(shelf)?.let { return it }
         val onHeader = (HEADER_RENDERERS + "musicImmersiveHeaderRenderer")
             .firstNotNullOfOrNull { name ->
-                collectRenderers(root, name).firstOrNull()
-                    ?.o("description").runs().takeIf { it.isNotBlank() }
+                playlistDescriptionOrNull(
+                    collectRenderers(root, name).firstOrNull()?.o("description").runs(),
+                )
             }
         if (onHeader != null) return onHeader
-        return collectRenderers(root, "musicPlaylistEditHeaderRenderer")
-            .firstOrNull()
-            ?.let { edit ->
-                edit.o("editDescription").runs().ifBlank { edit.o("description").runs() }
-            }
-            ?.takeIf { it.isNotBlank() }
+        return playlistDescriptionOrNull(editHeader?.o("editDescription").runs())
+            ?: playlistDescriptionOrNull(editHeader?.o("description").runs())
     }
 
     /**

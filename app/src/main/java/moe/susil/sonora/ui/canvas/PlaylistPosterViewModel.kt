@@ -8,6 +8,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -16,7 +17,16 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import moe.susil.sonora.data.model.Song
+import moe.susil.sonora.data.DebugLog
 import moe.susil.sonora.data.settings.AppSettings
+
+internal sealed interface PlaylistPosterPreview {
+    val bitmap: Bitmap?
+
+    data class Loading(override val bitmap: Bitmap? = null) : PlaylistPosterPreview
+    data class Ready(override val bitmap: Bitmap) : PlaylistPosterPreview
+    data class Failed(override val bitmap: Bitmap?) : PlaylistPosterPreview
+}
 
 class PlaylistPosterViewModel(application: Application) : AndroidViewModel(application) {
 
@@ -28,8 +38,8 @@ class PlaylistPosterViewModel(application: Application) : AndroidViewModel(appli
     )
     val config: StateFlow<PlaylistPosterConfig> = _config.asStateFlow()
 
-    private val _previewBitmap = MutableStateFlow<Bitmap?>(null)
-    val previewBitmap: StateFlow<Bitmap?> = _previewBitmap.asStateFlow()
+    private val _preview = MutableStateFlow<PlaylistPosterPreview>(PlaylistPosterPreview.Loading())
+    internal val preview: StateFlow<PlaylistPosterPreview> = _preview.asStateFlow()
 
     private val _palette = MutableStateFlow(
         buildPosterPalette(
@@ -50,9 +60,6 @@ class PlaylistPosterViewModel(application: Application) : AndroidViewModel(appli
 
     private val _isLoadingArtwork = MutableStateFlow(false)
     val isLoadingArtwork: StateFlow<Boolean> = _isLoadingArtwork.asStateFlow()
-
-    private val _isRenderingPreview = MutableStateFlow(false)
-    val isRenderingPreview: StateFlow<Boolean> = _isRenderingPreview.asStateFlow()
 
     private val _isExporting = MutableStateFlow(false)
     val isExporting: StateFlow<Boolean> = _isExporting.asStateFlow()
@@ -83,6 +90,7 @@ class PlaylistPosterViewModel(application: Application) : AndroidViewModel(appli
         currentAppDarkTheme = appDarkTheme
 
         if (isNewPlaylist) {
+            _preview.value = PlaylistPosterPreview.Loading()
             _selectedTrackKeys.value = null
             _savedToGallery.value = false
             artworkCache = emptyMap()
@@ -171,6 +179,10 @@ class PlaylistPosterViewModel(application: Application) : AndroidViewModel(appli
         _savedToGallery.value = true
     }
 
+    fun retryPreview() {
+        schedulePreviewRender(debounceMs = 0L)
+    }
+
     suspend fun exportFullResolutionBitmap(): Bitmap? = exportMutex.withLock {
         val data = currentData ?: return@withLock null
         val cfg = _config.value
@@ -236,19 +248,20 @@ class PlaylistPosterViewModel(application: Application) : AndroidViewModel(appli
                 val tracksForArt = data.tracks.take(16)
                 val loaded = PlaylistArtworkLoader.loadArtworks(appContext, data.coverUrl, tracksForArt)
                 artworkCache = artworkCache + loaded
-                schedulePreviewRender(debounceMs = 0L)
             } finally {
                 _isLoadingArtwork.value = false
             }
+            schedulePreviewRender(debounceMs = 0L)
         }
     }
 
     private fun schedulePreviewRender(debounceMs: Long) {
         val data = currentData ?: return
         previewJob?.cancel()
+        val previous = _preview.value.bitmap
+        _preview.value = PlaylistPosterPreview.Loading(previous)
         previewJob = viewModelScope.launch {
             if (debounceMs > 0L) delay(debounceMs)
-            _isRenderingPreview.value = true
             try {
                 val cfg = _config.value
                 val tracks = resolveSelectedTracks(data, cfg)
@@ -256,7 +269,8 @@ class PlaylistPosterViewModel(application: Application) : AndroidViewModel(appli
                     val u = t.thumbnailUrl
                     !u.isNullOrBlank() && u !in artworkCache
                 }
-                if (missing.isNotEmpty()) {
+                // Render an initial preview while the artwork job fetches the same thumbnails.
+                if (missing.isNotEmpty() && !_isLoadingArtwork.value) {
                     val extra = PlaylistArtworkLoader.loadArtworks(appContext, null, missing.take(12))
                     artworkCache = artworkCache + extra
                 }
@@ -287,13 +301,13 @@ class PlaylistPosterViewModel(application: Application) : AndroidViewModel(appli
                     )
                 }
                 _maxFittingTracks.value = plan.maxFittingTracks.coerceAtLeast(1)
-                _previewBitmap.value = bmp
+                _preview.value = PlaylistPosterPreview.Ready(bmp)
             } catch (cancelled: CancellationException) {
                 throw cancelled
-            } catch (_: Throwable) {
-                // Keep previous preview intact if an unexpected transient error happens.
-            } finally {
-                _isRenderingPreview.value = false
+            } catch (error: Exception) {
+                ensureActive()
+                DebugLog.w("SonoraCanvas", "Could not render the playlist preview", error)
+                _preview.value = PlaylistPosterPreview.Failed(previous)
             }
         }
     }

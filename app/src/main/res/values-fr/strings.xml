@@ -1647,6 +1647,4 @@
     <string name="about_libraries_title">Open source et services</string>
     <string name="about_libraries_subtitle">Propulsé par Media3, FFmpeg, Oboe, libusb, NewPipeExtractor, Beat This!, Signalsmith Stretch, LRCLIB, Musixmatch, Last.fm et ListenBrainz.</string>
     <string name="show_player_action_labels">Afficher les libellés Paroles et File d’attente</string>
-    <string name="sources_race">Course des modules</string>
-    <string name="sources_race_subtitle">Interroge les modules compatibles en même temps pour les titres YouTube Music. Le premier résultat lisible est joué.</string>
 </resources>
