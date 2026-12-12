@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="pass_wordmark" translatable="false">SONORA</string>
+    <string name="pass_access">ALL ACCESS</string>
+    <string name="pass_step_one" translatable="false">01 / 02</string>
+    <string name="pass_step_two" translatable="false">02 / 02</string>
+    <string name="pass_step_description">Step %1$d of 2</string>
+    <string name="pass_claim_headline">Every listener has a story.</string>
+    <string name="pass_name_label">YOUR LISTENER NAME</string>
+    <string name="pass_name_placeholder">What should we call you?</string>
+    <string name="pass_name_help">This is how friends will see you on Listen Together. You can change it anytime in Settings.</string>
+    <string name="pass_claim">Claim my pass</string>
+    <string name="pass_edit_name">Back to listener name</string>
+    <string name="pass_granted">ACCESS GRANTED</string>
+    <string name="pass_welcome_prefix">You\'re in,</string>
+    <string name="pass_welcome_name">%1$s.</string>
+    <string name="pass_welcome_fallback">You\'re in.</string>
+    <string name="pass_welcome_subtitle">Your music. Your world. Your Sonora.</string>
+    <string name="pass_creator_label">A NOTE FROM THE CREATOR</string>
+    <string name="pass_creator_note">I built Sonora for the songs you never get tired of, the memories they hold, and the moments in between.\n\nGlad you\'re here.</string>
+    <string name="pass_start">Start listening</string>
+    <string name="pass_optional">Connecting is completely optional.</string>
+</resources>

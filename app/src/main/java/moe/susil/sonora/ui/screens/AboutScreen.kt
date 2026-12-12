@@ -58,7 +58,6 @@ import androidx.compose.material.icons.rounded.DownloadDone
 import androidx.compose.material.icons.rounded.Drafts
 import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
-import androidx.compose.material.icons.rounded.MailOutline
 import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.SystemUpdate
 import androidx.compose.material3.ButtonDefaults
@@ -102,10 +101,9 @@ import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
-import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
@@ -131,9 +129,9 @@ private const val ISSUES_URL = "https://github.com/susil0311/Sonora-music/issues
 private const val LICENSE_URL = "https://github.com/susil0311/Sonora-music/blob/main/LICENSE"
 private const val TELEGRAM_URL = "https://t.me/mikey3op"
 private const val INSTAGRAM_URL = "https://www.instagram.com/susil.archive_"
-private const val MIXTAPE_REVEAL_DELAY_MS = 650L
+private const val MIXTAPE_REVEAL_DELAY_MS = 1_000L
 private const val ENVELOPE_OPEN_MS = 180
-private const val AVATAR_TAP_TARGET = 3
+private const val AVATAR_TAP_TARGET = 2
 
 private enum class UpdateCheckStatus { IDLE, CHECKING, UP_TO_DATE, ERROR }
 
@@ -640,9 +638,9 @@ private fun DeveloperProfileSheet(
         if (preloadRequested) SecretMixtapeRepository.preload()
     }
 
-    LaunchedEffect(avatarTapCount, envelopeOpening, reduceMotion) {
-        if (envelopeOpening || avatarTapCount >= AVATAR_TAP_TARGET) {
-            if (!reduceMotion) delay(if (envelopeOpening) ENVELOPE_OPEN_MS.toLong() else MIXTAPE_REVEAL_DELAY_MS)
+    LaunchedEffect(envelopeOpening) {
+        if (envelopeOpening) {
+            delay(MIXTAPE_REVEAL_DELAY_MS)
             snapshotFlow {
                 sheetState.currentValue == SheetValue.Expanded || sheetState.targetValue != SheetValue.Expanded
             }.first { it }
@@ -688,10 +686,12 @@ private fun DeveloperProfileSheet(
                         }
                     },
                     onRevealMixtape = {
-                        if (mixtapeOpen || envelopeOpening || sheetState.targetValue != SheetValue.Expanded) false
+                        if (mixtapeOpen || envelopeOpening || avatarTapCount < AVATAR_TAP_TARGET ||
+                            sheetState.targetValue != SheetValue.Expanded
+                        ) false
                         else {
                             preloadRequested = true
-                            if (reduceMotion) revealMixtape() else envelopeOpening = true
+                            envelopeOpening = true
                             true
                         }
                     },
@@ -711,7 +711,6 @@ private fun DeveloperProfileContent(
 ) {
     val uriHandler = LocalUriHandler.current
     val haptics = rememberHaptics()
-    val revealLabel = stringResource(R.string.about_avatar_reveal_mixtape)
     val tapScale = remember { Animatable(1f) }
     val grooveProgress by animateFloatAsState(
         targetValue = avatarTapCount.toFloat(),
@@ -759,15 +758,8 @@ private fun DeveloperProfileContent(
                         onClickLabel = stringResource(R.string.about_avatar_action),
                     ) {
                         onSpin()
-                        haptics.play(
-                            when (avatarTapCount) {
-                                0 -> Haptic.Tap
-                                1 -> Haptic.Select
-                                else -> Haptic.Slam
-                            },
-                        )
-                    }
-                    .semantics { customActions = listOf(CustomAccessibilityAction(revealLabel, onRevealMixtape)) },
+                        haptics.play(if (avatarTapCount == 0) Haptic.Tap else Haptic.Select)
+                    },
                 contentAlignment = Alignment.Center,
             ) {
                 Canvas(Modifier.fillMaxSize().graphicsLayer {
@@ -775,7 +767,7 @@ private fun DeveloperProfileContent(
                 }) {
                     drawCircle(Color(0xFF21151B), radius = 62.dp.toPx())
                     repeat(AVATAR_TAP_TARGET) { index ->
-                        val radius = (49 + index * 5).dp.toPx()
+                        val radius = (50 + index * 8).dp.toPx()
                         val grooveFill = (grooveProgress - index).coerceIn(0f, 1f)
                         val width = 2.dp.toPx()
                         drawCircle(Color(0xFF6E4956), radius = radius, style = Stroke(width))
@@ -826,29 +818,33 @@ private fun DeveloperProfileContent(
                     }
                 }
             }
-            MixtapeEnvelope(
-                opening = envelopeOpening,
-                reduceMotion = reduceMotion,
-                onClick = { if (onRevealMixtape()) haptics.play(Haptic.Select) },
+            androidx.compose.animation.AnimatedVisibility(
+                visible = avatarTapCount >= AVATAR_TAP_TARGET,
                 modifier = Modifier.align(Alignment.BottomEnd).padding(bottom = 4.dp),
-            )
+                enter = if (reduceMotion) EnterTransition.None else fadeIn() + scaleIn(),
+                exit = ExitTransition.None,
+            ) {
+                MixtapeEnvelope(
+                    opening = envelopeOpening,
+                    reduceMotion = reduceMotion,
+                    onClick = { if (onRevealMixtape()) haptics.play(Haptic.Slam) },
+                )
+            }
         }
 
-        val hint = when (avatarTapCount) {
-            1 -> R.string.about_avatar_hint_first
-            2 -> R.string.about_avatar_hint_second
-            3 -> R.string.about_avatar_hint_third
-            else -> null
+        val hint = when {
+            envelopeOpening -> R.string.about_avatar_hint_third
+            avatarTapCount == AVATAR_TAP_TARGET -> R.string.about_avatar_tap_card
+            avatarTapCount == 1 -> R.string.about_avatar_hint_first
+            else -> R.string.about_avatar_mixtape_hint
         }
-        if (hint != null) {
-            Text(
-                text = stringResource(hint),
-                style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Medium),
-                color = Color(0xFFFFB7C4),
-                textAlign = TextAlign.Center,
-                modifier = Modifier.padding(top = 8.dp).semantics { liveRegion = LiveRegionMode.Polite },
-            )
-        }
+        Text(
+            text = stringResource(hint),
+            style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Medium),
+            color = Color(0xFFFFB7C4),
+            textAlign = TextAlign.Center,
+            modifier = Modifier.padding(top = 8.dp).semantics { liveRegion = LiveRegionMode.Polite },
+        )
 
         Text(
             text = stringResource(R.string.about_developer_name),
@@ -952,11 +948,11 @@ private fun MixtapeEnvelope(
             contentColor = Color(0xFF642538),
         ) {
             Box(contentAlignment = Alignment.Center) {
-                Icon(
-                    imageVector = if (opening) Icons.Rounded.Drafts else Icons.Rounded.MailOutline,
-                    contentDescription = null,
-                    modifier = Modifier.size(24.dp),
-                )
+                if (opening) {
+                    Icon(Icons.Rounded.Drafts, contentDescription = null, modifier = Modifier.size(24.dp))
+                } else {
+                    Text("💌", fontSize = 23.sp, maxLines = 1, modifier = Modifier.clearAndSetSemantics {})
+                }
             }
         }
     }

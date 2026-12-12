@@ -1636,6 +1636,7 @@
     <string name="about_avatar_subtitle">Behind the music, there\'s a developer. ❤️</string>
     <string name="about_avatar_hint_first">Curious? Cute. Tap me again. 😉</string>
     <string name="about_avatar_hint_second">One more tap. I have a secret for you. ❤️</string>
+    <string name="about_avatar_tap_card">Tap the card to open it.</string>
     <string name="about_avatar_hint_third">Unlocked. Don\'t tell anyone. 💌</string>
     <string name="secret_mixtape_eyebrow">Side A · Featured Opener</string>
     <string name="secret_mixtape_track_tag">Track 01</string>

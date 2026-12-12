@@ -21,10 +21,8 @@ import androidx.core.content.ContextCompat
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.EnterExitState
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.MutableTransitionState
-import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.fadeIn
@@ -393,7 +391,6 @@ import moe.susil.sonora.ui.screens.MoodGenrePlaylistsScreen
 import moe.susil.sonora.ui.screens.SearchScreen
 import moe.susil.sonora.data.settings.SongSort
 import moe.susil.sonora.ui.onboarding.OnboardingScreen
-import moe.susil.sonora.ui.launch.SonoraLaunchSplash
 import moe.susil.sonora.ui.onboarding.rememberOnboardingReduceMotion
 import moe.susil.sonora.ui.onboarding.rememberOnboardingWelcomeCueController
 import moe.susil.sonora.ui.replay.ReplayScreen
@@ -454,7 +451,6 @@ class MainActivity : AppCompatActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
-        SonoraLaunchSplash.install(this, restoring = savedInstanceState != null)
         // Before the composition, so a cold launch from a widget's artwork has
         // the request already standing by the time SonoraApp first reads it.
         PlayerDeepLink.consume(intent)
@@ -6069,29 +6065,31 @@ private fun SonoraApp(
         }
 
         // ---- Welcome (once; under the sign-in WebView it can open) ----
-        // There from the first frame, so no way in; on the way out it drops
-        // like a dismissed sheet onto the app it was standing in front of.
         val reduceOnboardingMotion = rememberOnboardingReduceMotion()
         val onboardingCue = rememberOnboardingWelcomeCueController()
+        var onboardingSignInAccepted by rememberSaveable { mutableStateOf(false) }
         LaunchedEffect(onboardingVisible, player.isPlaying, onboardingCue) {
             if (!onboardingVisible && player.isPlaying) onboardingCue.stop()
         }
         AnimatedVisibility(
             visibleState = onboardingShown,
             enter = EnterTransition.None,
-            exit = if (reduceOnboardingMotion) ExitTransition.None else slideOutVertically(
-                tween<IntOffset>(durationMillis = 560, easing = OnboardingDismissEasing),
-            ) { it },
+            exit = if (reduceOnboardingMotion) ExitTransition.None else fadeOut(tween(230)),
         ) {
             OnboardingScreen(
                 signedIn = signedIn,
+                signInActive = webSession == WebSessionMode.SIGN_IN,
+                signInAccepted = onboardingSignInAccepted,
                 initialName = remember {
                     ListenTogether.nickname().ifBlank { account?.name.orEmpty() }
                 },
                 reduceMotion = reduceOnboardingMotion,
                 cue = onboardingCue,
                 onNameChosen = ListenTogether::setNickname,
-                onSignIn = { webSession = WebSessionMode.SIGN_IN },
+                onSignIn = {
+                    onboardingSignInAccepted = false
+                    webSession = WebSessionMode.SIGN_IN
+                },
                 onFinish = AppSettings::setOnboardingComplete,
             )
         }
@@ -6176,7 +6174,8 @@ private fun SonoraApp(
                                     webSession = null
                                     if (mode == WebSessionMode.SIGN_IN) {
                                         navigator.clear()
-                                        selectedTab = TAB_LIBRARY
+                                        if (onboardingVisible) onboardingSignInAccepted = true
+                                        else selectedTab = TAB_LIBRARY
                                     }
                                 } else {
                                     captureFailed = true
@@ -6774,7 +6773,6 @@ private fun SonoraApp(
 private val explainedDownloadExclusions = java.util.Collections.synchronizedSet(mutableSetOf<String>())
 
 /** UIKit's sheet curve: leaves at once, settles long — a sheet let go of, not pushed. */
-private val OnboardingDismissEasing = CubicBezierEasing(0.32f, 0.72f, 0f, 1f)
 
 private fun tween(durationMillis: Int) =
     androidx.compose.animation.core.tween<Float>(durationMillis)

@@ -15,6 +15,7 @@ import kotlinx.coroutines.launch
 internal const val ONBOARDING_WELCOME_CUE_ASSET = "onboarding_welcome_cue.mp3"
 internal const val WELCOME_CUE_TARGET_VOLUME = 0.28f
 private const val WELCOME_CUE_FADE_IN_MILLIS = 120L
+private const val WELCOME_CUE_FADE_OUT_MILLIS = 240L
 private const val WELCOME_CUE_FADE_STEPS = 8
 
 internal data class WelcomeCueEnvironment(
@@ -100,6 +101,11 @@ internal class OnboardingWelcomeCueController(
     private var prepared = false
     private var startWhenPrepared: ((MediaPlayer) -> Unit)? = null
     private var triggered = false
+    private var fadingOut = false
+    private var volume = 0f
+
+    val isPlaying: Boolean
+        get() = runCatching { activePlayer?.isPlaying == true }.getOrDefault(false)
 
     fun prepare(alreadyPlayed: Boolean) {
         if (triggered || alreadyPlayed || activePlayer != null) return
@@ -165,6 +171,7 @@ internal class OnboardingWelcomeCueController(
             return
         }
         triggered = true
+        volume = firstLevel
         onMarkPlayed()
         playJob = scope.launch {
             val stepDelay = WELCOME_CUE_FADE_IN_MILLIS / WELCOME_CUE_FADE_STEPS
@@ -172,8 +179,31 @@ internal class OnboardingWelcomeCueController(
                 delay(stepDelay)
                 if (!isActive || activePlayer !== player) break
                 val level = WELCOME_CUE_TARGET_VOLUME * (step.toFloat() / WELCOME_CUE_FADE_STEPS)
-                runCatching { player.setVolume(level, level) }
+                runCatching { player.setVolume(level, level) }.onSuccess { volume = level }
             }
+        }
+    }
+
+    fun fadeOutAndStop() {
+        val player = activePlayer ?: return
+        if (fadingOut) return
+        if (!triggered) {
+            stop()
+            return
+        }
+
+        fadingOut = true
+        playJob?.cancel()
+        val startVolume = volume
+        playJob = scope.launch {
+            val stepDelay = WELCOME_CUE_FADE_OUT_MILLIS / WELCOME_CUE_FADE_STEPS
+            for (step in 1..WELCOME_CUE_FADE_STEPS) {
+                delay(stepDelay)
+                if (!isActive || activePlayer !== player) return@launch
+                val level = startVolume * (1f - step.toFloat() / WELCOME_CUE_FADE_STEPS)
+                if (runCatching { player.setVolume(level, level) }.isFailure) break
+            }
+            releasePlayer(player)
         }
     }
 
@@ -188,6 +218,8 @@ internal class OnboardingWelcomeCueController(
         activePlayer = null
         prepared = false
         startWhenPrepared = null
+        fadingOut = false
+        volume = 0f
         runCatching { player.release() }
     }
 }
