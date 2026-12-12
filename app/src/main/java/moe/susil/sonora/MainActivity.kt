@@ -393,7 +393,9 @@ import moe.susil.sonora.ui.screens.MoodGenrePlaylistsScreen
 import moe.susil.sonora.ui.screens.SearchScreen
 import moe.susil.sonora.data.settings.SongSort
 import moe.susil.sonora.ui.onboarding.OnboardingScreen
+import moe.susil.sonora.ui.launch.SonoraLaunchSplash
 import moe.susil.sonora.ui.onboarding.rememberOnboardingReduceMotion
+import moe.susil.sonora.ui.onboarding.rememberOnboardingWelcomeCueController
 import moe.susil.sonora.ui.replay.ReplayScreen
 import moe.susil.sonora.ui.replay.cards
 import moe.susil.sonora.ui.replay.ReplayShareSheet
@@ -452,6 +454,7 @@ class MainActivity : AppCompatActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+        SonoraLaunchSplash.install(this, restoring = savedInstanceState != null)
         // Before the composition, so a cold launch from a widget's artwork has
         // the request already standing by the time SonoraApp first reads it.
         PlayerDeepLink.consume(intent)
@@ -6069,6 +6072,10 @@ private fun SonoraApp(
         // There from the first frame, so no way in; on the way out it drops
         // like a dismissed sheet onto the app it was standing in front of.
         val reduceOnboardingMotion = rememberOnboardingReduceMotion()
+        val onboardingCue = rememberOnboardingWelcomeCueController()
+        LaunchedEffect(onboardingVisible, player.isPlaying, onboardingCue) {
+            if (!onboardingVisible && player.isPlaying) onboardingCue.stop()
+        }
         AnimatedVisibility(
             visibleState = onboardingShown,
             enter = EnterTransition.None,
@@ -6082,6 +6089,7 @@ private fun SonoraApp(
                     ListenTogether.nickname().ifBlank { account?.name.orEmpty() }
                 },
                 reduceMotion = reduceOnboardingMotion,
+                cue = onboardingCue,
                 onNameChosen = ListenTogether::setNickname,
                 onSignIn = { webSession = WebSessionMode.SIGN_IN },
                 onFinish = AppSettings::setOnboardingComplete,

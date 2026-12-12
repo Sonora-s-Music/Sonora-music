@@ -193,6 +193,7 @@
     <string name="queue">Queue</string>
     <string name="source_unrecognised">Sonora could not tell what that link is</string>
     <string name="source_already_added">Already added as %1$s</string>
+    <string name="source_save_failed">Couldn\'t save this add-on. Try again.</string>
     <string name="source_setup_required">Tap to finish setting up</string>
     <string name="source_skipped_by_quality">Not used on %1$s · quality is set to %2$s</string>
     <string name="source_unreachable">Can’t reach it right now · %1$s</string>
@@ -1349,6 +1350,9 @@
     <string name="spotify_import_language_hint" translatable="false">e.g. Punjabi, Marathi, Korean…</string>
     <string name="spotify_library_subtitle">Your Spotify playlists</string>
     <string name="onboarding_title">Make Sonora yours</string>
+    <string name="onboarding_boarding_pass">Sonora boarding pass</string>
+    <string name="onboarding_passenger_name">Passenger name</string>
+    <string name="onboarding_boarding_next">Next</string>
     <string name="onboarding_step_progress">Step %1$d of %2$d</string>
     <string name="onboarding_name_prompt">What should we call you?</string>
     <string name="onboarding_name_hint">Your name</string>

@@ -116,6 +116,7 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Brush
@@ -1016,10 +1017,11 @@ fun DetailScreen(
                             activeTint = palette.accent,
                             searchPlayingStyle = true,
                         )
-                        if (position < matches.lastIndex && !isPlaylist) {
+                        if (position < matches.lastIndex) {
                             HorizontalDivider(
                                 modifier = Modifier.padding(
                                     start = if (numbered) NUMBERED_ROW_DIVIDER_INSET else ROW_DIVIDER_INSET,
+                                    end = if (isPlaylist) PlaylistScrollbarWidth else 0.dp,
                                 ),
                                 thickness = 0.5.dp,
                                 color = palette.divider,
@@ -1167,7 +1169,7 @@ fun DetailScreen(
 
 /**
  * Artwork, release information and playback actions at the top of a detail page.
- * Framed playlists place their cover beside the title when there is room.
+ * Playlists lead with a centered cover, their title, and playback actions.
  */
 @Composable
 private fun ReleaseHeader(
@@ -1328,61 +1330,30 @@ private fun ReleaseHeader(
             }
         }
     }
-    val identity: @Composable (Modifier, Boolean) -> Unit = { modifier, centered ->
+    Column(
+        modifier = Modifier.fillMaxWidth()
+            .padding(
+                top = when {
+                    bleed -> 0.dp
+                    isPlaylist -> 12.dp
+                    else -> topBarContentPadding()
+                },
+                bottom = 18.dp,
+            ),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        artwork(if (isPlaylist) sleeveSize.coerceAtMost(264.dp) else sleeveSize)
+        Spacer(Modifier.height(if (isPlaylist) 16.dp else 20.dp))
         ReleaseIdentity(
             title = page.title,
             credit = credit,
             meta = meta,
             palette = palette,
-            centered = centered,
             onCreditClick = artist?.let { track ->
                 track.artistId?.let { id -> onArtistClick?.let { open -> { open(id, track.artist) } } }
             },
-            modifier = modifier,
+            modifier = Modifier.widthIn(max = 540.dp).padding(horizontal = HEADER_GUTTER),
         )
-    }
-    Column(
-        modifier = Modifier.fillMaxWidth()
-            .padding(
-                top = if (bleed || isPlaylist) 0.dp else topBarContentPadding(),
-                bottom = if (isPlaylist) 10.dp else 18.dp,
-            ),
-        horizontalAlignment = Alignment.CenterHorizontally,
-    ) {
-        BoxWithConstraints(
-            modifier = Modifier.fillMaxWidth(),
-            contentAlignment = Alignment.Center,
-        ) {
-            if (isPlaylist && !bleed && maxWidth >= 340.dp && LocalDensity.current.fontScale <= 1.3f) {
-                val cardShape = RoundedCornerShape(22.dp)
-                Row(
-                    modifier = Modifier.widthIn(max = 540.dp).fillMaxWidth()
-                        .padding(horizontal = PAGE_GUTTER)
-                        .clip(cardShape)
-                        .background(
-                            Brush.horizontalGradient(
-                                listOf(
-                                    palette.elevated.copy(alpha = 0.92f),
-                                    palette.background.copy(alpha = 0.56f),
-                                ),
-                            ),
-                        )
-                        .border(1.dp, palette.onBackground.copy(alpha = 0.08f), cardShape)
-                        .padding(12.dp),
-                    horizontalArrangement = Arrangement.spacedBy(14.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    artwork(sleeveSize.coerceAtMost(104.dp))
-                    identity(Modifier.weight(1f), false)
-                }
-            } else {
-                Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    artwork(sleeveSize)
-                    Spacer(Modifier.height(if (isPlaylist) 14.dp else 20.dp))
-                    identity(Modifier.padding(horizontal = HEADER_GUTTER), true)
-                }
-            }
-        }
 
         if (songs.isNotEmpty()) {
             // Only where YouTube said the release can be saved and the caller
@@ -1398,14 +1369,30 @@ private fun ReleaseHeader(
                 horizontalArrangement = Arrangement.spacedBy(if (isPlaylist) 10.dp else RELEASE_ACTION_GAP),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                if (isPlaylist || onDevice) {
-                    // Keep both ways to start a playlist labelled, including on device.
+                if (isPlaylist) {
+                    CircleIconButton(
+                        icon = SonoraIcons.Shuffle,
+                        contentDescription = stringResource(R.string.shuffle),
+                        onClick = onShuffle,
+                        haptic = Haptic.Resume,
+                        size = RELEASE_SIDE_BUTTON,
+                    )
                     ActionPill(
                         icon = SonoraIcons.Play,
                         label = stringResource(R.string.play),
                         onClick = onPlay,
                         filled = true,
-                        compact = isPlaylist,
+                        fillColor = lerp(Color.White, palette.accent, 0.28f),
+                        compact = true,
+                        size = RELEASE_SIDE_BUTTON,
+                        modifier = Modifier.weight(1f),
+                    )
+                } else if (onDevice) {
+                    ActionPill(
+                        icon = SonoraIcons.Play,
+                        label = stringResource(R.string.play),
+                        onClick = onPlay,
+                        filled = true,
                         size = RELEASE_SIDE_BUTTON,
                         modifier = Modifier.weight(1f),
                     )
@@ -1414,7 +1401,6 @@ private fun ReleaseHeader(
                         label = stringResource(R.string.shuffle),
                         onClick = onShuffle,
                         filled = false,
-                        compact = isPlaylist,
                         size = RELEASE_SIDE_BUTTON,
                         modifier = Modifier.weight(1f),
                     )
@@ -1557,46 +1543,32 @@ private fun ReleaseIdentity(
     credit: String,
     meta: String,
     palette: ArtworkPalette,
-    centered: Boolean,
     onCreditClick: (() -> Unit)?,
     modifier: Modifier = Modifier,
 ) {
-    val textAlign = if (centered) TextAlign.Center else TextAlign.Start
     Column(
         modifier = modifier,
-        horizontalAlignment = if (centered) Alignment.CenterHorizontally else Alignment.Start,
+        horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         Text(
             text = title,
-            style = if (centered) {
-                MaterialTheme.typography.headlineMedium.copy(lineBreak = LineBreak.Heading)
-            } else {
-                MaterialTheme.typography.headlineSmall.copy(
-                    fontWeight = FontWeight.SemiBold,
-                    lineHeight = 29.sp,
-                    lineBreak = LineBreak.Heading,
-                )
-            },
+            style = MaterialTheme.typography.headlineMedium.copy(lineBreak = LineBreak.Heading),
             color = palette.onBackground,
-            textAlign = textAlign,
-            maxLines = if (centered) 2 else 3,
+            textAlign = TextAlign.Center,
+            maxLines = 2,
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier.semantics { heading() },
         )
         if (credit.isNotBlank()) {
-            Spacer(Modifier.height(if (centered) 2.dp else 4.dp))
+            Spacer(Modifier.height(2.dp))
             Text(
                 text = credit,
-                style = if (centered) {
-                    MaterialTheme.typography.titleLarge.copy(
-                        fontWeight = FontWeight.Normal,
-                        fontSize = 19.sp,
-                    )
-                } else {
-                    MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium)
-                },
-                color = if (centered) palette.onBackgroundVariant else palette.onBackground.copy(alpha = 0.86f),
-                textAlign = textAlign,
+                style = MaterialTheme.typography.titleLarge.copy(
+                    fontWeight = FontWeight.Normal,
+                    fontSize = 19.sp,
+                ),
+                color = palette.onBackgroundVariant,
+                textAlign = TextAlign.Center,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
                 modifier = if (onCreditClick == null) Modifier else Modifier
@@ -1604,13 +1576,13 @@ private fun ReleaseIdentity(
             )
         }
         if (meta.isNotBlank()) {
-            Spacer(Modifier.height(if (centered || credit.isBlank()) 4.dp else 3.dp))
+            Spacer(Modifier.height(4.dp))
             Text(
                 text = meta,
                 style = MaterialTheme.typography.labelMedium,
                 color = palette.onBackgroundVariant,
-                textAlign = textAlign,
-                maxLines = if (centered) 1 else 2,
+                textAlign = TextAlign.Center,
+                maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
         }
@@ -1631,9 +1603,10 @@ private fun PlaylistDescriptionBlock(
     Spacer(Modifier.height(8.dp))
     Column(
         modifier = Modifier
+            .widthIn(max = 540.dp)
             .fillMaxWidth()
             .padding(horizontal = HEADER_GUTTER),
-        horizontalAlignment = Alignment.CenterHorizontally,
+        horizontalAlignment = Alignment.Start,
     ) {
         if (description != null) {
             Text(
@@ -1643,8 +1616,8 @@ private fun PlaylistDescriptionBlock(
                     lineHeight = 20.sp,
                 ),
                 color = palette.onBackgroundVariant.copy(alpha = 0.92f),
-                textAlign = TextAlign.Center,
-                maxLines = if (expanded) Int.MAX_VALUE else 2,
+                textAlign = TextAlign.Start,
+                maxLines = if (expanded) Int.MAX_VALUE else 3,
                 overflow = TextOverflow.Ellipsis,
                 onTextLayout = { result -> if (!expanded) clipped = result.hasVisualOverflow },
                 modifier = Modifier
@@ -2475,6 +2448,7 @@ private fun ActionPill(
     modifier: Modifier = Modifier,
     size: Dp = 50.dp,
     compact: Boolean = false,
+    fillColor: Color = Color.White,
 ) {
     // Resume rather than a flat tap: both start a queue, and the rising pair
     // says so.
@@ -2497,7 +2471,7 @@ private fun ActionPill(
             .clip(CircleShape)
             .then(
                 if (filled) {
-                    Modifier.background(Color.White)
+                    Modifier.background(fillColor)
                 } else {
                     Modifier
                         .background(Color.White.copy(alpha = LIGHT_FILL_ALPHA), CircleShape)

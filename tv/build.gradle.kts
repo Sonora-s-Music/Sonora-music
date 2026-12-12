@@ -52,11 +52,6 @@ val listenTogetherServer: String = (
         ?: "https://sonora-listen-together.onrender.com"
     ).trim().trimEnd('/')
 
-val listenTogetherSecondaryServer: String = (
-    localProps.getProperty("LISTEN_TOGETHER_SECONDARY_SERVER")
-        ?: System.getenv("LISTEN_TOGETHER_SECONDARY_SERVER")
-    ).orEmpty().trim().trimEnd('/')
-
 val secretMixtapeUrl: String = (
     localProps.getProperty("SECRET_MIXTAPE_URL")?.trim()?.takeIf { it.isNotEmpty() }
         ?: System.getenv("SECRET_MIXTAPE_URL")?.trim()?.takeIf { it.isNotEmpty() }
@@ -114,11 +109,6 @@ android {
             "String",
             "LISTEN_TOGETHER_SERVER",
             "\"${listenTogetherServer.replace("\\", "\\\\").replace("\"", "\\\"")}\"",
-        )
-        buildConfigField(
-            "String",
-            "LISTEN_TOGETHER_SECONDARY_SERVER",
-            "\"${listenTogetherSecondaryServer.replace("\\", "\\\\").replace("\"", "\\\"")}\"",
         )
         // TV has no addons; AddonAuth only reaches the compiler through the
         // shared phone sources, so it gets no server.

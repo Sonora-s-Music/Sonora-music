@@ -176,4 +176,9 @@ object Http {
     fun evictConnections() {
         client.connectionPool.evictAll()
     }
+
+    /** Closing pooled TLS sockets can perform I/O, including on Android. */
+    fun evictConnectionsInBackground() {
+        transportClient.dispatcher.executorService.execute { evictConnections() }
+    }
 }

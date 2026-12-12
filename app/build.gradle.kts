@@ -50,11 +50,6 @@ val listenTogetherServer: String = (
         ?: "https://sonora-listen-together.onrender.com"
     ).trimEnd('/')
 
-val listenTogetherSecondaryServer: String = (
-    localProps.getProperty("LISTEN_TOGETHER_SECONDARY_SERVER")
-        ?: System.getenv("LISTEN_TOGETHER_SECONDARY_SERVER")
-    ).orEmpty().trim().trimEnd('/')
-
 /*
  * The service that checks this app's hardware key attestation and issues addon
  * tokens. See AddonAuth. Overridable for a staging deployment. A fork that
@@ -113,11 +108,6 @@ android {
             "String",
             "LISTEN_TOGETHER_SERVER",
             "\"${listenTogetherServer.replace("\\", "\\\\").replace("\"", "\\\"")}\"",
-        )
-        buildConfigField(
-            "String",
-            "LISTEN_TOGETHER_SECONDARY_SERVER",
-            "\"${listenTogetherSecondaryServer.replace("\\", "\\\\").replace("\"", "\\\"")}\"",
         )
         buildConfigField(
             "String",

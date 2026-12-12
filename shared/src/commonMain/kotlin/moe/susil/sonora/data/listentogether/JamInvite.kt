@@ -10,8 +10,7 @@ package moe.susil.sonora.data.listentogether
 object JamInvite {
 
     const val ORIGIN = "https://sonora-listen-together.onrender.com"
-    const val VERCEL_ORIGIN = "https://sonora-listen-together.vercel.app"
-    private val invitePrefixes = listOf("$ORIGIN/invite/", "$VERCEL_ORIGIN/invite/")
+    private const val INVITE_PREFIX = "$ORIGIN/invite/"
 
     /** How many characters a party code carries. */
     const val CODE_LENGTH = 6
@@ -19,9 +18,9 @@ object JamInvite {
     /** The normalized party code, for the public invite URL shape only. */
     fun parse(value: String?): String? {
         val text = value?.trim() ?: return null
-        val prefix = invitePrefixes.firstOrNull { text.startsWith(it, ignoreCase = true) } ?: return null
+        if (!text.startsWith(INVITE_PREFIX, ignoreCase = true)) return null
         // Not removePrefix: it is case-sensitive, and the check above is not.
-        val code = text.substring(prefix.length).substringBefore('?').substringBefore('#')
+        val code = text.substring(INVITE_PREFIX.length).substringBefore('?').substringBefore('#')
         if (code.length != CODE_LENGTH || !code.all(Char::isLetterOrDigit)) return null
         return code.uppercase()
     }

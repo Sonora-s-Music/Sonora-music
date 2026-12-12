@@ -1157,6 +1157,7 @@ internal fun SourceEditorAlert(
     val connected = stringResource(R.string.connected)
     val unreadable = stringResource(R.string.source_unrecognised)
     val alreadyAdded = stringResource(R.string.source_already_added)
+    val saveFailed = stringResource(R.string.source_save_failed)
 
     /**
      * Identify what is at the URL, then say so.
@@ -1221,8 +1222,14 @@ internal fun SourceEditorAlert(
             // that was true before and is why Test was never mandatory — while
             // a URL nothing can be made of is not.
             if (thenSave) {
-                if (isNew) SourceRegistry.add(found) else SourceRegistry.update(found)
-                onSaved()
+                runCatching {
+                    if (isNew) SourceRegistry.add(found) else SourceRegistry.update(found)
+                }.onSuccess {
+                    onSaved()
+                }.onFailure {
+                    statusIsGood = false
+                    status = saveFailed
+                }
             }
         }
     }

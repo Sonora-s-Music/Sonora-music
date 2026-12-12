@@ -1110,7 +1110,7 @@ object AppSettings {
             .putString(KEY_PROXY_USERNAME, normalized.username)
             .apply()
         ProxyRouter.setGlobal(normalized)
-        if (previous != normalized) Http.evictConnections()
+        if (previous != normalized) Http.evictConnectionsInBackground()
     }
 
     /** Clears the app-wide proxy. Per-source overrides are left alone. */

@@ -360,16 +360,19 @@ fun ListenTogetherScreen(
                     maxMembers = maxMembers,
                     onMaxMembersChange = { maxMembers = it.coerceIn(2, 10) },
                     busy = busy,
-                    enabled = signedIn && ListenTogether.hasServer,
+                    enabled = signedIn,
                     error = failure,
                     onCreate = {
                         busy = true
                         failure = null
                         scope.launch {
-                            failure = ListenTogether.createParty(nickname, maxMembers)
-                                .exceptionOrNull()?.message
-                            busy = false
-                            if (failure == null) showInviteAfterCreate()
+                            val created = try {
+                                ListenTogether.createParty(nickname, maxMembers)
+                            } finally {
+                                busy = false
+                            }
+                            created.onFailure { failure = it.message }
+                            if (created.isSuccess) showInviteAfterCreate()
                         }
                     },
                 )
@@ -386,7 +389,7 @@ fun ListenTogetherScreen(
                         failure = null
                     },
                     busy = busy,
-                    enabled = signedIn && ListenTogether.hasServer,
+                    enabled = signedIn,
                     error = failure,
                     onSubmit = { openPartyPreview(codeInput, null) },
                 )
@@ -409,7 +412,7 @@ fun ListenTogetherScreen(
                         busy = true
                         failure = null
                         scope.launch {
-                            val problem = when (
+                            val problem = try { when (
                                 val switched = ListenTogether.switchPartyWithRecovery(
                                     open.server,
                                     open.preview.code,
@@ -419,9 +422,8 @@ fun ListenTogetherScreen(
                                 is ListenTogether.SwitchPartyResult.Success -> null
                                 is ListenTogether.SwitchPartyResult.TargetFailedRecovered -> switched.targetError
                                 is ListenTogether.SwitchPartyResult.TargetFailedNoParty -> switched.targetError
-                            }
+                            } } finally { busy = false }
                             failure = problem
-                            busy = false
                             if (problem == null) {
                                 codeInput = ""
                                 sheet = null
@@ -472,15 +474,15 @@ fun ListenTogetherScreen(
         if (!state.inParty) {
             PartyLanding(
                 avatarUrl = ListenTogether.myAvatarUrl(),
-                enabled = signedIn && ListenTogether.hasServer && !busy,
+                enabled = !busy,
                 // The last attempt's message does not belong on the next one.
                 onCreate = {
                     failure = null
-                    sheet = PartySheet.Create
+                    if (signedIn) sheet = PartySheet.Create else onSignIn()
                 },
                 onJoin = {
                     failure = null
-                    sheet = PartySheet.JoinCode
+                    if (signedIn) sheet = PartySheet.JoinCode else onSignIn()
                 },
             )
         } else {

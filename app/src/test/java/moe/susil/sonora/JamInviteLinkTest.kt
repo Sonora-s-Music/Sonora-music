@@ -19,13 +19,8 @@ import org.junit.Test
 
 class JamInviteLinkTest {
     @Test
-    fun `Vercel invite reaches the Render room by default`() {
-        val invite = JamInviteLink.parseInvite("https://sonora-listen-together.vercel.app/invite/ab12cd")
-        assertEquals("AB12CD", invite?.code)
-        assertEquals(JamInviteLink.ORIGIN, invite?.serverUrl)
-        val browserFallback = "sonora://party/AB12CD?server=https%3A%2F%2Fsonora-listen-together.vercel.app"
-        assertEquals(JamInviteLink.ORIGIN, JamInviteLink.parseInvite(browserFallback)?.serverUrl)
-        assertNull(JamInviteLink.parse("https://sonora-listen-together.vercel.app.evil.example/invite/AB12CD"))
+    fun `retired alternate origin is no longer an official invite`() {
+        assertNull(JamInviteLink.parse("https://sonora-listen-together.vercel.app/invite/ab12cd"))
     }
 
 

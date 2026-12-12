@@ -139,7 +139,7 @@
             android:exported="true"
             android:launchMode="singleTask"
             android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden"
-            android:theme="@style/Theme.Sonora">
+            android:theme="@style/Theme.Sonora.Launch">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <!--
@@ -232,16 +232,6 @@
                 <data
                     android:scheme="https"
                     android:host="sonora-listen-together.onrender.com"
-                    android:pathPattern="/invite/......" />
-            </intent-filter>
-
-            <intent-filter android:autoVerify="true">
-                <action android:name="android.intent.action.VIEW" />
-                <category android:name="android.intent.category.DEFAULT" />
-                <category android:name="android.intent.category.BROWSABLE" />
-                <data
-                    android:scheme="https"
-                    android:host="sonora-listen-together.vercel.app"
                     android:pathPattern="/invite/......" />
             </intent-filter>
 

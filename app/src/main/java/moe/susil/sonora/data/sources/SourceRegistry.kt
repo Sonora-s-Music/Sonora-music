@@ -518,7 +518,6 @@ object SourceRegistry {
     }
 
     private fun publish(next: List<SourceConfig>, persist: Boolean = true) {
-        configs.value = next
         val proxyRoutes = next
             .filter { it.kind.isUserAdded && it.baseUrl.isNotBlank() }
             .mapNotNull { config ->
@@ -531,7 +530,7 @@ object SourceRegistry {
                     )
                 }
             }
-        if (ProxyRouter.setSourceRoutes(proxyRoutes)) Http.evictConnections()
+        if (ProxyRouter.setSourceRoutes(proxyRoutes)) Http.evictConnectionsInBackground()
         // Rebuilt against the previous map so that an untouched source keeps
         // the instance it already had, rather than being replaced by an
         // identical-but-cold one every time an unrelated row is toggled.
@@ -557,6 +556,7 @@ object SourceRegistry {
                 .putString(KEY_SOURCES, json.encodeToString(ListSerializer(SourceConfig.serializer()), next))
                 .apply()
         }
+        configs.value = next
     }
 
     /**
@@ -655,7 +655,14 @@ object SourceRegistry {
      * old address, which is precisely the state the user is in the middle of
      * correcting.
      */
-    suspend fun probeCandidate(config: SourceConfig): SourceHealth = build(config).health()
+    suspend fun probeCandidate(config: SourceConfig): SourceHealth {
+        val candidate = build(config)
+        return try {
+            candidate.health()
+        } finally {
+            if (candidate is AddonSource) candidate.release()
+        }
+    }
 
     private fun build(config: SourceConfig): MusicSource = when (config.kind) {
         SourceKind.ADDON -> AddonSource(config)
