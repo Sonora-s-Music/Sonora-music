@@ -10,7 +10,7 @@ import moe.susil.sonora.auth.WebSessionMode
  * page to capture a session from. Everything past the session itself is the
  * phone's [MainViewModel.onWebSession].
  */
-fun MainViewModel.onSignedIn(cookie: String, onComplete: (Boolean) -> Unit = {}) {
+internal suspend fun MainViewModel.onSignedIn(cookie: String, isCurrent: () -> Boolean): Boolean {
     val session = CapturedSession(
         cookie = cookie.trim(),
         pageId = null,
@@ -20,7 +20,7 @@ fun MainViewModel.onSignedIn(cookie: String, onComplete: (Boolean) -> Unit = {})
         clientVersion = null,
         loggedIn = true,
     )
-    onWebSession(session, WebSessionMode.SIGN_IN, onComplete)
+    return onWebSession(session, WebSessionMode.SIGN_IN, isCurrent)
 }
 
 /**

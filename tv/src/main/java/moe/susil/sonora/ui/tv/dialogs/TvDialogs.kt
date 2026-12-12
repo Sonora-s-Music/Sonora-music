@@ -58,6 +58,7 @@ import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -81,6 +82,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import moe.susil.sonora.BuildConfig
+import moe.susil.sonora.auth.CapturedSession
 import moe.susil.sonora.auth.GoogleAccountSession
 import moe.susil.sonora.auth.WebSessionMode
 import moe.susil.sonora.auth.YouTubeProfile
@@ -1029,17 +1031,32 @@ private fun TvPinDialog(
 @Composable
 private fun TvPhoneSignIn(viewModel: MainViewModel, onBack: () -> Unit) {
     var url by remember { mutableStateOf<String?>(null) }
+    var accepting by remember { mutableStateOf(true) }
+    var pendingCookie by remember { mutableStateOf<String?>(null) }
+    val cancel = {
+        accepting = false
+        onBack()
+    }
     val scope = rememberCoroutineScope()
     DisposableEffect(Unit) {
         scope.launch {
             TvAuthServer.start { cookie ->
-                scope.launch(Dispatchers.Main) { viewModel.onSignedIn(cookie) }
+                scope.launch(Dispatchers.Main) {
+                    if (accepting && pendingCookie == null) pendingCookie = cookie
+                }
             }?.let { (port, ip) -> url = "http://$ip:$port/" }
         }
-        onDispose { TvAuthServer.stop() }
+        onDispose {
+            accepting = false
+            TvAuthServer.stop()
+        }
+    }
+    LaunchedEffect(pendingCookie) {
+        val cookie = pendingCookie ?: return@LaunchedEffect
+        if (!viewModel.onSignedIn(cookie) { accepting } && accepting) pendingCookie = null
     }
 
-    TvDialog(title = "Sign In with Your Phone", width = 576.dp, onDismissRequest = onBack) {
+    TvDialog(title = "Sign In with Your Phone", width = 576.dp, onDismissRequest = cancel) {
         Row(
             horizontalArrangement = Arrangement.spacedBy(29.dp),
             verticalAlignment = Alignment.CenterVertically,
@@ -1061,7 +1078,7 @@ private fun TvPhoneSignIn(viewModel: MainViewModel, onBack: () -> Unit) {
             }
         }
         Spacer(modifier = Modifier.height(24.dp))
-        TvDialogButton(text = "Back", onClick = onBack, initialFocus = true, modifier = Modifier.width(256.dp))
+        TvDialogButton(text = "Back", onClick = cancel, initialFocus = true, modifier = Modifier.width(256.dp))
     }
 }
 
@@ -1085,6 +1102,25 @@ private fun TvStep(number: Int, text: String) {
 @Composable
 private fun TvGoogleSignIn(viewModel: MainViewModel, onBack: () -> Unit, onSignedIn: () -> Unit) {
     var capture by remember { mutableIntStateOf(0) }
+    var accepting by remember { mutableStateOf(true) }
+    var pendingSession by remember { mutableStateOf<CapturedSession?>(null) }
+    val signedIn by rememberUpdatedState(onSignedIn)
+    val cancel = {
+        accepting = false
+        onBack()
+    }
+    DisposableEffect(Unit) { onDispose { accepting = false } }
+    LaunchedEffect(pendingSession) {
+        val session = pendingSession ?: return@LaunchedEffect
+        val success = viewModel.onWebSession(session, WebSessionMode.SIGN_IN) { accepting }
+        if (!accepting) return@LaunchedEffect
+        if (success) {
+            accepting = false
+            signedIn()
+        } else {
+            pendingSession = null
+        }
+    }
     // Google's page owns the D-pad while one of its fields has focus, so Up can't
     // be counted on to reach the buttons above it. Back does: the first press
     // comes up to Done / Cancel, a second leaves sign-in.
@@ -1092,7 +1128,7 @@ private fun TvGoogleSignIn(viewModel: MainViewModel, onBack: () -> Unit, onSigne
     var headerHasFocus by remember { mutableStateOf(false) }
     Dialog(
         onDismissRequest = {
-            if (headerHasFocus) onBack() else runCatching { doneFocus.requestFocus() }
+            if (headerHasFocus) cancel() else runCatching { doneFocus.requestFocus() }
         },
         properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false),
     ) {
@@ -1120,9 +1156,14 @@ private fun TvGoogleSignIn(viewModel: MainViewModel, onBack: () -> Unit, onSigne
                         color = TvGlass.TextTertiary,
                     )
                 }
-                TvButton(text = "Cancel", onClick = onBack)
+                TvButton(text = "Cancel", onClick = cancel)
                 Spacer(modifier = Modifier.width(10.dp))
-                TvButton(text = "Done", isPrimary = true, onClick = { capture++ }, modifier = Modifier.focusRequester(doneFocus))
+                TvButton(
+                    text = "Done",
+                    isPrimary = true,
+                    onClick = { if (accepting && pendingSession == null) capture++ },
+                    modifier = Modifier.focusRequester(doneFocus),
+                )
             }
             Box(
                 modifier = Modifier
@@ -1133,11 +1174,9 @@ private fun TvGoogleSignIn(viewModel: MainViewModel, onBack: () -> Unit, onSigne
                     mode = WebSessionMode.SIGN_IN,
                     configureWebView = ::configureTvSignInWebView,
                     captureRequest = capture,
-                    onPageReady = { ready -> if (ready) capture++ },
+                    onPageReady = { ready -> if (ready && accepting && pendingSession == null) capture++ },
                     onCaptured = { session ->
-                        viewModel.onWebSession(session, WebSessionMode.SIGN_IN) { success ->
-                            if (success) onSignedIn()
-                        }
+                        if (accepting && pendingSession == null) pendingSession = session
                     },
                 )
             }
