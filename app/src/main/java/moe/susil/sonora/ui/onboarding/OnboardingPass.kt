@@ -67,6 +67,7 @@ import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ClipOp
 import androidx.compose.ui.graphics.Path
@@ -158,6 +159,10 @@ internal fun FirstTrackTicket(
     val density = LocalDensity.current
     val shift = with(density) { 20.dp.roundToPx() }
     val spec = trackTransition(reduceMotion, shift)
+    // TRACK 02 ends on the creator row, so it needs ~10dp less before the perforation.
+    val bottomPadding by animateDpAsState(
+        if (welcomed) 10.dp else 20.dp, if (reduceMotion) snap() else tween(350), label = "ticketBottomPadding",
+    )
     Column(Modifier.fillMaxWidth()) {
         Column(
             Modifier.fillMaxWidth()
@@ -166,7 +171,7 @@ internal fun FirstTrackTicket(
                     ambientColor = Color(0x33000000), spotColor = Color(0x40000000),
                 )
                 .clip(TicketShape).background(OnboardingColors.Paper).paperGrain()
-                .padding(start = 24.dp, end = 24.dp, top = 22.dp, bottom = 20.dp),
+                .padding(start = 24.dp, end = 24.dp, top = 22.dp, bottom = bottomPadding),
         ) {
             TicketHeader(welcomed, reduceMotion)
             Spacer(Modifier.height(if (welcomed) 16.dp else 16.dp))
@@ -233,7 +238,7 @@ private fun TicketHeader(welcome: Boolean, reduceMotion: Boolean) {
                     append(stringResource(R.string.pass_wordmark))
                     withStyle(SpanStyle(color = OnboardingColors.Cherry)) { append(".") }
                 },
-                style = OnboardingType.ui(23, FontWeight.ExtraBold, 26, (-0.5).sp),
+                style = OnboardingType.ui(24, FontWeight.ExtraBold, 27, (-0.5).sp),
                 color = OnboardingColors.Ink, maxLines = 1,
             )
             Text(
@@ -642,13 +647,19 @@ private fun OnboardingPrimaryButton(
         if (enabled && pressed) 0.98f else 1f,
         if (reduceMotion) snap() else tween(if (pressed) 90 else 140), label = "passPress",
     )
-    val fill by animateColorAsState(
-        when {
-            !active -> OnboardingColors.DisabledFill
-            pressed -> OnboardingColors.DeepCherry
-            else -> OnboardingColors.Cherry
-        },
-        if (reduceMotion) snap() else tween(210), label = "passButtonFill",
+    val fillSpec = if (reduceMotion) snap<Color>() else tween<Color>(210)
+    // Subtle tonal gradient (top-left lighter, bottom-right deeper); flat when disabled or pressed.
+    val fillTop by animateColorAsState(
+        when { !active -> OnboardingColors.DisabledFill; pressed -> Color(0xFF7F2238); else -> Color(0xFFA1324D) },
+        fillSpec, label = "passFillTop",
+    )
+    val fillMid by animateColorAsState(
+        when { !active -> OnboardingColors.DisabledFill; pressed -> OnboardingColors.DeepCherry; else -> OnboardingColors.Cherry },
+        fillSpec, label = "passFillMid",
+    )
+    val fillEnd by animateColorAsState(
+        when { !active -> OnboardingColors.DisabledFill; pressed -> Color(0xFF681A2E); else -> Color(0xFF822039) },
+        fillSpec, label = "passFillEnd",
     )
     val ink by animateColorAsState(
         if (active) OnboardingColors.ButtonText else OnboardingColors.DisabledText,
@@ -668,7 +679,7 @@ private fun OnboardingPrimaryButton(
     Row(
         Modifier.fillMaxWidth().heightIn(min = 56.dp)
             .graphicsLayer { scaleX = scale; scaleY = scale }
-            .clip(ButtonShape).background(fill)
+            .clip(ButtonShape).background(Brush.linearGradient(listOf(fillTop, fillMid, fillEnd)))
             .clickable(
                 enabled = enabled && !loading, interactionSource = interactions,
                 indication = androidx.compose.material3.ripple(), role = Role.Button, onClick = onClick,
