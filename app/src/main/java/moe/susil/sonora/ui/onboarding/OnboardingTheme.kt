@@ -37,18 +37,19 @@ internal object OnboardingColors {
     val Perforation = Color(0xFFC6B0B2)
 
     // Atmosphere
-    val MidnightPlum = Color(0xFF170D26)
-    val DeepCherryBg = Color(0xFF420D25)
-    val Burgundy = Color(0xFF641C36)
-    val MidnightPurple = Color(0xFF241033)
-    val WarmAmber = Color(0xFF63351F)
-    val DarkRaspberry = Color(0xFF4D123C)
-    val WineBlack = Color(0xFF200B17)
+    val BlackCherry = Color(0xFF240B1B)
+    val DeepViolet = Color(0xFF24103D)
+    val Raspberry = Color(0xFF701D40)
+    val MidnightBlue = Color(0xFF15152D)
+    val WarmCopper = Color(0xFF79422D)
+    val DarkPlum = Color(0xFF3B1638)
+    val NearBlackPurple = Color(0xFF170D26)
 }
 
 internal object OnboardingType {
-    /** Fraunces SemiBold 600 (soft, no wonk), instanced to static files to keep the APK small. */
+    /** Fraunces Medium 500 / SemiBold 600 (soft, no wonk), instanced to static files to keep the APK small. */
     val Display = FontFamily(
+        Font(R.font.pass_fraunces_medium, FontWeight.Medium, FontStyle.Normal),
         Font(R.font.pass_fraunces_semibold, FontWeight.SemiBold, FontStyle.Normal),
         Font(R.font.pass_fraunces_semibold_italic, FontWeight.SemiBold, FontStyle.Italic),
     )
@@ -62,8 +63,13 @@ internal object OnboardingType {
         Font(R.font.pass_space_mono, FontWeight.Bold),
     )
 
-    fun display(size: Int, lineHeight: Int, italic: Boolean = false) = TextStyle(
-        fontFamily = Display, fontWeight = FontWeight.SemiBold,
+    fun display(
+        size: Int,
+        lineHeight: Int,
+        italic: Boolean = false,
+        weight: FontWeight = if (italic) FontWeight.SemiBold else FontWeight.Medium,
+    ) = TextStyle(
+        fontFamily = Display, fontWeight = weight,
         fontStyle = if (italic) FontStyle.Italic else FontStyle.Normal,
         fontSize = size.sp, lineHeight = lineHeight.sp,
     )
