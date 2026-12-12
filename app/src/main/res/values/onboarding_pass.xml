@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="pass_wordmark" translatable="false">sonora</string>
+    <string name="pass_wordmark" translatable="false">Sonora</string>
     <string name="pass_access">THE ALL-ACCESS PASS</string>
     <string name="pass_track_word" translatable="false">TRACK</string>
     <string name="pass_track_one" translatable="false">01</string>
@@ -22,7 +22,7 @@
     <string name="pass_welcome_subtitle">Let the good music begin.</string>
     <string name="pass_creator_label">FROM THE CREATOR</string>
     <string name="pass_creator_note_lead">I built Sonora for the songs you keep coming back to and the memories they carry.</string>
-    <string name="pass_creator_note_close">Glad you\'re here.</string>
+    <string name="pass_creator_note_close">I\'m glad you\'re here.</string>
     <string name="pass_creator_role">Creator of Sonora</string>
     <string name="pass_start">Start listening</string>
     <string name="pass_optional">You can connect later.</string>
