@@ -1333,9 +1333,9 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
      * Drops [song] from the playlist page it is being read on, and takes the
      * row out from under the reader rather than waiting for a re-fetch.
      */
-    fun removeFromPlaylist(browseId: String, song: Song) {
-        val setVideoId = song.setVideoId ?: return
-        if (!requireSignIn()) return
+    fun removeFromPlaylist(browseId: String, song: Song, result: (Boolean) -> Unit = {}) {
+        val setVideoId = song.setVideoId ?: return result(false)
+        if (!requireSignIn()) return result(false)
         val playlistId = browseId.removePrefix("VL")
         viewModelScope.launch {
             YtMusicRepository.removeFromPlaylist(
@@ -1356,8 +1356,9 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                             )
                         }
                     }
+                    result(true)
                 },
-                onFailure = {},
+                onFailure = { result(false) },
             )
         }
     }
@@ -1379,8 +1380,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
      * than after a re-fetch. A response that named no id still adds the row;
      * it just can't offer to take it back out yet.
      */
-    fun addSuggestedSong(browseId: String, song: Song) {
-        if (!requireSignIn()) return
+    fun addSuggestedSong(browseId: String, song: Song, result: (Boolean) -> Unit = {}) {
+        if (!requireSignIn()) return result(false)
         val playlistId = browseId.removePrefix("VL")
         viewModelScope.launch {
             YtMusicRepository.addToPlaylist(playlistId, listOf(song.videoId)).fold(
@@ -1397,8 +1398,9 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                         }
                     }
                     appendToOpenPlaylist(browseId, song, added[song.videoId])
+                    result(true)
                 },
-                onFailure = {},
+                onFailure = { result(false) },
             )
         }
     }
@@ -3166,6 +3168,49 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     private fun reloadRemoteDetail(browseId: String) {
         if (_detailStack.value.any { page -> page.browseId == browseId }) {
             reloadLocalDetail(browseId)
+        }
+    }
+
+    fun retryDetail(id: String) {
+        val stack = _detailStack.value
+        val page = stack.lastOrNull()?.takeIf { it.browseId == id && it.songs is UiState.Error } ?: return
+        // Replace the failed entry synchronously so retry does not add a second back step.
+        _detailStack.value = stack.dropLast(1)
+        openDetail(id, page.title, page.subtitle, page.thumbnailUrl, page.type)
+    }
+
+    fun refreshSuggestions(id: String, result: (Boolean) -> Unit) {
+        val listener = listenerKey()
+        viewModelScope.launch {
+            val response = YtMusicRepository.browseSongs(id).getOrNull()
+            if (response == null || listener != listenerKey()) return@launch result(false)
+            _detailStack.value = _detailStack.value.map { page ->
+                if (page.browseId == id) page.copy(suggestedSongs = response.suggested) else page
+            }
+            result(true)
+        }
+    }
+
+    /** Resolve displayed occurrences to the editor’s canonical IDs before removing anything. */
+    fun removeReleaseRows(id: String, original: List<Song>, indices: Set<Int>, result: (Boolean) -> Unit) {
+        if (indices.isEmpty() || indices.any { it !in original.indices }) return result(false)
+        val listener = listenerKey()
+        loadPlaylistEntries(id) { loaded ->
+            val entries = loaded.getOrNull() ?: return@loadPlaylistEntries result(false)
+            if (listener != listenerKey()) return@loadPlaylistEntries result(false)
+            val remove = if (id.startsWith("local:")) {
+                if (entries.size != original.size || original.indices.any {
+                        entries[it].videoId != original[it].videoId || entries[it].localUri != original[it].localUri
+                    }) return@loadPlaylistEntries result(false)
+                indices.mapTo(hashSetOf()) { it.toString() }
+            } else {
+                val ids = indices.mapNotNull { original[it].setVideoId }.toSet()
+                if (ids.size != indices.size || entries.any { it.setVideoId == null } ||
+                    entries.count { it.setVideoId?.let(ids::contains) == true } != ids.size
+                ) return@loadPlaylistEntries result(false)
+                ids
+            }
+            savePlaylistEdits(id, entries, entries.filterNot { it.setVideoId?.let(remove::contains) == true }, result)
         }
     }
 

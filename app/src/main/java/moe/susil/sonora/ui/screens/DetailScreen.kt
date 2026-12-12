@@ -13,6 +13,16 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.material.icons.rounded.Pause
+import androidx.compose.material3.Checkbox
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarDuration
+import androidx.compose.material3.SnackbarResult
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.ui.platform.LocalContext
+import moe.susil.sonora.download.Downloads
+import moe.susil.sonora.playback.AudioCache
+import moe.susil.sonora.data.model.isUnresolvedSpotify
 import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -31,6 +41,7 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -225,7 +236,7 @@ private const val SLEEVE_FRACTION = 0.76f
 /** ...and of its height, so a landscape window still shows the title under it. */
 private const val SLEEVE_MAX_HEIGHT = 0.5f
 
-private val SLEEVE_SHAPE = RoundedCornerShape(12.dp)
+private val SLEEVE_SHAPE = RoundedCornerShape(22.dp)
 private val SLEEVE_SHADOW = 18.dp
 
 /**
@@ -336,7 +347,8 @@ fun DetailScreen(
     onPlay: (List<Song>) -> Unit,
     onSectionItemClick: (ShelfItem) -> Unit,
     onArtistClick: (String, String) -> Unit,
-    onAddSuggested: (Song) -> Unit,
+    onAddSuggested: (Song, (Boolean) -> Unit) -> Unit,
+    actions: ReleaseActions,
     contentPadding: PaddingValues,
     modifier: Modifier = Modifier,
     listState: LazyListState = rememberLazyListState(),
@@ -400,8 +412,22 @@ fun DetailScreen(
     // A folder keeps its own sort — the one its top bar menu sets — rather
     // than the per-page one a release takes.
     val folderSort = folder?.sort
-    val songs = remember(rawSongs, songSort, folderSort) {
-        if (folderSort != null) rawSongs.sortedForLibrary(folderSort) else rawSongs.sortedForDetail(songSort)
+    val context = LocalContext.current
+    val prefs = remember(context) { context.getSharedPreferences("release_controls", android.content.Context.MODE_PRIVATE) }
+    val id = page.browseId
+    val isRelease = folder == null && (page.type == BrowseType.ALBUM ||
+        (page.type == BrowseType.PLAYLIST && deviceFolderIcon(id) == null &&
+            !LocalGroups.isDirectory(id) && !LocalGroups.isArtist(id)))
+    var order by remember(id, songSort) {
+        mutableStateOf(if (isRelease) ExtraOrder.entries.firstOrNull {
+            it.name == prefs.getString("order:$id:${songSort.name}", null)
+        } ?: ExtraOrder.NORMAL else ExtraOrder.NORMAL)
+    }
+    var customArt by remember(id) { mutableStateOf(prefs.getString("art:$id", null)) }
+    val artPage = remember(page, customArt) { customArt?.let { page.copy(thumbnailUrl = it) } ?: page }
+    val reduced by AppSettings.reduceAnimation.collectAsStateWithLifecycle()
+    val songs = remember(rawSongs, songSort, folderSort, order) {
+        if (folderSort != null) rawSongs.sortedForLibrary(folderSort) else rawSongs.sortedForDetail(songSort).extraOrder(order)
     }
     // What a numbered row shows regardless of [songSort] — an album's track
     // numbers are the sleeve's own and must not relabel themselves to match
@@ -410,7 +436,7 @@ fun DetailScreen(
     // missing must not renumber the rest.
     val originalTrackNumbers = remember(rawSongs) {
         val byTag = rawSongs.useTrackTags()
-        rawSongs.withIndex().associate { (i, s) -> s.videoId to ((if (byTag) s.trackNumber else null) ?: (i + 1)) }
+        rawSongs.mapIndexed { i, song -> (if (byTag) song.trackNumber else null) ?: (i + 1) }
     }
     val isArtist = page.type == BrowseType.ARTIST
     val isPlaylist = page.type == BrowseType.PLAYLIST &&
@@ -465,7 +491,7 @@ fun DetailScreen(
         }
     }
     val palette = rememberArtworkPalette(
-        imageUrl = appleArt?.heroUrl ?: page.thumbnailUrl,
+        imageUrl = appleArt?.heroUrl ?: artPage.thumbnailUrl,
         keyColors = appleArt?.keyColors(),
     )
 
@@ -490,18 +516,55 @@ fun DetailScreen(
     // Each surviving row still knows where it sat in the full running order, so
     // an album's track numbers stay the album's rather than becoming positions
     // in the filtered list.
-    val matches = remember(songs, query) { songs.matching(query) }
-    // What a tap plays: the filtered set of tracks currently standing in the
-    // list. When no filter is active, matches contains the full running order
-    // and plays the complete release/playlist from the tapped position.
-    val queue = remember(matches) { matches.map { it.value } }
-    val suggested = remember(page.suggestedSongs, query) {
-        page.suggestedSongs.matching(query).map { it.value }
+    var filter by rememberSaveable(id) { mutableStateOf(ReleaseFilter.ALL) }
+    val saved by Downloads.saved.collectAsStateWithLifecycle()
+    val duplicates = remember(rawSongs) { if (isRelease) releaseDuplicates(rawSongs) else emptySet() }
+    val originalPositions = remember(rawSongs, songs) {
+        if (!isArtist) releasePositions(rawSongs, songs) else songs.indices.toList()
     }
-
-    // A device folder's tab and Downloads selection. The selection answers
-    // Back before the search does: it is registered after it, so it is asked
-    // first while it is on.
+    val notices = remember(id) { SnackbarHostState() }
+    val releaseScope = rememberCoroutineScope()
+    val selection = remember(id, rawSongs, query, filter) { ReleaseSelection() }
+    BackHandler(enabled = selection.active) { selection.clear() }
+    val cacheRevision by AudioCache.contentsChanged.collectAsStateWithLifecycle()
+    var cached by remember(id) { mutableStateOf(emptySet<String>()) }
+    LaunchedEffect(filter, cacheRevision, id) {
+        if (filter == ReleaseFilter.CACHED) {
+            cached = try {
+                AudioCache.cachedSongs().filter { it.complete }.mapTo(hashSetOf()) { it.song.videoId }
+            } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (_: Exception) { emptySet() }
+        }
+    }
+    val filtered = remember(songs, query) { songs.matching(query) }
+    val matches = when (filter) {
+        ReleaseFilter.ALL -> filtered
+        ReleaseFilter.DOWNLOADED -> filtered.filter { it.value.videoId in saved }
+        ReleaseFilter.CACHED -> filtered.filter { it.value.videoId in cached }
+        ReleaseFilter.LIKED -> filtered.filter { actions.liked(it.value) }
+        ReleaseFilter.DUPLICATES -> filtered.filter { (it.value.localUri ?: it.value.videoId) in duplicates }
+        ReleaseFilter.UNAVAILABLE -> filtered.filter { it.value.isUnresolvedSpotify }
+    }
+    val queue = remember(matches) { matches.map { it.value } }
+    val shownPositions = remember(matches, originalPositions) { matches.map { originalPositions[it.index] } }
+    val playable = remember(queue) { queue.filterNot { it.isUnresolvedSpotify } }
+    val showingAll = songSort == SongSort.DEFAULT && query.isBlank() && filter == ReleaseFilter.ALL && order == ExtraOrder.NORMAL
+    val canToggle = showingAll && currentSong?.playbackSourceId == id &&
+        playable.any { it.videoId == currentSong?.videoId }
+    val primaryAction: () -> Unit = { if (canToggle) actions.toggle() else onPlay(playable) }
+    val reset: () -> Unit = {
+        filter = ReleaseFilter.ALL
+        query = ""
+        closeSearch()
+    }
+    var dismissed by remember(id) { mutableStateOf(emptySet<String>()) }
+    var adding by remember(id) { mutableStateOf(emptySet<String>()) }
+    var refreshingSuggestions by remember(id) { mutableStateOf(false) }
+    val suggested = remember(page.suggestedSongs, rawSongs, query, dismissed) {
+        val known = rawSongs.mapTo(hashSetOf()) { it.videoId }
+        page.suggestedSongs.matching(query).map { it.value }.filter {
+            it.videoId !in dismissed && known.add(it.videoId)
+        }
+    }
     val folderState = folder?.state
     val folderGroups = if (folder != null && folderState != null) {
         rememberLocalFolderGroups(page.browseId, folder, folderState.tab, rawSongs, query)
@@ -578,6 +641,11 @@ fun DetailScreen(
             // bars at either end of the screen are already fading into.
             val pageColor = if (isArtist) palette.wash else palette.background
             BoxWithConstraints(Modifier.fillMaxSize().background(pageColor)) {
+            if (isRelease) Box(Modifier.fillMaxSize().background(
+                androidx.compose.ui.graphics.Brush.verticalGradient(
+                    listOf(palette.accent.copy(alpha = 0.12f), Color.Transparent, Color.Transparent)
+                )
+            ))
                 // Measured rather than read off the window. The player runs
                 // full-screen at every window size, so this page's own width in
                 // landscape is the *whole* window. Straight off that width, the ratio hands back
@@ -616,21 +684,26 @@ fun DetailScreen(
                     modifier = Modifier.fillMaxSize(),
                     // The artist photo runs edge-to-edge up under the glass bar;
                     // a release header clears the bar itself, see [ReleaseHeader].
-                    contentPadding = PaddingValues(bottom = contentPadding.calculateBottomPadding()),
+                    contentPadding = PaddingValues(bottom = contentPadding.calculateBottomPadding() + (if (isRelease) 64.dp else 0.dp)),
                 ) {
             item(key = "header") {
                 if (isArtist) {
                     ArtistHeader(page = page, palette = palette, artHeight = artHeight, appleArt = appleArt, signature = signature)
                 } else {
                     ReleaseHeader(
-                        page = page,
+                        page = artPage,
+                        scroll = listState,
+                        reduced = reduced,
+                        canPlay = playable.isNotEmpty(),
+                        current = canToggle,
+                        playing = isPlaying,
                         palette = palette,
                         sleeveSize = sleeveSize,
                         fullBleed = fullBleedSleeve,
                         canvas = visibleCanvas,
                         songs = songs,
-                        onPlay = { onPlay(songs) },
-                        onShuffle = { onShuffle(songs) },
+                        onPlay = primaryAction,
+                        onShuffle = { onShuffle(playable) },
                         // A folder's credit says where its tracks live, not who made them.
                         onArtistClick = onArtistClick.takeIf { folder == null },
                         onToggleLibrary = onToggleLibrary,
@@ -653,6 +726,39 @@ fun DetailScreen(
                 }
             }
 
+            if (isRelease && rawSongs.isNotEmpty()) {
+                item(key = "release-controls") {
+                    ReleaseControls(
+                        page, rawSongs, shownPositions, queue, selection, actions, palette, filter, order,
+                        rawSongs.count { it.videoId in saved }, duplicates.size,
+                        onFilter = { filter = it },
+                        onOrder = {
+                            order = it
+                            prefs.edit().putString("order:$id:${songSort.name}", it.name).apply()
+                        },
+                        reset = reset,
+                        onRemove = { indices ->
+                            selection.saving = true
+                            releaseScope.launch {
+                                val answer = notices.showSnackbar(
+                                    context.getString(R.string.release_pending),
+                                    context.getString(R.string.release_undo),
+                                    duration = SnackbarDuration.Short,
+                                )
+                                if (answer == SnackbarResult.ActionPerformed) selection.saving = false
+                                else actions.remove(rawSongs, indices) { ok ->
+                                    selection.saving = false
+                                    if (ok) selection.clear()
+                                }
+                            }
+                        },
+                        onCover = {
+                            customArt = it
+                            prefs.edit().putString("art:$id", it).apply()
+                        },
+                    )
+                }
+            }
             val description = page.description
 
             if (songs.isNotEmpty() && isArtist) {
@@ -739,7 +845,7 @@ fun DetailScreen(
 
             when (val state = page.songs) {
                 is UiState.Loading -> detailSkeleton(isArtist)
-                is UiState.Error -> item { MessageState(state.message) }
+                is UiState.Error -> item { MessageState(state.message, actionLabel = stringResource(R.string.retry), onAction = actions.retry) }
                 is UiState.Success -> if (folder != null && folderState != null) {
                     localFolderItems(
                         folder = folder,
@@ -780,13 +886,13 @@ fun DetailScreen(
                                     horizontalArrangement = Arrangement.spacedBy(12.dp),
                                     flingBehavior = rememberSnapFlingBehavior(lazyListState = topSongsState),
                                 ) {
-                                    items(top.chunked(SONGS_PER_COLUMN)) { column ->
+                                    items(top.withIndex().toList().chunked(SONGS_PER_COLUMN)) { column ->
                                         Column(Modifier.width(columnWidth)) {
-                                            column.forEach { song ->
+                                            column.forEach { (position, song) ->
                                                 CompactSongRow(
                                                     song = song,
                                                     palette = palette,
-                                                    onClick = { onSongClick(top, top.indexOf(song)) },
+                                                    onClick = { onSongClick(top, position) },
                                                     onLongPress = { onSongLongPress(song) },
                                                     downloadedTint = downloadedTint,
                                                     isCurrent = isCurrentRow(song),
@@ -833,7 +939,8 @@ fun DetailScreen(
                         }
                     } else if (matches.isEmpty() && state.data.isNotEmpty()) {
                         item(key = "no-matches") {
-                            MessageState(stringResource(R.string.nothing_matches, query))
+                            MessageState(if (query.isBlank()) stringResource(R.string.release_no_matches) else stringResource(R.string.nothing_matches, query),
+                                actionLabel = stringResource(R.string.release_reset), onAction = reset)
                         }
                     }
                     itemsIndexed(
@@ -842,6 +949,10 @@ fun DetailScreen(
                     ) { position, entry ->
                         val song = entry.value
                         val isCurrent = isCurrentRow(song)
+                        val original = originalPositions[entry.index]
+                        Row(if (reduced) Modifier.fillMaxWidth() else Modifier.fillMaxWidth().animateItem(), verticalAlignment = Alignment.CenterVertically) {
+                            if (selection.active) Checkbox(original in selection.chosen, { selection.toggle(original) })
+                            Box(Modifier.weight(1f)) {
                         SongRow(
                             song = if (numbered || song.thumbnailUrl != null || page.thumbnailUrl == null) {
                                 song
@@ -849,14 +960,18 @@ fun DetailScreen(
                                 song.copy(thumbnailUrl = page.thumbnailUrl)
                             },
                             onClick = {
-                                onSongClick(queue, position)
+                                when {
+                                    selection.active -> selection.toggle(original)
+                                    song.isUnresolvedSpotify -> android.widget.Toast.makeText(context, R.string.release_unavailable, android.widget.Toast.LENGTH_SHORT).show()
+                                    else -> onSongClick(queue, position)
+                                }
                             },
-                            onLongPress = { onSongLongPress(song) },
-                            onSwipeToQueue = { onSongSwipe(song) },
+                            onLongPress = { if (selection.active) selection.toggle(original) else onSongLongPress(song) },
+                            onSwipeToQueue = { if (!selection.active) onSongSwipe(song) },
                             rowBackground = Color.Transparent,
                             // The track's place on the release, not its place in
                             // what the filter — or a sort — left standing.
-                            trackNumber = originalTrackNumbers[song.videoId].takeIf { numbered },
+                            trackNumber = originalTrackNumbers.getOrNull(original).takeIf { numbered },
                             subtitleColor = palette.onBackgroundVariant,
                             downloadedTint = downloadedTint,
                             isCurrent = isCurrent,
@@ -864,6 +979,8 @@ fun DetailScreen(
                             activeTint = palette.accent,
                             searchPlayingStyle = true,
                         )
+                            }
+                        }
                         if (position < matches.lastIndex) {
                             HorizontalDivider(
                                 modifier = Modifier.padding(
@@ -902,9 +1019,19 @@ fun DetailScreen(
 
             // Tracks YouTube offers to round the playlist out, never folded
             // into the list above ÔÇö see [DetailPage.suggestedSongs].
-            if (suggested.isNotEmpty()) {
+            if (page.suggestedSongs.isNotEmpty() && filter == ReleaseFilter.ALL && !selection.active && (suggested.isNotEmpty() || query.isBlank())) {
                 item(key = "suggested-heading") {
-                    SectionHeading(stringResource(R.string.suggested), palette)
+                    Column {
+                        SectionHeading(stringResource(R.string.suggested), palette)
+                        TextButton(enabled = !refreshingSuggestions, onClick = {
+                            refreshingSuggestions = true
+                            actions.refresh { ok ->
+                                refreshingSuggestions = false
+                                if (ok) dismissed = emptySet()
+                                else android.widget.Toast.makeText(context, R.string.release_failed, android.widget.Toast.LENGTH_SHORT).show()
+                            }
+                        }) { Text(stringResource(R.string.release_refresh), color = palette.accent) }
+                    }
                 }
                 val isSuggestedCurrent = playingRowMatcher(suggested, currentSong)
                 itemsIndexed(
@@ -916,7 +1043,17 @@ fun DetailScreen(
                         palette = palette,
                         onClick = { onSongClick(suggested, index) },
                         onLongPress = { onSongLongPress(song) },
-                        onAdd = { onAddSuggested(song) },
+                        adding = song.videoId in adding,
+                        onDismiss = { dismissed = dismissed + song.videoId },
+                        onAdd = {
+                            if (song.videoId !in adding) {
+                                adding = adding + song.videoId
+                                onAddSuggested(song) { ok ->
+                                    adding = adding - song.videoId
+                                    if (ok) dismissed = dismissed + song.videoId
+                                }
+                            }
+                        },
                         downloadedTint = downloadedTint,
                         isCurrent = isSuggestedCurrent(song),
                         isPlaying = isSuggestedCurrent(song) && isPlaying,
@@ -966,7 +1103,27 @@ fun DetailScreen(
             if (isArtist) aboutItem()
         }
 
-                if (folder != null && folderState != null && folderState.selecting) {
+                val collapsed by remember(listState) { derivedStateOf { listState.firstVisibleItemIndex > 1 } }
+        if (reorder == null && isRelease && collapsed && !selection.saving && rawSongs.isNotEmpty()) {
+            Row(Modifier.align(Alignment.BottomCenter).padding(bottom = contentPadding.calculateBottomPadding() + 4.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Button(onClick = {
+                    releaseScope.launch {
+                        val target = if (searching) 2 else 1
+                        if (reduced) listState.scrollToItem(target, -searchStop)
+                        else listState.animateScrollToItem(target, -searchStop)
+                    }
+                }) {
+                    Text(if (selection.active) stringResource(R.string.release_selected, selection.chosen.size)
+                        else stringResource(R.string.release_controls))
+                }
+                if (!selection.active && playable.isNotEmpty()) Button(onClick = primaryAction) {
+                    Text(stringResource(if (!canToggle) R.string.play else if (isPlaying) R.string.pause else R.string.release_resume))
+                }
+            }
+        }
+        SnackbarHost(notices, Modifier.align(Alignment.BottomCenter).padding(bottom = contentPadding.calculateBottomPadding()))
+        if (folder != null && folderState != null && folderState.selecting) {
                     LocalFolderSelectionBar(
                         folder = folder,
                         state = folderState,
@@ -996,6 +1153,11 @@ fun DetailScreen(
  */
 @Composable
 private fun ReleaseHeader(
+    scroll: LazyListState,
+    reduced: Boolean,
+    canPlay: Boolean,
+    current: Boolean,
+    playing: Boolean,
     page: DetailPage,
     palette: ArtworkPalette,
     sleeveSize: Dp,
@@ -1014,6 +1176,12 @@ private fun ReleaseHeader(
     /** The Cached songs folder's: saves every track on it to Downloads. Null hides it. */
     onDownloadAll: (() -> Unit)? = null,
 ) {
+    val playLabel = when {
+        !current -> R.string.play
+        playing -> R.string.pause
+        else -> R.string.release_resume
+    }
+    val playIcon = if (current && playing) Icons.Rounded.Pause else SonoraIcons.Play
     val (credit, meta) = page.headerLines(songs.size, songs.playtime())
     // Every row on a release carries the same credit ÔÇö see [pageCredit] ÔÇö so
     // the first one speaks for the whole page, the same source the rows'
@@ -1094,7 +1262,16 @@ private fun ReleaseHeader(
         } else Box(
             Modifier
                 .size(sleeveSize)
+                    .graphicsLayer {
+                        if (!reduced) {
+                            val progress = (scroll.firstVisibleItemScrollOffset / size.height.coerceAtLeast(1f)).coerceIn(0f, 1f)
+                            scaleX = 1f - progress * 0.14f
+                            scaleY = scaleX
+                            alpha = 1f - progress * 0.4f
+                        }
+                    }
                 .shadow(SLEEVE_SHADOW, SLEEVE_SHAPE)
+                    .clip(SLEEVE_SHAPE)
                 .background(palette.elevated)
                 .thumbnailBorder(SLEEVE_SHAPE),
         ) {
@@ -1110,8 +1287,18 @@ private fun ReleaseHeader(
                     tint = palette.onBackgroundVariant,
                     modifier = Modifier.matchParentSize(),
                 )
-            }
-            AsyncImage(
+                    val tiles = remember(songs) { songs.asSequence().mapNotNull { it.thumbnailUrl }.distinct().take(4).toList() }
+                    if (tiles.size == 4) Column(Modifier.matchParentSize()) {
+                        tiles.chunked(2).forEach { pair ->
+                            Row(Modifier.weight(1f).fillMaxWidth()) {
+                                pair.forEach { url ->
+                                    AsyncImage(model = url.artworkAt(480), contentDescription = null,
+                                        contentScale = ContentScale.Crop, modifier = Modifier.weight(1f).fillMaxHeight())
+                                }
+                            }
+                        }
+                    }
+                } else AsyncImage(
                 model = page.thumbnailUrl.artworkAt(HEADER_ART_PX),
                 contentDescription = null,
                 contentScale = ContentScale.Crop,
@@ -1156,7 +1343,8 @@ private fun ReleaseHeader(
                     .padding(horizontal = HEADER_GUTTER)
                     .let { m ->
                         val id = artist?.artistId
-                        if (id == null || onArtistClick == null) {
+
+                        if (page.type == BrowseType.PLAYLIST || id == null || onArtistClick == null) {
                             m
                         } else {
                             m.clip(RoundedCornerShape(6.dp))
@@ -1178,7 +1366,7 @@ private fun ReleaseHeader(
             )
         }
 
-        if (songs.isNotEmpty()) {
+        if (canPlay) {
             // Only where YouTube said the release can be saved and the caller
             // is willing to take the write ÔÇö see [onToggleLibrary].
             val library = page.library?.takeIf { onToggleLibrary != null }
@@ -1197,8 +1385,8 @@ private fun ReleaseHeader(
                     // greyed-out plus would only promise one. Apple Music's
                     // own pair for that case: Play and Shuffle, side by side.
                     ActionPill(
-                        icon = SonoraIcons.Play,
-                        label = stringResource(R.string.play),
+                        icon = playIcon,
+                        label = stringResource(playLabel),
                         onClick = onPlay,
                         filled = true,
                         size = RELEASE_SIDE_BUTTON,
@@ -1232,8 +1420,8 @@ private fun ReleaseHeader(
                     size = RELEASE_SIDE_BUTTON,
                 )
                 ActionPill(
-                    icon = SonoraIcons.Play,
-                    label = stringResource(R.string.play),
+                    icon = playIcon,
+                    label = stringResource(playLabel),
                     onClick = onPlay,
                     filled = true,
                     size = RELEASE_SIDE_BUTTON,
@@ -1253,16 +1441,7 @@ private fun ReleaseHeader(
                         haptic = if (library.saved) Haptic.ToggleOff else Haptic.ToggleOn,
                         size = RELEASE_SIDE_BUTTON,
                     )
-                } else {
-                    // Shown but greyed out for a guest, rather than leaving a
-                    // hole beside Play.
-                    CircleIconButton(
-                        icon = SonoraIcons.Plus,
-                        contentDescription = stringResource(R.string.add_to_library),
-                        onClick = {},
-                        size = RELEASE_SIDE_BUTTON,
-                        enabled = false,
-                    )
+
                 }
             }
         }
@@ -1505,7 +1684,7 @@ private fun DetailSearchField(
             .fillMaxWidth()
             .padding(horizontal = HEADER_GUTTER)
             .padding(bottom = 10.dp)
-            .height(46.dp)
+            .height(48.dp)
             .clip(PILL_SHAPE)
             .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.6f))
             .border(0.5.dp, Color.White.copy(alpha = 0.10f), PILL_SHAPE)
@@ -1542,7 +1721,7 @@ private fun DetailSearchField(
         }
         Box(
             modifier = Modifier
-                .size(30.dp)
+                .size(48.dp)
                 .clip(CircleShape)
                 // Clearing and closing are the same gesture: an empty filter
                 // showing an unfiltered list is a row of furniture with nothing
@@ -2453,6 +2632,8 @@ private fun SuggestedSongRow(
     onClick: () -> Unit,
     onLongPress: () -> Unit,
     onAdd: () -> Unit,
+    onDismiss: () -> Unit,
+    adding: Boolean,
     downloadedTint: Color? = null,
     isCurrent: Boolean = false,
     isPlaying: Boolean = false,
@@ -2501,6 +2682,9 @@ private fun SuggestedSongRow(
             DownloadedBadge(song.videoId, downloadedTint)
         }
         val haptics = rememberHaptics()
+        IconButton(onClick = onDismiss, enabled = !adding) {
+            Icon(Icons.Rounded.Close, stringResource(R.string.release_dismiss), tint = palette.onBackgroundVariant)
+        }
         val addInteraction = remember { MutableInteractionSource() }
         val addPressed by addInteraction.collectIsPressedAsState()
         val addScale by animateFloatAsState(
@@ -2519,6 +2703,7 @@ private fun SuggestedSongRow(
                 .clip(CircleShape)
                 .background(palette.accent.copy(alpha = 0.16f))
                 .clickable(
+                    enabled = !adding,
                     interactionSource = addInteraction,
                     indication = LocalIndication.current,
                 ) {
@@ -2527,7 +2712,8 @@ private fun SuggestedSongRow(
                 },
             contentAlignment = Alignment.Center,
         ) {
-            Icon(
+            if (adding) CircularProgressIndicator(Modifier.size(18.dp), color = palette.accent, strokeWidth = 2.dp)
+            else Icon(
                 Icons.Rounded.Add,
                 contentDescription = stringResource(R.string.add_to_playlist),
                 tint = palette.accent,
@@ -2831,7 +3017,7 @@ private fun DetailPage.headerLines(trackCount: Int, playtime: String? = null): P
         },
         playtime,
     ).joinToString(" · ")
-    return credit to meta
+    return (playlistAuthor?.takeIf { it.isNotBlank() } ?: credit) to meta
 }
 
 /** The glyph on a release page's placeholder sleeve: what kind of thing has no cover. */

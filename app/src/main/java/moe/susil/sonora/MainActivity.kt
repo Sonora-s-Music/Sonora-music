@@ -367,6 +367,7 @@ import androidx.compose.ui.layout.onSizeChanged
 import moe.susil.sonora.ui.player.LocalPlayerDock
 import moe.susil.sonora.ui.player.PlayerDock
 import moe.susil.sonora.ui.screens.DetailScreen
+import moe.susil.sonora.ui.screens.ReleaseActions
 import moe.susil.sonora.ui.screens.EditPlaylistDescriptionSheet
 import moe.susil.sonora.ui.screens.sortedForDetail
 import moe.susil.sonora.ui.screens.ExploreScreen
@@ -823,6 +824,7 @@ private fun SonoraApp(
     // [playlistTarget]: the menu closes behind the picker it hands over to.
     var artistPickerTarget by remember { mutableStateOf<Song?>(null) }
     // The album whose complete track list is being added to selected playlists.
+    var offlineBatch by remember { mutableStateOf<List<Song>?>(null) }
     var albumPlaylistTarget by remember { mutableStateOf<BrowseTarget?>(null) }
     var queuePlaylistSongs by remember { mutableStateOf<List<Song>?>(null) }
     var queuePlaylistCompletion by remember { mutableStateOf<CompletableDeferred<Boolean>?>(null) }
@@ -1713,9 +1715,9 @@ private fun SonoraApp(
     ) {
         // A Spotify page lists songs it has not found on YouTube Music yet (or
         // never will); those can't be queued, so play the rest in their order.
-        if (allSongs.getOrNull(allIndex)?.isUnresolvedSpotify == true) return
+        if (allSongs.getOrNull(allIndex)?.isUnresolvedSpotify != false) return
         val songs = allSongs.filterNot { it.isUnresolvedSpotify }
-        val index = songs.indexOf(allSongs.getOrNull(allIndex)).coerceAtLeast(0)
+        val index = allSongs.take(allIndex.coerceAtLeast(0)).count { !it.isUnresolvedSpotify }
         playRequestGeneration++
         activeRadioSeed = null
         scope.launch {
@@ -3669,7 +3671,7 @@ private fun SonoraApp(
                                     (page.type == BrowseType.ALBUM || page.type == BrowseType.PLAYLIST) &&
                                         selected?.contextEntryKey()?.let(pageSongKeys::contains) == true &&
                                         // A sorted list plays as sorted, not in the page's order.
-                                        inPageOrder(songs.map { it.contextEntryKey() }, pageKeys) &&
+                                        songs.map { it.contextEntryKey() } == pageKeys &&
                                         !CastController.state.value.casting
                                 val latestPage = if (useBounded) {
                                     viewModel.takePlaybackContext(page.browseId)
@@ -3679,18 +3681,18 @@ private fun SonoraApp(
                                 val latestSongs = latestPage
                                     ?.let { (it.songs as? UiState.Success)?.data.orEmpty() }
                                     ?.map(withAlbum)
-                                    ?.takeIf { it.isNotEmpty() }
+                                    ?.takeIf { latest -> latest.size >= songs.size && songs.indices.all { i ->
+                                        latest[i].contextEntryKey() == songs[i].contextEntryKey()
+                                    } }
                                 val queue = latestSongs ?: songs.map(withAlbum)
                                 if (queue.isEmpty()) return
-                                val queueIndex = selected?.let { tapped ->
-                                    queue.indexOfFirst { it.contextEntryKey() == tapped.contextEntryKey() }
-                                }?.takeIf { it >= 0 } ?: index
+                                val queueIndex = index
                                 playFrom(
                                     queue,
                                     queueIndex.coerceIn(queue.indices),
                                     source,
                                     boundedContext = useBounded,
-                                    continuationToken = latestPage?.continuation ?: page.continuation,
+                                    continuationToken = if (!useBounded) null else if (latestSongs != null) latestPage?.continuation else page.continuation,
                                 )
                             }
                             // This page's songs being rearranged, drawn in place of its list.
@@ -3711,7 +3713,7 @@ private fun SonoraApp(
                                 onSongLongPress = { openSongMenu(withAlbum(it)) },
                                 onSongSwipe = { onSongSwipe(withAlbum(it)) },
                                 onPlay = { songs ->
-                                    if (songs.isNotEmpty()) {
+                                    if (songs.isNotEmpty() && !refusedByHost()) {
                                         // Play is the release in order, so a shuffle left on
                                         // from the last queue goes off before this one is built.
                                         QueueShuffle.disableForNextQueue()
@@ -3719,7 +3721,7 @@ private fun SonoraApp(
                                     }
                                 },
                                 onShuffle = { songs ->
-                                    if (songs.isNotEmpty()) {
+                                    if (songs.isNotEmpty() && !refusedByHost()) {
                                         // Shuffle goes on first so the queue is built shuffled
                                         // as it is set — the random pick here only decides
                                         // which track leads it.
@@ -3752,7 +3754,48 @@ private fun SonoraApp(
                                 onArtistClick = { id, name ->
                                     viewModel.openDetail(id, name, "Artist", null, BrowseType.ARTIST)
                                 },
-                                onAddSuggested = { song -> viewModel.addSuggestedSong(page.browseId, song) },
+                                onAddSuggested = { song, done ->
+                                    viewModel.addSuggestedSong(page.browseId, song) { ok ->
+                                        done(ok)
+                                        showQueueNotice(context.getString(if (ok) R.string.song_added_to_playlist else R.string.release_failed))
+                                    }
+                                },
+                                actions = ReleaseActions(
+                                    liked = { likeStatusOf(it) == LikeStatus.LIKE },
+                                    toggle = togglePlayPause,
+                                    retry = { viewModel.retryDetail(page.browseId) },
+                                    refresh = { done -> viewModel.refreshSuggestions(page.browseId, done) },
+                                    poster = { playlistShareId = page.browseId },
+                                    enqueue = addSongsToQueue,
+                                    download = { tracks, whole ->
+                                        startDownload(tracks.map(withAlbum), if (whole) DownloadTarget(
+                                            id = page.browseId, title = page.title, subtitle = page.subtitle,
+                                            thumbnailUrl = page.thumbnailUrl, playlist = page.type == BrowseType.PLAYLIST,
+                                        ) else null)
+                                    },
+                                    add = { tracks ->
+                                        if (tracks.all { it.localUri != null }) {
+                                            offlineBatch = tracks
+                                        } else if (!signedIn) {
+                                            showQueueNotice(context.getString(R.string.release_sign_in))
+                                        } else {
+                                            viewModel.loadPlaylists()
+                                            albumPlaylistTarget = BrowseTarget(
+                                                browseId = page.browseId, title = page.title, subtitle = page.subtitle,
+                                                thumbnailUrl = page.thumbnailUrl, type = page.type, songs = tracks,
+                                            )
+                                        }
+                                    },
+                                    canRemove = ownedPlaylists[page.browseId] == true ||
+                                        page.browseId.startsWith("local:playlist:") ||
+                                        (OfflinePlaylists.isOfflinePlaylist(page.browseId) && !OfflinePlaylists.isLikedPage(page.browseId)),
+                                    remove = { original, indices, done ->
+                                        viewModel.removeReleaseRows(page.browseId, original, indices) { ok ->
+                                            done(ok)
+                                            showQueueNotice(context.getString(if (ok) R.string.release_removed else R.string.release_failed))
+                                        }
+                                    },
+                                ),
                                 // Saving is an account action, so it isn't offered to a
                                 // guest at all — same as the like and add-to-playlist rows
                                 // in the track menu.
@@ -5073,7 +5116,9 @@ private fun SonoraApp(
                 onRemoveFromPlaylist = editable?.let {
                     {
                         songActions = null
-                        viewModel.removeFromPlaylist(it.browseId, song)
+                        viewModel.removeFromPlaylist(it.browseId, song) { ok ->
+                            showQueueNotice(context.getString(if (ok) R.string.release_removed else R.string.release_failed))
+                        }
                     }
                 } ?: detail?.browseId
                     ?.takeIf { !fromPlayer && song.localUri != null && OfflinePlaylists.isOfflinePlaylist(it) }
@@ -5687,10 +5732,12 @@ private fun SonoraApp(
         // The sheet above over the offline player's own playlists, for a track
         // that is a file on this device. Nothing here waits on a network, so
         // there is no loading state and the outcome is known on the tap.
-        if (offlinePlaylistTarget != null || creatingOfflinePlaylist) {
+        if (offlinePlaylistTarget != null || creatingOfflinePlaylist || offlineBatch != null) {
+            val batch = offlineBatch
             val target = offlinePlaylistTarget
             val dismiss = {
                 offlinePlaylistTarget = null
+                offlineBatch = null
                 creatingOfflinePlaylist = false
             }
             val choices = remember(offlinePlaylists) {
@@ -5711,11 +5758,15 @@ private fun SonoraApp(
             PlaylistPickerSheet(
                 playlists = choices,
                 loading = false,
-                song = target,
-                startCreating = target == null,
+                song = batch?.firstOrNull() ?: target,
+                startCreating = target == null && batch == null,
                 offline = true,
                 onDismiss = dismiss,
                 onAdd = { picked ->
+                    if (batch != null) {
+                        val result = OfflinePlaylists.add(picked.mapTo(HashSet()) { it.playlistId }, batch)
+                        showQueueNotice(context.getString(if (result.added > 0) R.string.release_added else R.string.song_already_in_playlist))
+                    }
                     target?.let { song ->
                         val result = OfflinePlaylists.add(picked.mapTo(HashSet()) { it.playlistId }, listOf(song))
                         showQueueNotice(
@@ -5731,8 +5782,8 @@ private fun SonoraApp(
                     }
                 },
                 onCreate = { title, _ ->
-                    OfflinePlaylists.create(title, listOfNotNull(target))
-                    if (target != null) showQueueNotice(context.getString(R.string.song_added_to_playlist))
+                    OfflinePlaylists.create(title, batch ?: listOfNotNull(target))
+                    if (target != null || batch != null) showQueueNotice(context.getString(R.string.release_added))
                 },
             )
         }
