@@ -122,15 +122,21 @@ internal fun AlbumSleeve(
 private fun VinylRecord(id: String, tint: Color, spinning: Boolean, modifier: Modifier) {
     var angle by rememberSaveable(id) { mutableFloatStateOf(0f) }
     val labelTint = rememberUpdatedState(tint)
-    LaunchedEffect(id, spinning) {
-        if (spinning) {
-            var previous = withFrameNanos { it }
-            while (isActive) {
-                withFrameNanos { frame ->
-                    val elapsed = (frame - previous).coerceIn(0L, 50_000_000L)
-                    angle = (angle + elapsed * (360f / 15_000_000_000f)) % 360f
-                    previous = frame
-                }
+    var speed by remember(id) { mutableFloatStateOf(0f) }
+    val reduced = rememberMixtapeReduceMotion()
+    LaunchedEffect(id, spinning, reduced) {
+        if (reduced) {
+            speed = 0f
+            return@LaunchedEffect
+        }
+        if (!spinning && speed == 0f) return@LaunchedEffect
+        var previous = withFrameNanos { it }
+        while (isActive && (spinning || speed > 0f)) {
+            withFrameNanos { frame ->
+                val seconds = (frame - previous).coerceIn(0L, 50_000_000L) / 1_000_000_000f
+                speed = (speed + seconds * (if (spinning) 2.5f else -3f)).coerceIn(0f, 1f)
+                angle = (angle + seconds * 24f * speed) % 360f
+                previous = frame
             }
         }
     }
@@ -222,27 +228,55 @@ internal fun HiddenSessionsConfirmation(reduceMotion: Boolean, onDismiss: () -> 
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(6.dp),
         ) {
-            Box(Modifier.size(37.dp).drawWithCache {
+            Box(Modifier.size(86.dp, 64.dp).drawWithCache {
                 val w = size.width
                 val h = size.height
-                val path = Path().apply {
-                    moveTo(w * 0.50f, h * 0.85f)
-                    cubicTo(w * 0.42f, h * 0.77f, w * 0.10f, h * 0.59f, w * 0.10f, h * 0.36f)
-                    cubicTo(w * 0.10f, h * 0.15f, w * 0.34f, h * 0.12f, w * 0.50f, h * 0.31f)
-                    cubicTo(w * 0.66f, h * 0.12f, w * 0.90f, h * 0.15f, w * 0.90f, h * 0.36f)
-                    cubicTo(w * 0.90f, h * 0.59f, w * 0.58f, h * 0.77f, w * 0.50f, h * 0.85f)
-                    close()
-                }
-                val measure = PathMeasure().apply { setPath(path, false) }
-                val partial = Path()
-                val stroke = Stroke(1.5.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round)
+                val stroke = Stroke(1.2.dp.toPx())
                 onDrawBehind {
-                    partial.reset()
-                    measure.getSegment(0f, measure.length * heart.value, partial, true)
-                    drawPath(path, colors.rose.copy(alpha = fill.value * 0.30f))
-                    drawPath(partial, colors.rose, style = stroke)
+                    val rim = colors.mutedRose.copy(alpha = 0.65f)
+                    val left = Offset(0f, h * 0.25f)
+                    val right = Offset(w, h * 0.25f)
+                    val point = Offset(w / 2f, h * (0.04f + 0.61f * heart.value))
+                    val flap = Path().apply {
+                        moveTo(left.x, left.y)
+                        lineTo(point.x, point.y)
+                        lineTo(right.x, right.y)
+                        close()
+                    }
+                    drawRect(colors.panel, left, Size(w, h * 0.72f))
+                    drawRect(rim, left, Size(w, h * 0.72f), style = stroke)
+                    drawPath(flap, colors.paper)
+                    drawPath(flap, rim, style = stroke)
                 }
-            })
+            }, contentAlignment = Alignment.Center) {
+                Box(Modifier.size(26.dp).graphicsLayer {
+                    translationY = 8.dp.toPx()
+                    alpha = fill.value
+                    scaleX = 1.25f - 0.25f * fill.value
+                    scaleY = scaleX
+                }.drawWithCache {
+                    val w = size.width
+                    val h = size.height
+                    val path = Path().apply {
+                        moveTo(w * 0.50f, h * 0.85f)
+                        cubicTo(w * 0.42f, h * 0.77f, w * 0.10f, h * 0.59f, w * 0.10f, h * 0.36f)
+                        cubicTo(w * 0.10f, h * 0.15f, w * 0.34f, h * 0.12f, w * 0.50f, h * 0.31f)
+                        cubicTo(w * 0.66f, h * 0.12f, w * 0.90f, h * 0.15f, w * 0.90f, h * 0.36f)
+                        cubicTo(w * 0.90f, h * 0.59f, w * 0.58f, h * 0.77f, w * 0.50f, h * 0.85f)
+                        close()
+                    }
+                    val measure = PathMeasure().apply { setPath(path, false) }
+                    val partial = Path()
+                    val stroke = Stroke(1.5.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round)
+                    onDrawBehind {
+                        partial.reset()
+                        measure.getSegment(0f, measure.length * heart.value, partial, true)
+                        drawCircle(colors.rose)
+                        drawPath(path, colors.paper)
+                        drawPath(partial, colors.paper, style = stroke)
+                    }
+                })
+            }
             Column(
                 Modifier.graphicsLayer { alpha = copy.value },
                 horizontalAlignment = Alignment.CenterHorizontally,

@@ -12,8 +12,8 @@ class SecretMixtapeTest {
     @Test
     fun `the original opener and encores are playable without a metadata lookup`() {
         val queue = mixtapeQueue(emptyMap())
-        assertEquals(listOf("_Z6wxp-WPjw", "lkMHudxfO0M", "-nBQFsq9UjQ"), queue.map { it.videoId })
-        assertEquals(listOf("Munbe Vaa", "Naan Un", "Mudhal Mazhai"), queue.map { it.title })
+        assertEquals(listOf("_Z6wxp-WPjw", "CTQvEx3ajJA", "VuhgLQUE0aQ", "lkMHudxfO0M", "-nBQFsq9UjQ"), queue.map { it.videoId })
+        assertEquals(listOf("Munbe Vaa", "Ennamo Edho", "Hosanna", "Naan Un", "Mudhal Mazhai"), queue.map { it.title })
     }
 
     @Test
@@ -23,9 +23,9 @@ class SecretMixtapeTest {
         val queue = mixtapeQueue(mapOf(opener.videoId to opener, "lkMHudxfO0M" to mismatch))
 
         assertSame(opener, queue.first())
-        assertEquals("lkMHudxfO0M", queue[1].videoId)
-        assertEquals("Naan Un", queue[1].title)
-        assertEquals("Mudhal Mazhai", queue[2].title)
+        assertEquals("lkMHudxfO0M", queue[3].videoId)
+        assertEquals("Naan Un", queue[3].title)
+        assertEquals("Mudhal Mazhai", queue[4].title)
     }
 
     @Test
@@ -39,7 +39,7 @@ class SecretMixtapeTest {
 
         assertNotNull(queue)
         assertSame(enrichedOpener, queue!!.first())
-        assertEquals(listOf("_Z6wxp-WPjw", "lkMHudxfO0M", "-nBQFsq9UjQ"), queue.map { it.videoId })
+        assertEquals(listOf("_Z6wxp-WPjw", "CTQvEx3ajJA", "VuhgLQUE0aQ", "lkMHudxfO0M", "-nBQFsq9UjQ"), queue.map { it.videoId })
     }
 
     @Test
@@ -131,5 +131,42 @@ class SecretMixtapeTest {
             "https://sonora-mixtape.vercel.app/api/mixtape",
             normalizeMixtapeEndpointUrl("https://sonora-mixtape.vercel.app/api/mixtape"),
         )
+    }
+
+    @Test
+    fun `the first three tracks stay fixed and encores appear once`() {
+        val tape = SecretMixtapeState()
+        val songs = tape.entries.map { it.song }
+        val queue = playbackTape(tape, 0, songs.first())
+        assertEquals(songs.take(3), queue.take(3))
+        assertEquals(songs.size, queue.size)
+        assertEquals(songs.drop(3).toSet(), queue.drop(3).toSet())
+        assertEquals(songs.takeLast(1), playbackTape(tape, songs.lastIndex, songs.last()))
+    }
+
+    @Test
+    fun `remote playback starts at the selected occurrence and respects the editor order`() {
+        val (a, b, c) = mixtapeQueue(emptyMap())
+        val songs = listOf(a, b, a, c, b, a)
+        val tape = SecretMixtapeState(entries = songs.map { MixtapeEntry(it) })
+        assertEquals(songs.drop(2), playbackTape(tape, 2, a))
+        assertEquals(emptyList<Song>(), playbackTape(tape, 2, b))
+    }
+
+    @Test
+    fun `failed refresh retains good data and new playlists prune old artwork`() = runBlocking {
+        suspend fun refresh(json: String?) {
+            SecretMixtapeRepository.preload(
+                endpointUrl = "https://example.org",
+                fetchRemote = { json },
+                fetchSong = { id -> Song(id, id, "", "art") },
+            )
+        }
+        refresh("""{"tracks":[{"videoId":"abc123def45"}]}""")
+        refresh(null)
+        refresh("""{"tracks":[]}""")
+        assertEquals("abc123def45", SecretMixtapeRepository.state.value.entries.single().song.videoId)
+        refresh("""{"tracks":[{"videoId":"xyz987uvw65"}]}""")
+        assertEquals(setOf("xyz987uvw65"), SecretMixtapeRepository.state.value.metadata.keys)
     }
 }

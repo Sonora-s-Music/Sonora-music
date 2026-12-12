@@ -145,7 +145,7 @@ fun AboutScreen(
     contentPadding: PaddingValues,
     onOpenSupport: () -> Unit,
     onShowUpdateDialog: () -> Unit,
-    onPlayMixtape: suspend (Song) -> Boolean,
+    onPlayMixtape: suspend (List<Song>) -> Boolean,
     player: PlayerState,
     onToggleMixtapePlayback: (String) -> Boolean,
     modifier: Modifier = Modifier,
@@ -627,7 +627,7 @@ private fun AboutLibraries() {
 @Composable
 private fun DeveloperProfileSheet(
     onDismiss: () -> Unit,
-    onPlayMixtape: suspend (Song) -> Boolean,
+    onPlayMixtape: suspend (List<Song>) -> Boolean,
     player: PlayerState,
     onToggleMixtapePlayback: (String) -> Boolean,
 ) {
@@ -638,8 +638,9 @@ private fun DeveloperProfileSheet(
     var envelopeOpening by rememberSaveable { mutableStateOf(false) }
     var preloadRequested by rememberSaveable { mutableStateOf(page == DeveloperPage.Mixtape) }
 
+    val appContext = LocalContext.current.applicationContext
     LaunchedEffect(preloadRequested) {
-        if (preloadRequested) SecretMixtapeRepository.preload()
+        if (preloadRequested) SecretMixtapeRepository.preload(context = appContext)
     }
 
     LaunchedEffect(envelopeOpening, reduceMotion) {
@@ -695,9 +696,9 @@ private fun DeveloperProfileSheet(
                     onBack = { page = DeveloperPage.Profile },
                     onKeepSecret = { if (page == DeveloperPage.Mixtape) page = DeveloperPage.Confirmation },
                     onTogglePlayback = onToggleMixtapePlayback,
-                    onPlayTrack = { song ->
+                    onPlayTrack = { tape ->
                         page == DeveloperPage.Mixtape &&
-                            sheetState.targetValue == SheetValue.Expanded && onPlayMixtape(song)
+                            sheetState.targetValue == SheetValue.Expanded && onPlayMixtape(tape)
                     },
                 )
                 DeveloperPage.Confirmation -> HiddenSessionsConfirmation(
@@ -723,6 +724,13 @@ private fun DeveloperProfileContent(
     val haptics = rememberHaptics()
     val colors = sessionsColors
     val unlocked = avatarTapCount >= AVATAR_TAP_TARGET
+    val pulse = remember { Animatable(1f) }
+    LaunchedEffect(avatarTapCount, reduceMotion) {
+        if (avatarTapCount > 0 && !reduceMotion) {
+            pulse.snapTo(0f)
+            pulse.animateTo(1f, tween(420))
+        } else pulse.snapTo(1f)
+    }
     val tapScale = remember { Animatable(1f) }
     var lastTapFeedback by remember { mutableStateOf<Long?>(null) }
     var hint by remember(avatarTapCount) {
@@ -764,6 +772,13 @@ private fun DeveloperProfileContent(
         SessionsRuledLabel(stringResource(R.string.sessions_behind_music), centered = true)
         Spacer(Modifier.height(14.dp))
         Box(Modifier.size(width = 242.dp, height = 148.dp)) {
+            Canvas(Modifier.align(Alignment.Center).size(148.dp)) {
+                drawCircle(
+                    colors.rose.copy(alpha = 0.5f * (1f - pulse.value)),
+                    radius = (71f + 14f * pulse.value).dp.toPx(),
+                    style = Stroke(2.dp.toPx()),
+                )
+            }
             Box(
                 modifier = Modifier.align(Alignment.Center).size(142.dp)
                     .graphicsLayer {
@@ -961,8 +976,11 @@ private fun MixtapeEnvelope(opening: Boolean, reduceMotion: Boolean, onClick: ()
                 }
                 if (sleeve > 0f) {
                     val top = h * (0.12f - 0.74f * sleeve)
-                    drawRoundRect(Color(0xFF391923), Offset(w * 0.22f, top), Size(w * 0.56f, h * 0.9f), corner)
-                    drawCircle(Color(0xFFAD7787), h * 0.18f, Offset(w * 0.5f, top + h * 0.33f), style = Stroke(stroke))
+                    drawRoundRect(Color(0xFFFFF7EC), Offset(w * 0.14f, top), Size(w * 0.72f, h * 0.9f), corner)
+                    repeat(3) { row ->
+                        val y = top + h * (0.14f + row * 0.12f)
+                        drawLine(fold, Offset(w * 0.22f, y), Offset(w * (0.76f - row * 0.07f), y), stroke)
+                    }
                 }
                 val front = Path().apply {
                     moveTo(0f, h * 0.15f)

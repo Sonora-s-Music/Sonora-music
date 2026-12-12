@@ -56,7 +56,11 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
-import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.foundation.Canvas
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.runtime.key
+import kotlinx.coroutines.withTimeoutOrNull
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
@@ -147,6 +151,8 @@ private val MixtapeJson = Json { ignoreUnknownKeys = true }
 
 private val MixtapeTracks = listOf(
     Song("_Z6wxp-WPjw", "Munbe Vaa", "A.R. Rahman, Shreya Ghoshal, Naresh Iyer", null),
+    Song("CTQvEx3ajJA", "Ennamo Edho", "Harris Jayaraj, Aalap Raju, Prashanthini, Emcee Jesz, Sricharan", null),
+    Song("VuhgLQUE0aQ", "Hosanna", "A.R. Rahman, Vijay Prakash, Suzanne D’Mello, Blaaze", null),
     Song("lkMHudxfO0M", "Naan Un", "A.R. Rahman, Arijit Singh, Chinmayi", null),
     Song("-nBQFsq9UjQ", "Mudhal Mazhai", "Harris Jayaraj, R. Prasanna, Hariharan, Mahathi", null),
 )
@@ -160,6 +166,15 @@ internal fun mixtapeQueue(
     baseTracks: List<Song> = MixtapeTracks,
 ): List<Song> = baseTracks.map { track ->
     metadata[track.videoId]?.takeIf { it.videoId == track.videoId } ?: track
+}
+
+// Respect the editor's sequence for remote tapes. Randomize only the bundled encores.
+internal fun playbackTape(state: SecretMixtapeState, index: Int, selected: Song): List<Song> {
+    val tracks = mixtapeQueue(state.metadata, state.entries.map { it.song })
+    if (tracks.getOrNull(index)?.videoId != selected.videoId) return emptyList()
+    val tail = tracks.drop(index + 1)
+    val fixed = if (state.entries === DefaultMixtapeEntries) (2 - index).coerceAtLeast(0) else tail.size
+    return listOf(selected) + tail.take(fixed) + tail.drop(fixed).shuffled()
 }
 
 internal fun resolveMixtapeSong(song: Song, metadata: Map<String, Song>): Song =
@@ -282,6 +297,7 @@ internal suspend fun prepareMixtapeQueue(
 
 internal object SecretMixtapeRepository {
     private val preloadMutex = Mutex()
+    private var loadedEndpoint: String? = null
     private val _state = MutableStateFlow(SecretMixtapeState())
     val state: StateFlow<SecretMixtapeState> = _state.asStateFlow()
 
@@ -291,28 +307,47 @@ internal object SecretMixtapeRepository {
      */
     suspend fun preload(
         endpointUrl: String = BuildConfig.SECRET_MIXTAPE_URL,
+        context: android.content.Context? = null,
         fetchRemote: suspend (String) -> String? = ::fetchRemoteMixtapeJson,
         fetchSong: suspend (String) -> Song? = { id ->
             YtMusicRepository.trackLinks(id).getOrNull()
         },
     ) {
         preloadMutex.withLock {
-            val current = _state.value
-            val remote = normalizeMixtapeEndpointUrl(endpointUrl)?.let { url ->
-                try {
-                    fetchRemote(url)?.let(::parseRemoteMixtapeJson)
+            val url = normalizeMixtapeEndpointUrl(endpointUrl)
+            if (url != loadedEndpoint) {
+                loadedEndpoint = url
+                _state.value = SecretMixtapeState()
+            }
+            val preferences = if (url != null && context != null) withContext(Dispatchers.IO) {
+                context.getSharedPreferences("secret_mixtape", android.content.Context.MODE_PRIVATE)
+            } else null
+            fun publish(tape: SecretMixtapeState) {
+                val ids = tape.entries.mapTo(hashSetOf()) { it.song.videoId }
+                _state.value = tape.copy(metadata = _state.value.metadata.filterKeys { it in ids })
+            }
+            if (url == null) {
+                publish(SecretMixtapeState())
+            } else {
+                val cached = withContext(Dispatchers.IO) {
+                    if (preferences?.getString("endpoint", null) == url)
+                        preferences?.getString("payload", null)?.let(::parseRemoteMixtapeJson)
+                    else null
+                }
+                if (cached != null) publish(cached)
+                val raw = try {
+                    fetchRemote(url)
                 } catch (cancelled: CancellationException) {
                     throw cancelled
                 } catch (_: Exception) {
                     null
                 }
+                if (raw != null) parseRemoteMixtapeJson(raw)?.let { valid ->
+                    publish(valid)
+                    preferences?.edit()?.putString("endpoint", url)?.putString("payload", raw)?.apply()
+                }
             }
-            val base = if (remote != null) {
-                remote.copy(metadata = current.metadata)
-            } else {
-                current
-            }
-            _state.value = base
+            val base = _state.value
 
             val missingIds = base.entries
                 .map { it.song.videoId }
@@ -320,23 +355,25 @@ internal object SecretMixtapeRepository {
                 .distinct()
             if (missingIds.isEmpty()) return@withLock
 
-            val fetchedMetadata = coroutineScope {
-                missingIds.map { id ->
-                    async {
-                        val resolved = try {
-                            fetchSong(id)
-                        } catch (cancelled: CancellationException) {
-                            throw cancelled
-                        } catch (_: Exception) {
-                            null
+            for (batch in missingIds.chunked(4)) {
+                val fetchedMetadata = coroutineScope {
+                    batch.map { id ->
+                        async {
+                            val resolved = try {
+                                fetchSong(id)
+                            } catch (cancelled: CancellationException) {
+                                throw cancelled
+                            } catch (_: Exception) {
+                                null
+                            }
+                            if (resolved != null && resolved.videoId == id) id to resolved else null
                         }
-                        if (resolved != null && resolved.videoId == id) id to resolved else null
-                    }
-                }.awaitAll().filterNotNull().toMap()
-            }
-            if (fetchedMetadata.isNotEmpty()) {
-                val latest = _state.value
-                _state.value = latest.copy(metadata = latest.metadata + fetchedMetadata)
+                    }.awaitAll().filterNotNull().toMap()
+                }
+                if (fetchedMetadata.isNotEmpty()) {
+                    val latest = _state.value
+                    _state.value = latest.copy(metadata = latest.metadata + fetchedMetadata)
+                }
             }
         }
     }
@@ -416,7 +453,7 @@ internal fun SecretMixtapeContent(
     onBack: () -> Unit,
     onKeepSecret: () -> Unit,
     onTogglePlayback: (String) -> Boolean,
-    onPlayTrack: suspend (Song) -> Boolean,
+    onPlayTrack: suspend (List<Song>) -> Boolean,
 ) {
     val scope = rememberCoroutineScope()
     val reduceMotion = rememberMixtapeReduceMotion()
@@ -443,7 +480,7 @@ internal fun SecretMixtapeContent(
     val artwork = song.artworkAt(CARD_ART_PX)
     val palette = rememberArtworkPalette(artwork)
     val atmosphere by animateColorAsState(
-        targetValue = if (artwork == null) colors.wash else lerp(colors.wash, palette.accent, 0.12f),
+        targetValue = if (artwork == null) colors.wash else lerp(colors.wash, palette.accent, 0.17f),
         animationSpec = if (reduceMotion) snap() else tween(280),
         label = "Sleeve atmosphere",
     )
@@ -453,20 +490,39 @@ internal fun SecretMixtapeContent(
         label = "Record label",
     )
 
-    var preparing by remember { mutableStateOf(false) }
+
     var unavailableId by remember { mutableStateOf<String?>(null) }
     var closing by remember { mutableStateOf(false) }
-    var introVisible by rememberSaveable { mutableStateOf(true) }
+    // Leaving the selected sleeve cancels its pending stream request.
+    val playbackScope = key(page, entries, active, closing, party.controlsLocked) {
+        rememberCoroutineScope()
+    }
+    var preparing by remember(playbackScope) { mutableStateOf(false) }
     val closeProgress = remember { Animatable(0f) }
     val isCurrent = player.song?.videoId == song.videoId
     val playing = isCurrent && player.isPlaying
     val loading = preparing || (isCurrent && player.isLoading && player.error == null)
     val unavailable = unavailableId == song.videoId || (isCurrent && player.error != null)
-    val canNavigate = active && !preparing && !closing
+    val canNavigate = active && !closing
     val canPlay = active && !loading && !party.controlsLocked && !closing && !pagerState.isScrollInProgress
 
     LaunchedEffect(song.videoId) {
         unavailableId = null
+    }
+
+    // Follow automatic advances only while the listener is looking at the playing sleeve.
+    var lastPlayingId by remember { mutableStateOf(player.song?.videoId) }
+    LaunchedEffect(player.song?.videoId) {
+        val previousId = lastPlayingId
+        val nextId = player.song?.videoId
+        lastPlayingId = nextId
+        if (!active || closing || preparing || pagerState.isScrollInProgress ||
+            previousId != song.videoId || nextId == null
+        ) return@LaunchedEffect
+        val next = entries.indexOfFirst { it.song.videoId == nextId }
+        if (next >= 0 && next != page) {
+            if (reduceMotion) pagerState.scrollToPage(next) else pagerState.animateScrollToPage(next)
+        }
     }
 
     LaunchedEffect(pagerState) {
@@ -474,7 +530,6 @@ internal fun SecretMixtapeContent(
         snapshotFlow { pagerState.settledPage }.collect { settled ->
             if (settled != previous) {
                 haptics.play(Haptic.Tick)
-                introVisible = false
                 previous = settled
             }
         }
@@ -572,7 +627,7 @@ internal fun SecretMixtapeContent(
         }
 
         SessionsRuledLabel(stringResource(R.string.sessions_between_us), centered = false)
-        if (introVisible) {
+        if (page == 0) {
             val legacyTitle = stringResource(R.string.secret_mixtape_title)
             mixtape.title?.takeUnless { it == legacyTitle }?.let { title ->
                 Text(
@@ -596,9 +651,15 @@ internal fun SecretMixtapeContent(
             TrackNoteResources[song.videoId] ?: R.string.sessions_note_fallback,
         )
         Crossfade(note, animationSpec = if (reduceMotion) snap() else tween(260), label = "Track liner note") {
+            val reveal = remember(it) { Animatable(if (reduceMotion) 1f else 0f) }
+            LaunchedEffect(it, reduceMotion) {
+                if (reduceMotion) reveal.snapTo(1f) else reveal.animateTo(1f, tween(320))
+            }
             Text(
                 it, style = sessionsDisplay(16, 23, italic = true), color = colors.rose,
-                modifier = Modifier.padding(top = 5.dp, bottom = 12.dp),
+                modifier = Modifier.padding(top = 5.dp, bottom = 12.dp).graphicsLayer {
+                    translationY = (1f - reveal.value) * 6.dp.toPx()
+                },
             )
         }
 
@@ -614,6 +675,13 @@ internal fun SecretMixtapeContent(
             )
         }
 
+        if (isCurrent && player.durationMs > 0L) {
+            Canvas(Modifier.fillMaxWidth().padding(bottom = 8.dp).height(2.dp)) {
+                val fraction = (player.position.positionMs.toFloat() / player.durationMs).coerceIn(0f, 1f)
+                drawRect(colors.mutedRose.copy(alpha = 0.2f))
+                drawRect(colors.rose, size = Size(size.width * fraction, size.height))
+            }
+        }
         SessionPlaybackButton(
             enabled = canPlay,
             loading = loading,
@@ -629,10 +697,18 @@ internal fun SecretMixtapeContent(
                     return@SessionPlaybackButton
                 }
                 preparing = true
-                scope.launch {
+                playbackScope.launch {
                     try {
-                        val resolved = prepareMixtapeTrack(song, mixtape.metadata)
-                        if (resolved == null || !playTrack(resolved)) unavailableId = song.videoId
+                        // Preload owns artwork. Never delay playback for a second metadata request.
+                        val resolved = withTimeoutOrNull(15_000L) {
+                            prepareMixtapeTrack(song, mixtape.metadata, fetchSong = { null })
+                        }
+                        if (!active || closing || pagerState.currentPage != page ||
+                            pagerState.isScrollInProgress || ListenTogether.state.value.controlsLocked
+                        ) return@launch
+                        if (resolved == null || !playTrack(playbackTape(mixtape, page, resolved))) {
+                            unavailableId = song.videoId
+                        }
                     } catch (cancelled: CancellationException) {
                         throw cancelled
                     } catch (_: Exception) {
@@ -645,7 +721,8 @@ internal fun SecretMixtapeContent(
         }
         TextButton(
             onClick = {
-                if (!closing && !preparing && active) {
+                if (!closing && active) {
+                    haptics.play(Haptic.Tick)
                     closing = true
                     scope.launch {
                         if (!reduceMotion) closeProgress.animateTo(1f, tween(430, easing = LinearEasing))
@@ -653,7 +730,7 @@ internal fun SecretMixtapeContent(
                     }
                 }
             },
-            enabled = active && !closing && !preparing,
+            enabled = active && !closing,
             colors = ButtonDefaults.textButtonColors(contentColor = colors.rose),
             modifier = Modifier.align(Alignment.CenterHorizontally).heightIn(min = 48.dp),
         ) {
@@ -685,7 +762,7 @@ private fun TrackNavigation(
         }
         Row(
             Modifier.weight(1f),
-            horizontalArrangement = Arrangement.spacedBy(5.dp, Alignment.CenterHorizontally),
+            horizontalArrangement = Arrangement.Center,
             verticalAlignment = Alignment.CenterVertically,
         ) {
             // Keep the pagination legible for remotely configured collections of any length.
@@ -698,9 +775,17 @@ private fun TrackNavigation(
                     animationSpec = if (reduceMotion) snap() else tween(260),
                     label = "Page indicator",
                 )
-                Box(Modifier.size(width, 5.dp).background(
-                    if (selected) colors.rose else colors.mutedRose.copy(alpha = 0.40f), CircleShape,
-                ))
+                val label = stringResource(R.string.sessions_track_index, start + slot + 1, count)
+                Box(
+                    Modifier.weight(1f).height(48.dp)
+                        .semantics { contentDescription = label }
+                        .clickable(enabled = enabled && !selected, role = Role.Button) { onSelect(start + slot) },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Box(Modifier.size(width, 5.dp).background(
+                        if (selected) colors.rose else colors.mutedRose.copy(alpha = 0.40f), CircleShape,
+                    ))
+                }
             }
         }
         IconButton(onClick = { onSelect(page + 1) }, enabled = enabled && page < count - 1, modifier = Modifier.size(48.dp)) {

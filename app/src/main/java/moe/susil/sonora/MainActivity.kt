@@ -2036,7 +2036,8 @@ private fun SonoraApp(
         true
     }
 
-    val playSecretMixtape: suspend (Song) -> Boolean = play@{ song ->
+    val playSecretMixtape: suspend (List<Song>) -> Boolean = play@{ tape ->
+        val song = tape.firstOrNull() ?: return@play false
         val c = controller ?: return@play false
         if (refusedByHost()) return@play false
         if (!c.isCommandAvailable(Player.COMMAND_CHANGE_MEDIA_ITEMS) ||
@@ -2048,28 +2049,30 @@ private fun SonoraApp(
         playRequestGeneration++
         activeRadioSeed = null
         val source = QueueSource(song.title, PlaybackSourceType.SHARED_LINK, song.videoId)
-        val timeline = if (ListenTogether.state.value.inParty) {
+        if (ListenTogether.state.value.inParty) {
             val party = ListenTogether.state.value
             val partyQueue = party.queue.items
             val partyIndex = partyQueueIndexOf(party.queue, party.playback, party.playback.track?.videoId)
             val upcomingPartyTracks = if (partyIndex >= 0) partyQueue.drop(partyIndex + 1) else emptyList()
-            QueueCoordinator.buildPartyPlaybackQueue(
+            val timeline = QueueCoordinator.buildPartyPlaybackQueue(
                 tappedSong = song,
                 source = source,
                 upcomingPartyTracks = upcomingPartyTracks,
             )
+            c.playSongs(timeline, 0)
         } else {
             val currentTimeline = player.queue.takeIf { it.size == c.mediaItemCount }
                 ?: (0 until c.mediaItemCount).map { c.getMediaItemAt(it).toSong() }
             val currentIndex = c.currentMediaItemIndex
-            QueueCoordinator.buildOneOffQueue(
+            val result = QueueCoordinator.buildContextQueue(
                 currentTimeline = currentTimeline,
                 currentIndex = currentIndex,
-                tappedSong = song,
-                source = source,
+                newContextSongs = tape,
+                selectedIndex = 0,
+                contextSource = source,
             )
+            c.playSongs(result.timeline, result.startIndex, preserveOrder = true)
         }
-        c.playSongs(timeline, 0)
         true
     }
 
