@@ -7,7 +7,7 @@ Minimal zero-dependency Vercel backend + web editor for remotely updating Sonora
 1. Deploy the `backend/secret-mixtape` folder to Vercel (`vercel --cwd backend/secret-mixtape`, or set **Root Directory** to `backend/secret-mixtape` in Vercel dashboard).
 2. In your Vercel project, connect a **Redis / Upstash KV** database from the Marketplace (adds `KV_REST_API_URL` & `KV_REST_API_TOKEN`, or `UPSTASH_REDIS_REST_URL` & `UPSTASH_REDIS_REST_TOKEN`).
 3. Add environment variable `ADMIN_SECRET` in **Vercel -> Settings -> Environment Variables** and redeploy.
-4. Open `https://<your-project>.vercel.app/` in any browser, paste `ADMIN_SECRET`, add/reorder songs (YouTube Music URLs or 11-character video IDs), and click **Save Mixtape**.
+4. Open `https://<your-project>.vercel.app/` in any browser, paste `ADMIN_SECRET`, add/reorder songs (YouTube Music URLs or 11-character video IDs), and click **Publish mixtape**.
 
 ## Wire into Sonora Android
 

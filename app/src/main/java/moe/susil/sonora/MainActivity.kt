@@ -2024,6 +2024,18 @@ private fun SonoraApp(
         }
     }
 
+    val toggleSecretMixtapePlayback: (String) -> Boolean = toggle@{ videoId ->
+        val current = controller ?: return@toggle false
+        if (refusedByHost() ||
+            current.currentMediaItem?.mediaId != videoId ||
+            current.playbackState == Player.STATE_IDLE ||
+            !current.isCommandAvailable(Player.COMMAND_PLAY_PAUSE)
+        ) return@toggle false
+
+        togglePlayPause()
+        true
+    }
+
     val playSecretMixtape: suspend (Song) -> Boolean = play@{ song ->
         val c = controller ?: return@play false
         if (refusedByHost()) return@play false
@@ -3441,6 +3453,8 @@ private fun SonoraApp(
                                 onOpenSupport = { navigator.push(AppRoute.Support) },
                                 onShowUpdateDialog = { showUpdateDialog = true },
                                 onPlayMixtape = playSecretMixtape,
+                                player = player,
+                                onToggleMixtapePlayback = toggleSecretMixtapePlayback,
                             )
                         } else if (pageRoute == AppRoute.Support) {
                             SupportScreen(contentPadding = listPadding)

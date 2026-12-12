@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="sessions_behind_music">BEHIND THE MUSIC</string>
+    <string name="sessions_creator_note">Built for late nights, endless repeats, and the songs that somehow become a part of us.</string>
+    <string name="sessions_creator_signature">— Susil</string>
+    <string name="sessions_unlock_hint">There\'s more behind the music.</string>
+    <string name="sessions_unlock_curious">Curious, aren\'t you?</string>
+    <string name="sessions_unlock_intermediate">Some things are better kept secret.</string>
+    <string name="sessions_unlock_found">You found my secret.</string>
+    <string name="sessions_unlock_private">A little something for your ears only.</string>
+    <string name="sessions_open_envelope">Open your little secret.</string>
+    <string name="sessions_private_collection">PRIVATE COLLECTION</string>
+    <string name="sessions_heading_first">The Hidden</string>
+    <string name="sessions_heading_second">Sessions.</string>
+    <string name="sessions_subtitle">A little piece of my playlist.</string>
+    <string name="sessions_track_index">SIDE A · TRACK %1$02d / %2$02d</string>
+    <string name="sessions_between_us">BETWEEN US</string>
+    <string name="sessions_liner_intro">I was supposed to keep these songs a secret. But I think I can trust you.</string>
+    <string name="sessions_note_munbe_vaa">Some songs never grow old. This is one of them.</string>
+    <string name="sessions_note_naan_un">Some melodies say more than words ever could.</string>
+    <string name="sessions_note_mudhal_mazhai">For the moments you wish would last a little longer.</string>
+    <string name="sessions_note_fallback">The kind of song you always come back to.</string>
+    <string name="sessions_play_track">Play this track</string>
+    <string name="sessions_pause_track">Pause this track</string>
+    <string name="sessions_resume_track">Resume this track</string>
+    <string name="sessions_loading_track">Getting your track ready…</string>
+    <string name="sessions_confirmation_heading">Our little secret.</string>
+    <string name="sessions_confirmation_message">Deal. You\'re officially my favourite accomplice.</string>
+    <string name="sessions_confirmation_closing">Until the next secret track.</string>
+    <string name="sessions_confirmation_signature">— Sonora</string>
+    <string name="sessions_dismiss_confirmation">Dismiss confirmation</string>
+</resources>

@@ -1,78 +1,81 @@
 package moe.susil.sonora.ui.screens
 
-import android.content.ClipData
 import android.content.ClipboardManager
+import android.content.ClipData
 import android.os.Build
+import android.os.SystemClock
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.EnterTransition
-import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.Crossfade
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
-import androidx.compose.animation.scaleOut
 import androidx.compose.animation.shrinkVertically
+import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.background
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.Image
-import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.FlowRow
-import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.Send
+import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.BugReport
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Code
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.DownloadDone
-import androidx.compose.material.icons.rounded.Drafts
 import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
+import androidx.compose.material.icons.rounded.LockOpen
 import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.SystemUpdate
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.material3.SheetValue
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -81,47 +84,49 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
-import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.unit.sp
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.LiveRegionMode
-import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.Dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import moe.susil.sonora.BuildConfig
-import moe.susil.sonora.R
 import moe.susil.sonora.data.AppUpdateChecker
 import moe.susil.sonora.data.model.Song
+import moe.susil.sonora.playback.PlayerState
+import moe.susil.sonora.R
 import moe.susil.sonora.ui.haptics.Haptic
 import moe.susil.sonora.ui.haptics.rememberHaptics
 import moe.susil.sonora.ui.icons.SfIcons
+import moe.susil.sonora.ui.onboarding.OnboardingType
 import moe.susil.sonora.ui.theme.AccentRed
 
 private const val GITHUB_URL = "https://github.com/susil0311/Sonora-music"
@@ -129,8 +134,8 @@ private const val ISSUES_URL = "https://github.com/susil0311/Sonora-music/issues
 private const val LICENSE_URL = "https://github.com/susil0311/Sonora-music/blob/main/LICENSE"
 private const val TELEGRAM_URL = "https://t.me/mikey3op"
 private const val INSTAGRAM_URL = "https://www.instagram.com/susil.archive_"
-private const val MIXTAPE_REVEAL_DELAY_MS = 1_000L
-private const val ENVELOPE_OPEN_MS = 180
+
+private const val ENVELOPE_OPEN_MS = 580
 private const val AVATAR_TAP_TARGET = 2
 
 private enum class UpdateCheckStatus { IDLE, CHECKING, UP_TO_DATE, ERROR }
@@ -141,6 +146,8 @@ fun AboutScreen(
     onOpenSupport: () -> Unit,
     onShowUpdateDialog: () -> Unit,
     onPlayMixtape: suspend (Song) -> Boolean,
+    player: PlayerState,
+    onToggleMixtapePlayback: (String) -> Boolean,
     modifier: Modifier = Modifier,
 ) {
     val colors = MaterialTheme.colorScheme
@@ -285,6 +292,8 @@ fun AboutScreen(
         DeveloperProfileSheet(
             onDismiss = { showDeveloper = false },
             onPlayMixtape = onPlayMixtape,
+            player = player,
+            onToggleMixtapePlayback = onToggleMixtapePlayback,
         )
     }
 }
@@ -619,75 +628,59 @@ private fun AboutLibraries() {
 private fun DeveloperProfileSheet(
     onDismiss: () -> Unit,
     onPlayMixtape: suspend (Song) -> Boolean,
+    player: PlayerState,
+    onToggleMixtapePlayback: (String) -> Boolean,
 ) {
     val reduceMotion = rememberMixtapeReduceMotion()
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-    var mixtapeOpen by rememberSaveable { mutableStateOf(false) }
+    var page by rememberSaveable { mutableStateOf(DeveloperPage.Profile) }
     var avatarTapCount by rememberSaveable { mutableIntStateOf(0) }
     var envelopeOpening by rememberSaveable { mutableStateOf(false) }
-    var preloadRequested by rememberSaveable { mutableStateOf(mixtapeOpen) }
-
-    fun revealMixtape() {
-        preloadRequested = true
-        avatarTapCount = 0
-        envelopeOpening = false
-        mixtapeOpen = true
-    }
+    var preloadRequested by rememberSaveable { mutableStateOf(page == DeveloperPage.Mixtape) }
 
     LaunchedEffect(preloadRequested) {
         if (preloadRequested) SecretMixtapeRepository.preload()
     }
 
-    LaunchedEffect(envelopeOpening) {
+    LaunchedEffect(envelopeOpening, reduceMotion) {
         if (envelopeOpening) {
-            delay(MIXTAPE_REVEAL_DELAY_MS)
+            if (!reduceMotion) delay(ENVELOPE_OPEN_MS.toLong())
             snapshotFlow {
                 sheetState.currentValue == SheetValue.Expanded || sheetState.targetValue != SheetValue.Expanded
             }.first { it }
-            if (sheetState.targetValue == SheetValue.Expanded) revealMixtape()
-            else {
-                envelopeOpening = false
-                avatarTapCount = 0
-            }
+            if (sheetState.targetValue == SheetValue.Expanded) page = DeveloperPage.Mixtape
+            avatarTapCount = 0
+            envelopeOpening = false
         }
     }
 
-    AboutProfileModal(onDismiss, sheetState, dismissOnBack = !mixtapeOpen) {
-        BackHandler(enabled = mixtapeOpen) { mixtapeOpen = false }
+    AboutProfileModal(onDismiss, sheetState, dismissOnBack = page == DeveloperPage.Profile) {
+        BackHandler(enabled = page != DeveloperPage.Profile) { page = DeveloperPage.Profile }
         AnimatedContent(
-            targetState = mixtapeOpen,
+            targetState = page,
             transitionSpec = {
-                val enter = if (reduceMotion) EnterTransition.None else fadeIn(tween(220))
+                val enter = if (reduceMotion) EnterTransition.None else fadeIn(tween(250))
                 (enter togetherWith ExitTransition.None).using(null)
             },
-            label = "developerProfilePage",
-        ) { showMixtape ->
-            if (showMixtape) {
-                SecretMixtapeContent(
-                    onBack = { mixtapeOpen = false },
-                    onPlayTrack = { song ->
-                        if (mixtapeOpen && sheetState.targetValue == SheetValue.Expanded && onPlayMixtape(song)) {
-                            onDismiss()
-                            true
-                        } else {
-                            false
-                        }
-                    },
-                )
-            } else {
-                DeveloperProfileContent(
+            label = "Hidden Sessions page",
+        ) { visiblePage ->
+            when (visiblePage) {
+                DeveloperPage.Profile -> DeveloperProfileContent(
                     avatarTapCount = avatarTapCount,
                     envelopeOpening = envelopeOpening,
                     reduceMotion = reduceMotion,
                     onSpin = {
-                        if (!mixtapeOpen && !envelopeOpening && avatarTapCount < AVATAR_TAP_TARGET) {
+                        if (page != DeveloperPage.Profile || envelopeOpening ||
+                            avatarTapCount >= AVATAR_TAP_TARGET
+                        ) null
+                        else {
                             preloadRequested = true
-                            avatarTapCount++
+                            ++avatarTapCount
                         }
                     },
                     onRevealMixtape = {
-                        if (mixtapeOpen || envelopeOpening || avatarTapCount < AVATAR_TAP_TARGET ||
-                            sheetState.targetValue != SheetValue.Expanded
+                        if (page != DeveloperPage.Profile || envelopeOpening ||
+                            avatarTapCount < AVATAR_TAP_TARGET || sheetState.targetValue != SheetValue.Expanded
                         ) false
                         else {
                             preloadRequested = true
@@ -696,263 +689,312 @@ private fun DeveloperProfileSheet(
                         }
                     },
                 )
+                DeveloperPage.Mixtape -> SecretMixtapeContent(
+                    player = player,
+                    active = page == DeveloperPage.Mixtape && sheetState.targetValue == SheetValue.Expanded,
+                    onBack = { page = DeveloperPage.Profile },
+                    onKeepSecret = { if (page == DeveloperPage.Mixtape) page = DeveloperPage.Confirmation },
+                    onTogglePlayback = onToggleMixtapePlayback,
+                    onPlayTrack = { song ->
+                        page == DeveloperPage.Mixtape &&
+                            sheetState.targetValue == SheetValue.Expanded && onPlayMixtape(song)
+                    },
+                )
+                DeveloperPage.Confirmation -> HiddenSessionsConfirmation(
+                    reduceMotion = reduceMotion,
+                    onDismiss = { page = DeveloperPage.Profile },
+                )
             }
         }
     }
 }
+
+private enum class DeveloperPage { Profile, Mixtape, Confirmation }
 
 @Composable
 private fun DeveloperProfileContent(
     avatarTapCount: Int,
     envelopeOpening: Boolean,
     reduceMotion: Boolean,
-    onSpin: () -> Unit,
+    onSpin: () -> Int?,
     onRevealMixtape: () -> Boolean,
 ) {
     val uriHandler = LocalUriHandler.current
     val haptics = rememberHaptics()
+    val colors = sessionsColors
+    val unlocked = avatarTapCount >= AVATAR_TAP_TARGET
     val tapScale = remember { Animatable(1f) }
-    val grooveProgress by animateFloatAsState(
-        targetValue = avatarTapCount.toFloat(),
-        animationSpec = if (reduceMotion) snap() else tween(420, easing = FastOutSlowInEasing),
-        label = "profileRecordGrooves",
+    var lastTapFeedback by remember { mutableStateOf<Long?>(null) }
+    var hint by remember(avatarTapCount) {
+        mutableIntStateOf(
+            when {
+                unlocked -> R.string.sessions_unlock_found
+                avatarTapCount > 0 -> R.string.sessions_unlock_curious
+                else -> R.string.sessions_unlock_hint
+            },
+        )
+    }
+    val grooves by animateFloatAsState(
+        targetValue = avatarTapCount.toFloat() / AVATAR_TAP_TARGET,
+        animationSpec = if (reduceMotion) snap() else tween(340, easing = FastOutSlowInEasing),
+        label = "Portrait grooves",
     )
 
     LaunchedEffect(avatarTapCount, reduceMotion) {
-        if (avatarTapCount == 0 || reduceMotion) {
-            tapScale.snapTo(1f)
-        } else {
-            tapScale.snapTo(0.95f)
-            tapScale.animateTo(
-                1f,
-                spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessMedium),
-            )
+        if (avatarTapCount == 0 || reduceMotion) tapScale.snapTo(1f)
+        else {
+            tapScale.animateTo(0.96f, tween(70))
+            tapScale.animateTo(1f, spring(dampingRatio = Spring.DampingRatioNoBouncy))
+        }
+    }
+    LaunchedEffect(avatarTapCount) {
+        if (avatarTapCount > 0) {
+            delay(1_100)
+            hint = if (unlocked) R.string.sessions_unlock_private else R.string.sessions_unlock_intermediate
         }
     }
 
-    val colors = MaterialTheme.colorScheme
     Column(
-        modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState())
-            .drawBehind {
-                drawRect(
-                    Brush.radialGradient(
-                        colors = listOf(Color(0xFF442431), colors.surface),
-                        center = Offset(size.width / 2f, 76.dp.toPx()),
-                        radius = 174.dp.toPx(),
-                    ),
-                )
-            }
-            .padding(horizontal = 24.dp)
-            .padding(top = 14.dp, bottom = 24.dp),
+        modifier = Modifier.fillMaxWidth()
+            .sessionsAtmosphere(colors.paper) { colors.wash }
+            .verticalScroll(rememberScrollState())
+            .padding(start = 24.dp, end = 24.dp, top = 8.dp, bottom = 24.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        Box(Modifier.size(width = 224.dp, height = 128.dp)) {
+        SessionsRuledLabel(stringResource(R.string.sessions_behind_music), centered = true)
+        Spacer(Modifier.height(14.dp))
+        Box(Modifier.size(width = 242.dp, height = 148.dp)) {
             Box(
-                modifier = Modifier
-                    .align(Alignment.Center)
-                    .size(128.dp)
+                modifier = Modifier.align(Alignment.Center).size(142.dp)
+                    .graphicsLayer {
+                        scaleX = tapScale.value
+                        scaleY = tapScale.value
+                    }
                     .clip(CircleShape)
                     .clickable(
-                        enabled = !envelopeOpening && avatarTapCount < AVATAR_TAP_TARGET,
+                        enabled = !unlocked && !envelopeOpening,
                         role = Role.Button,
                         onClickLabel = stringResource(R.string.about_avatar_action),
                     ) {
-                        onSpin()
-                        haptics.play(if (avatarTapCount == 0) Haptic.Tap else Haptic.Select)
+                        onSpin()?.let { taps ->
+                            val now = SystemClock.uptimeMillis()
+                            if (taps == AVATAR_TAP_TARGET ||
+                                lastTapFeedback?.let { now - it >= 90L } != false
+                            ) {
+                                haptics.play(if (taps == AVATAR_TAP_TARGET) Haptic.ToggleOn else Haptic.Tick)
+                                lastTapFeedback = now
+                            }
+                        }
                     },
                 contentAlignment = Alignment.Center,
             ) {
                 Canvas(Modifier.fillMaxSize().graphicsLayer {
-                    rotationZ = if (reduceMotion) 0f else grooveProgress * 48f
+                    rotationZ = if (reduceMotion) 0f else grooves * 62f
                 }) {
-                    drawCircle(Color(0xFF21151B), radius = 62.dp.toPx())
-                    repeat(AVATAR_TAP_TARGET) { index ->
-                        val radius = (50 + index * 8).dp.toPx()
-                        val grooveFill = (grooveProgress - index).coerceIn(0f, 1f)
-                        val width = 2.dp.toPx()
-                        drawCircle(Color(0xFF6E4956), radius = radius, style = Stroke(width))
-                        if (grooveFill > 0f) {
-                            drawArc(
-                                color = Color(0xFFFF9FB1),
-                                startAngle = -90f + index * 24f,
-                                sweepAngle = 356f * grooveFill,
-                                useCenter = false,
-                                topLeft = center - Offset(radius, radius),
-                                size = Size(radius * 2f, radius * 2f),
-                                style = Stroke(width = width, cap = StrokeCap.Round),
-                            )
-                        }
+                    drawCircle(Color(0xFF1C181B))
+                    repeat(5) { index ->
+                        val radius = (55 + index * 3).dp.toPx()
+                        val fill = (grooves * 5f - index).coerceIn(0f, 1f)
+                        val stroke = Stroke(1.dp.toPx(), cap = StrokeCap.Round)
+                        drawCircle(Color(0xFF62434F), radius = radius, style = stroke)
+                        drawArc(
+                            color = Color(0xFFDDA5B4).copy(alpha = 0.70f),
+                            startAngle = -105f + index * 23f,
+                            sweepAngle = fill * 316f,
+                            useCenter = false,
+                            topLeft = center - Offset(radius, radius),
+                            size = Size(radius * 2f, radius * 2f),
+                            style = stroke,
+                        )
                     }
                 }
-                Box(Modifier.graphicsLayer {
-                    scaleX = tapScale.value
-                    scaleY = tapScale.value
-                }) {
-                    DeveloperAvatar(
-                        size = 86.dp,
-                        contentDescription = stringResource(R.string.about_developer_avatar_cd),
-                    )
-                }
-                androidx.compose.animation.AnimatedVisibility(
-                    visible = avatarTapCount < AVATAR_TAP_TARGET,
-                    enter = if (reduceMotion) EnterTransition.None else fadeIn() + scaleIn(),
-                    exit = if (reduceMotion) ExitTransition.None else fadeOut() + scaleOut(),
-                    modifier = Modifier
-                        .align(Alignment.BottomEnd)
-                        .padding(end = 17.dp, bottom = 17.dp),
-                ) {
-                    Surface(
-                        modifier = Modifier.size(26.dp),
-                        shape = CircleShape,
-                        color = Color(0xFF331822),
-                        border = BorderStroke(1.5.dp, Color(0xFFFF8DA1)),
-                    ) {
-                        Box(contentAlignment = Alignment.Center) {
-                            Icon(
-                                imageVector = if (avatarTapCount == 0) SfIcons.MusicNote else SfIcons.Lock,
-                                contentDescription = null,
-                                tint = Color(0xFFFFC5D0),
-                                modifier = Modifier.size(13.dp),
-                            )
-                        }
+                DeveloperAvatar(102.dp, contentDescription = stringResource(R.string.about_developer_avatar_cd))
+            }
+            Surface(
+                modifier = Modifier.align(Alignment.BottomCenter).offset(x = 48.dp, y = (-9).dp).size(27.dp),
+                shape = CircleShape,
+                color = Color(0xFF391923),
+                border = BorderStroke(1.dp, Color(0xFFAD7787)),
+            ) {
+                Crossfade(
+                    targetState = when {
+                        unlocked -> Icons.Rounded.LockOpen
+                        avatarTapCount > 0 -> SfIcons.Lock
+                        else -> SfIcons.MusicNote
+                    },
+                    animationSpec = if (reduceMotion) snap() else tween(160),
+                    label = "Portrait badge",
+                ) { icon ->
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(icon, null, Modifier.size(14.dp), tint = Color(0xFFDDA5B4))
                     }
                 }
             }
             androidx.compose.animation.AnimatedVisibility(
-                visible = avatarTapCount >= AVATAR_TAP_TARGET,
-                modifier = Modifier.align(Alignment.BottomEnd).padding(bottom = 4.dp),
-                enter = if (reduceMotion) EnterTransition.None else fadeIn() + scaleIn(),
+                visible = unlocked,
+                modifier = Modifier.align(Alignment.CenterEnd).offset(y = (-33).dp),
+                enter = if (reduceMotion) EnterTransition.None else {
+                    fadeIn(tween(260)) + scaleIn(spring(dampingRatio = 0.76f), initialScale = 0.75f) +
+                        slideInVertically(tween(340, easing = FastOutSlowInEasing)) { it / 5 }
+                },
                 exit = ExitTransition.None,
             ) {
-                MixtapeEnvelope(
-                    opening = envelopeOpening,
-                    reduceMotion = reduceMotion,
-                    onClick = { if (onRevealMixtape()) haptics.play(Haptic.Slam) },
-                )
+                MixtapeEnvelope(envelopeOpening, reduceMotion) {
+                    if (onRevealMixtape()) haptics.play(Haptic.Expand)
+                }
             }
         }
 
-        val hint = when {
-            envelopeOpening -> R.string.about_avatar_hint_third
-            avatarTapCount == AVATAR_TAP_TARGET -> R.string.about_avatar_tap_card
-            avatarTapCount == 1 -> R.string.about_avatar_hint_first
-            else -> R.string.about_avatar_mixtape_hint
-        }
         Text(
-            text = stringResource(hint),
-            style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Medium),
-            color = Color(0xFFFFB7C4),
+            stringResource(R.string.about_developer_name),
+            style = sessionsDisplay(30, 36),
+            color = colors.ink,
             textAlign = TextAlign.Center,
-            modifier = Modifier.padding(top = 8.dp).semantics { liveRegion = LiveRegionMode.Polite },
-        )
-
-        Text(
-            text = stringResource(R.string.about_developer_name),
-            style = MaterialTheme.typography.headlineMedium.copy(fontWeight = FontWeight.SemiBold),
-            color = Color.White,
-            textAlign = TextAlign.Center,
-            modifier = Modifier.padding(top = 16.dp).semantics { heading() },
+            modifier = Modifier.padding(top = 8.dp).semantics { heading() },
         )
         Text(
-            text = stringResource(R.string.about_developer_role),
-            style = MaterialTheme.typography.labelLarge,
-            color = Color(0xFFFFB7C4),
+            stringResource(R.string.about_developer_role),
+            style = OnboardingType.ui(13, FontWeight.Medium),
+            color = colors.mutedRose,
             textAlign = TextAlign.Center,
-            modifier = Modifier.padding(top = 4.dp),
         )
-        Surface(
-            modifier = Modifier.padding(top = 18.dp).widthIn(max = 360.dp),
-            shape = RoundedCornerShape(18.dp),
-            color = Color(0xFF24191D),
-            contentColor = Color(0xFFEDE2E6),
-            border = BorderStroke(1.dp, Color(0xFF49333C)),
-        ) {
-            Text(
-                text = stringResource(R.string.about_developer_bio),
-                style = MaterialTheme.typography.bodyMedium.copy(lineHeight = 22.sp),
-                textAlign = TextAlign.Center,
-                modifier = Modifier.padding(horizontal = 18.dp, vertical = 14.dp),
-            )
-        }
-
+        Text(
+            stringResource(R.string.sessions_creator_note),
+            style = OnboardingType.ui(15, lineHeight = 23),
+            color = colors.secondary,
+            textAlign = TextAlign.Center,
+            modifier = Modifier.padding(top = 16.dp).widthIn(max = 300.dp),
+        )
+        SessionsSignature(stringResource(R.string.sessions_creator_signature), 28, Modifier.padding(top = 2.dp))
         FlowRow(
-            modifier = Modifier.padding(top = 18.dp),
+            modifier = Modifier.padding(top = 12.dp),
             horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.CenterHorizontally),
-            verticalArrangement = Arrangement.spacedBy(10.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
         ) {
-            OutlinedButton(
-                onClick = {
-                    haptics.play(Haptic.Tap)
-                    runCatching { uriHandler.openUri(TELEGRAM_URL) }
-                },
-                shape = CircleShape,
-                border = BorderStroke(1.dp, Color(0xFF6B5860)),
-                colors = ButtonDefaults.outlinedButtonColors(
-                    containerColor = Color(0xFF1F171A),
-                    contentColor = Color.White,
-                ),
-                modifier = Modifier.heightIn(min = 48.dp),
-            ) {
-                Icon(Icons.AutoMirrored.Rounded.Send, null, Modifier.size(ButtonDefaults.IconSize))
-                Spacer(Modifier.width(ButtonDefaults.IconSpacing))
-                Text(stringResource(R.string.about_developer_telegram))
+            for ((label, url) in listOf(
+                R.string.about_developer_telegram to TELEGRAM_URL,
+                R.string.about_instagram to INSTAGRAM_URL,
+            )) {
+                FilledTonalButton(
+                    onClick = {
+                        haptics.play(Haptic.Tick)
+                        runCatching { uriHandler.openUri(url) }
+                    },
+                    shape = RoundedCornerShape(16.dp),
+                    colors = ButtonDefaults.filledTonalButtonColors(
+                        containerColor = colors.panel,
+                        contentColor = colors.ink,
+                    ),
+                    modifier = Modifier.heightIn(min = 48.dp),
+                ) {
+                    if (label == R.string.about_developer_telegram) {
+                        Icon(Icons.AutoMirrored.Rounded.Send, null, Modifier.size(16.dp))
+                    } else {
+                        Icon(painterResource(R.drawable.ic_instagram), null, Modifier.size(16.dp))
+                    }
+                    Spacer(Modifier.width(8.dp))
+                    Text(stringResource(label), style = OnboardingType.ui(13, FontWeight.SemiBold))
+                }
             }
-            OutlinedButton(
-                onClick = {
-                    haptics.play(Haptic.Tap)
-                    runCatching { uriHandler.openUri(INSTAGRAM_URL) }
-                },
-                shape = CircleShape,
-                border = BorderStroke(1.dp, Color(0xFF6B5860)),
-                colors = ButtonDefaults.outlinedButtonColors(
-                    containerColor = Color(0xFF1F171A),
-                    contentColor = Color.White,
-                ),
-                modifier = Modifier.heightIn(min = 48.dp),
-            ) {
-                Icon(painterResource(R.drawable.ic_instagram), null, Modifier.size(ButtonDefaults.IconSize))
-                Spacer(Modifier.width(ButtonDefaults.IconSpacing))
-                Text(stringResource(R.string.about_instagram))
-            }
+        }
+
+        Text(
+            stringResource(hint),
+            style = sessionsDisplay(16, 22, italic = true),
+            color = colors.rose,
+            textAlign = TextAlign.Center,
+            modifier = Modifier.padding(top = 12.dp).semantics { liveRegion = LiveRegionMode.Polite },
+        )
+        if (unlocked) {
+            Text(
+                stringResource(R.string.sessions_open_envelope),
+                style = OnboardingType.ui(12),
+                color = colors.secondary,
+                textAlign = TextAlign.Center,
+            )
         }
     }
 }
 
 @Composable
-private fun MixtapeEnvelope(
-    opening: Boolean,
-    reduceMotion: Boolean,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    val tilt by animateFloatAsState(
-        targetValue = if (opening) 0f else -10f,
-        animationSpec = if (reduceMotion) snap() else tween(ENVELOPE_OPEN_MS),
-        label = "mixtapeEnvelopeTilt",
+private fun MixtapeEnvelope(opening: Boolean, reduceMotion: Boolean, onClick: () -> Unit) {
+    val progress by animateFloatAsState(
+        targetValue = if (opening) 1f else 0f,
+        animationSpec = if (reduceMotion) snap() else tween(ENVELOPE_OPEN_MS, easing = FastOutSlowInEasing),
+        label = "Envelope opening",
     )
-    val label = stringResource(R.string.about_open_secret_mixtape)
-    val shape = RoundedCornerShape(16.dp)
+    val label = stringResource(R.string.sessions_open_envelope)
+    val paper = Color(0xFFF2E3D1)
+    val fold = Color(0xFFB7988F)
     Box(
-        modifier = modifier.size(52.dp).clip(shape).clickable(
-            enabled = !opening,
-            onClickLabel = label,
-            role = Role.Button,
-            onClick = onClick,
+        Modifier.size(width = 71.dp, height = 70.dp).clickable(
+            enabled = !opening, role = Role.Button, onClickLabel = label, onClick = onClick,
         ).semantics { contentDescription = label },
-        contentAlignment = Alignment.Center,
+        contentAlignment = Alignment.BottomCenter,
     ) {
-        Surface(
-            modifier = Modifier.size(44.dp).graphicsLayer { rotationZ = tilt },
-            shape = RoundedCornerShape(13.dp),
-            color = Color(0xFFFFD6DE),
-            contentColor = Color(0xFF642538),
+        Box(
+            Modifier.size(width = 61.dp, height = 39.dp).graphicsLayer {
+                rotationZ = -6f + 6f * progress
+                val squeeze = (1f - kotlin.math.abs(progress * 7f - 1f)).coerceAtLeast(0f) * 0.06f
+                scaleX = 1f - squeeze
+                scaleY = scaleX
+            },
+            contentAlignment = Alignment.Center,
         ) {
-            Box(contentAlignment = Alignment.Center) {
-                if (opening) {
-                    Icon(Icons.Rounded.Drafts, contentDescription = null, modifier = Modifier.size(24.dp))
-                } else {
-                    Text("💌", fontSize = 23.sp, maxLines = 1, modifier = Modifier.clearAndSetSemantics {})
+            Canvas(Modifier.fillMaxSize()) {
+                val w = size.width
+                val h = size.height
+                val open = ((progress - 0.18f) / 0.62f).coerceIn(0f, 1f)
+                val sleeve = ((progress - 0.38f) / 0.62f).coerceIn(0f, 1f)
+                val stroke = 0.8.dp.toPx()
+                val corner = CornerRadius(3.dp.toPx())
+                drawRoundRect(paper, cornerRadius = corner)
+                val flap = Path().apply {
+                    moveTo(0f, 0f)
+                    lineTo(w, 0f)
+                    lineTo(w / 2, h * (0.62f - 1.30f * open))
+                    close()
                 }
+                if (open > 0.45f) {
+                    drawPath(flap, Color(0xFFE0C8B7))
+                    drawPath(flap, fold, style = Stroke(stroke))
+                }
+                if (sleeve > 0f) {
+                    val top = h * (0.12f - 0.74f * sleeve)
+                    drawRoundRect(Color(0xFF391923), Offset(w * 0.22f, top), Size(w * 0.56f, h * 0.9f), corner)
+                    drawCircle(Color(0xFFAD7787), h * 0.18f, Offset(w * 0.5f, top + h * 0.33f), style = Stroke(stroke))
+                }
+                val front = Path().apply {
+                    moveTo(0f, h * 0.15f)
+                    lineTo(w / 2, h * 0.52f)
+                    lineTo(w, h * 0.15f)
+                    lineTo(w, h)
+                    lineTo(0f, h)
+                    close()
+                }
+                drawPath(front, paper)
+                drawLine(fold, Offset(0f, h), Offset(w * 0.41f, h * 0.47f), stroke)
+                drawLine(fold, Offset(w, h), Offset(w * 0.59f, h * 0.47f), stroke)
+                if (open <= 0.45f) {
+                    drawPath(flap, Color(0xFFF9EFE0))
+                    drawPath(flap, fold, style = Stroke(stroke))
+                }
+            }
+            Box(
+                Modifier.offset(y = 4.dp).size(21.dp).graphicsLayer {
+                    val separation = (progress * 3f).coerceAtMost(1f)
+                    translationX = 13.dp.toPx() * separation
+                    translationY = -8.dp.toPx() * separation
+                    alpha = 1f - separation
+                    rotationZ = 18f * separation
+                }.background(Color(0xFF962B45), CircleShape),
+                contentAlignment = Alignment.Center,
+            ) {
+                Image(
+                    painterResource(R.drawable.ic_sonora_logo), null,
+                    Modifier.size(12.dp),
+                    colorFilter = ColorFilter.tint(Color(0xFFF2C4CC)),
+                )
             }
         }
     }
