@@ -151,6 +151,7 @@ data class Song(
     val feedbackToken: String? = null,
     /** Listen Together member who manually added this queue entry. */
     val queueAddedByName: String? = null,
+    val isPodcast: Boolean = false,
 ) {
     /** Legacy derived property: true if and only if [queueTier] is [QueueTier.AUTOPLAY]. */
     val fromAutoplay: Boolean get() = queueTier == QueueTier.AUTOPLAY

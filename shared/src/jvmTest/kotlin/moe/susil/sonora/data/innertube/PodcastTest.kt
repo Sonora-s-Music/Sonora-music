@@ -70,6 +70,7 @@ class PodcastTest {
         assertEquals(listOf("2:43:00", "34:00"), songs.map { it.durationText })
         // Widescreen art, but an episode is listened to.
         assertFalse(songs.any { it.isVideo })
+        assertTrue(songs.all { it.isPodcast })
         assertEquals("PAGE2", InnertubeParser.continuationToken(showPage))
     }
 
@@ -135,5 +136,6 @@ class PodcastTest {
         assertEquals("Y566_T-YlNQ", song.videoId)
         assertEquals("Figuring Out With Raj Shamani", song.artist)
         assertFalse(song.isVideo)
+        assertTrue(song.isPodcast)
     }
 }

@@ -2742,7 +2742,7 @@ class PlaybackService : MediaLibraryService() {
             }
         // SharePlay's place in the car: start a party from Now Playing, then passengers
         // scan its QR under Library > Listen together. Signed in only, as parties are.
-        val party = if (!ListenTogether.hasServer || !ListenTogether.canJoin()) null else {
+        val party = if (!ListenTogether.canJoin()) null else {
             // A sleeping party server can take a while to answer; the button shows it's on it.
             val creating = partyStartJob?.isActive == true
             CommandButton.Builder(CommandButton.ICON_UNDEFINED)
