@@ -1,0 +1,88 @@
+package moe.susil.sonora.ui.onboarding
+
+import android.app.NotificationManager
+import android.media.AudioManager
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class OnboardingWelcomeCueTest {
+
+    private fun normalEnv() = WelcomeCueEnvironment(
+        alreadyPlayedInSession = false,
+        alreadyPlayedPersisted = false,
+        ringerMode = AudioManager.RINGER_MODE_NORMAL,
+        interruptionFilter = NotificationManager.INTERRUPTION_FILTER_ALL,
+        mediaAllowedInPriorityDnd = false,
+        musicStreamVolume = 7,
+        musicStreamMuted = false,
+        otherMusicActive = false,
+    )
+
+    @Test
+    fun `plays when first run and device allows gentle media playback`() {
+        assertTrue(shouldPlayOnboardingWelcomeCue(normalEnv()))
+    }
+
+    @Test
+    fun `does not replay within same onboarding session or after rotation`() {
+        assertFalse(shouldPlayOnboardingWelcomeCue(normalEnv().copy(alreadyPlayedInSession = true)))
+    }
+
+    @Test
+    fun `does not replay on subsequent app launches once persisted`() {
+        assertFalse(shouldPlayOnboardingWelcomeCue(normalEnv().copy(alreadyPlayedPersisted = true)))
+    }
+
+    @Test
+    fun `honors silent and vibrate ringer modes`() {
+        assertFalse(shouldPlayOnboardingWelcomeCue(normalEnv().copy(ringerMode = AudioManager.RINGER_MODE_SILENT)))
+        assertFalse(shouldPlayOnboardingWelcomeCue(normalEnv().copy(ringerMode = AudioManager.RINGER_MODE_VIBRATE)))
+    }
+
+    @Test
+    fun `honors Do Not Disturb filters`() {
+        assertFalse(
+            shouldPlayOnboardingWelcomeCue(
+                normalEnv().copy(interruptionFilter = NotificationManager.INTERRUPTION_FILTER_NONE),
+            ),
+        )
+        assertFalse(
+            shouldPlayOnboardingWelcomeCue(
+                normalEnv().copy(interruptionFilter = NotificationManager.INTERRUPTION_FILTER_ALARMS),
+            ),
+        )
+        assertFalse(
+            shouldPlayOnboardingWelcomeCue(
+                normalEnv().copy(
+                    interruptionFilter = NotificationManager.INTERRUPTION_FILTER_PRIORITY,
+                    mediaAllowedInPriorityDnd = false,
+                ),
+            ),
+        )
+        assertTrue(
+            shouldPlayOnboardingWelcomeCue(
+                normalEnv().copy(
+                    interruptionFilter = NotificationManager.INTERRUPTION_FILTER_PRIORITY,
+                    mediaAllowedInPriorityDnd = true,
+                ),
+            ),
+        )
+    }
+
+    @Test
+    fun `honors muted or zero media volume`() {
+        assertFalse(shouldPlayOnboardingWelcomeCue(normalEnv().copy(musicStreamVolume = 0)))
+        assertFalse(shouldPlayOnboardingWelcomeCue(normalEnv().copy(musicStreamMuted = true)))
+    }
+
+    @Test
+    fun `does not interrupt existing music playback`() {
+        assertFalse(shouldPlayOnboardingWelcomeCue(normalEnv().copy(otherMusicActive = true)))
+    }
+
+    @Test
+    fun `target volume remains gentle`() {
+        assertTrue(WELCOME_CUE_TARGET_VOLUME in 0.1f..0.4f)
+    }
+}

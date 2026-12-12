@@ -1,0 +1,1056 @@
+package moe.susil.sonora.ui.screens
+
+import android.content.ClipboardManager
+import android.content.ClipData
+import android.os.Build
+import android.os.SystemClock
+import android.widget.Toast
+import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.snap
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.Crossfade
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.background
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.automirrored.rounded.Send
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.BugReport
+import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.Code
+import androidx.compose.material.icons.rounded.ContentCopy
+import androidx.compose.material.icons.rounded.DownloadDone
+import androidx.compose.material.icons.rounded.ErrorOutline
+import androidx.compose.material.icons.rounded.KeyboardArrowDown
+import androidx.compose.material.icons.rounded.LockOpen
+import androidx.compose.material.icons.rounded.Palette
+import androidx.compose.material.icons.rounded.SystemUpdate
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.material3.SheetValue
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.Dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
+import moe.susil.sonora.BuildConfig
+import moe.susil.sonora.data.AppUpdateChecker
+import moe.susil.sonora.data.model.Song
+import moe.susil.sonora.playback.PlayerState
+import moe.susil.sonora.R
+import moe.susil.sonora.ui.haptics.Haptic
+import moe.susil.sonora.ui.haptics.rememberHaptics
+import moe.susil.sonora.ui.icons.SfIcons
+import moe.susil.sonora.ui.onboarding.OnboardingType
+import moe.susil.sonora.ui.theme.AccentRed
+
+private const val GITHUB_URL = "https://github.com/susil0311/Sonora-music"
+private const val ISSUES_URL = "https://github.com/susil0311/Sonora-music/issues"
+private const val LICENSE_URL = "https://github.com/susil0311/Sonora-music/blob/main/LICENSE"
+private const val TELEGRAM_URL = "https://t.me/mikey3op"
+private const val INSTAGRAM_URL = "https://www.instagram.com/susil.archive_"
+
+private const val ENVELOPE_OPEN_MS = 580
+private const val AVATAR_TAP_TARGET = 2
+
+private enum class UpdateCheckStatus { IDLE, CHECKING, UP_TO_DATE, ERROR }
+
+@Composable
+fun AboutScreen(
+    contentPadding: PaddingValues,
+    onOpenSupport: () -> Unit,
+    onShowUpdateDialog: () -> Unit,
+    onPlayMixtape: suspend (List<Song>) -> Boolean,
+    player: PlayerState,
+    onToggleMixtapePlayback: (String) -> Boolean,
+    modifier: Modifier = Modifier,
+) {
+    val colors = MaterialTheme.colorScheme
+    val uriHandler = LocalUriHandler.current
+    val haptics = rememberHaptics()
+    var showDeveloper by rememberSaveable { mutableStateOf(false) }
+
+    AboutPage(contentPadding, modifier) {
+        AboutHero()
+
+        SettingsGroup(topSpacing = 14.dp) {
+            AboutUpdateRow(onShowUpdateDialog)
+        }
+
+        SettingsGroup(header = stringResource(R.string.about_developer_header)) {
+            SettingsRow(
+                title = stringResource(R.string.about_developer_name),
+                subtitle = stringResource(R.string.about_developer_role),
+                titleMaxLines = Int.MAX_VALUE,
+                iconContent = { DeveloperAvatar(size = 40.dp) },
+                trailing = {
+                    Icon(
+                        imageVector = SfIcons.ChevronRight,
+                        contentDescription = null,
+                        tint = colors.onSurfaceVariant,
+                        modifier = Modifier.size(18.dp),
+                    )
+                },
+                onClick = {
+                    haptics.play(Haptic.Tap)
+                    showDeveloper = true
+                },
+            )
+        }
+
+        Surface(
+            modifier = Modifier.fillMaxWidth().padding(horizontal = GROUP_INSET).padding(top = 8.dp),
+            shape = GroupShape,
+            color = colors.surfaceVariant,
+            border = BorderStroke(1.dp, colors.outlineVariant),
+        ) {
+            SettingsRow(
+                iconContent = {
+                    Image(
+                        painter = painterResource(R.drawable.support_developer_sticker),
+                        contentDescription = null,
+                        modifier = Modifier.size(48.dp),
+                        contentScale = ContentScale.Fit,
+                    )
+                },
+                title = stringResource(R.string.about_feed_developer),
+                subtitle = stringResource(R.string.about_feed_developer_subtitle),
+                titleMaxLines = Int.MAX_VALUE,
+                modifier = Modifier.background(
+                    Brush.horizontalGradient(listOf(AccentRed.copy(alpha = 0.06f), colors.surfaceVariant)),
+                ),
+                trailing = {
+                    Icon(
+                        imageVector = SfIcons.ChevronRight,
+                        contentDescription = null,
+                        tint = colors.onSurfaceVariant,
+                        modifier = Modifier.size(18.dp),
+                    )
+                },
+                onClick = {
+                    haptics.play(Haptic.Tap)
+                    onOpenSupport()
+                },
+            )
+        }
+
+        SettingsGroup(
+            header = stringResource(R.string.about_links_header),
+            headerTopSpacing = 20.dp,
+        ) {
+            SettingsRow(
+                icon = Icons.Rounded.Code,
+                title = stringResource(R.string.about_source_code),
+                subtitle = stringResource(R.string.about_source_code_subtitle),
+                titleMaxLines = Int.MAX_VALUE,
+                onClick = {
+                    haptics.play(Haptic.Tap)
+                    runCatching { uriHandler.openUri(GITHUB_URL) }
+                },
+            )
+            RowDivider()
+            SettingsRow(
+                icon = Icons.Rounded.BugReport,
+                title = stringResource(R.string.about_report_issue),
+                subtitle = stringResource(R.string.about_report_issue_subtitle),
+                titleMaxLines = Int.MAX_VALUE,
+                onClick = {
+                    haptics.play(Haptic.Tap)
+                    runCatching { uriHandler.openUri(ISSUES_URL) }
+                },
+            )
+        }
+
+        SettingsGroup(
+            header = stringResource(R.string.about_credits_header),
+            headerTopSpacing = 20.dp,
+        ) {
+            SettingsRow(
+                icon = SfIcons.Info,
+                title = stringResource(R.string.about_license_title),
+                subtitle = stringResource(R.string.about_license_subtitle),
+                titleMaxLines = Int.MAX_VALUE,
+                onClick = {
+                    haptics.play(Haptic.Tap)
+                    runCatching { uriHandler.openUri(LICENSE_URL) }
+                },
+            )
+            RowDivider()
+            AboutLibraries()
+        }
+
+        FlowRow(
+            modifier = Modifier.fillMaxWidth().padding(horizontal = GROUP_INSET, vertical = 12.dp),
+            horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            FeatureChip(SfIcons.GraphicEq, stringResource(R.string.about_chip_lossless))
+            FeatureChip(SfIcons.Notes, stringResource(R.string.about_chip_lyrics))
+            FeatureChip(Icons.Rounded.Palette, stringResource(R.string.sonora_canvas_title))
+            FeatureChip(SfIcons.Groups, stringResource(R.string.about_chip_together))
+            FeatureChip(SfIcons.AutoAwesome, stringResource(R.string.about_chip_automix))
+        }
+
+        Box(
+            modifier = Modifier.fillMaxWidth().padding(horizontal = GROUP_INSET, vertical = 20.dp),
+            contentAlignment = Alignment.Center,
+        ) {
+            Text(
+                text = stringResource(R.string.about_made_with_love),
+                style = MaterialTheme.typography.labelMedium,
+                color = colors.onSurfaceVariant,
+            )
+        }
+    }
+
+    if (showDeveloper) {
+        DeveloperProfileSheet(
+            onDismiss = { showDeveloper = false },
+            onPlayMixtape = onPlayMixtape,
+            player = player,
+            onToggleMixtapePlayback = onToggleMixtapePlayback,
+        )
+    }
+}
+
+@Composable
+private fun AboutHero() {
+    val colors = MaterialTheme.colorScheme
+    Surface(
+        modifier = Modifier.fillMaxWidth().padding(horizontal = GROUP_INSET),
+        shape = RoundedCornerShape(24.dp),
+        color = colors.surface,
+        border = BorderStroke(1.dp, colors.outlineVariant),
+    ) {
+        BoxWithConstraints(
+            modifier = Modifier.fillMaxWidth().background(
+                Brush.verticalGradient(listOf(AccentRed.copy(alpha = 0.10f), colors.surface)),
+            ).padding(horizontal = 16.dp, vertical = 13.dp),
+        ) {
+            val stacked = maxWidth < 272.dp || LocalDensity.current.fontScale > 1.3f
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                if (stacked) {
+                    Column(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        AboutLogo()
+                        AboutIdentity(centered = true)
+                    }
+                } else {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(16.dp),
+                    ) {
+                        AboutLogo()
+                        AboutIdentity(modifier = Modifier.weight(1f))
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun AboutLogo() {
+    val colors = MaterialTheme.colorScheme
+    Box(
+        modifier = Modifier.size(88.dp).clip(CircleShape)
+            .background(colors.surfaceVariant).sonoraGlow(alpha = 0.28f),
+        contentAlignment = Alignment.Center,
+    ) {
+        Canvas(Modifier.matchParentSize()) {
+            for (ring in 0..3) {
+                drawCircle(
+                    color = colors.onSurfaceVariant.copy(alpha = 0.15f),
+                    radius = size.minDimension * (0.28f + ring * 0.062f),
+                    style = Stroke(width = 1.dp.toPx()),
+                )
+            }
+        }
+        Image(
+            painter = painterResource(R.drawable.ic_sonora_logo),
+            contentDescription = null,
+            modifier = Modifier.size(62.dp),
+        )
+    }
+}
+
+@Composable
+private fun AboutIdentity(modifier: Modifier = Modifier, centered: Boolean = false) {
+    val colors = MaterialTheme.colorScheme
+    val context = LocalContext.current
+    val haptics = rememberHaptics()
+    val reduceMotion = rememberMixtapeReduceMotion()
+    val textAlign = if (centered) TextAlign.Center else TextAlign.Start
+    Column(
+        modifier = modifier,
+        horizontalAlignment = if (centered) Alignment.CenterHorizontally else Alignment.Start,
+        verticalArrangement = Arrangement.spacedBy(5.dp),
+    ) {
+        Text(
+            text = stringResource(R.string.app_name),
+            style = MaterialTheme.typography.headlineLarge,
+            textAlign = textAlign,
+            modifier = Modifier.semantics { heading() },
+        )
+        Text(
+            text = stringResource(R.string.about_tagline),
+            style = MaterialTheme.typography.bodyMedium,
+            color = colors.onSurfaceVariant,
+            textAlign = textAlign,
+        )
+        Row(
+            modifier = Modifier
+                .padding(top = 3.dp)
+                .clip(RoundedCornerShape(8.dp))
+                .clickable(
+                    role = Role.Button,
+                    onClickLabel = stringResource(R.string.about_version_copy_action),
+                ) {
+                    haptics.play(Haptic.Tap)
+                    val summary = buildString {
+                        append("Sonora ")
+                        append(BuildConfig.VERSION_NAME)
+                        append(" (")
+                        append(BuildConfig.VERSION_CODE)
+                        append(") · Android ")
+                        append(Build.VERSION.RELEASE)
+                        append(" (SDK ")
+                        append(Build.VERSION.SDK_INT)
+                        append(") · ")
+                        append(Build.MANUFACTURER)
+                        append(' ')
+                        append(Build.MODEL)
+                    }
+                    val clipboard = context.getSystemService(ClipboardManager::class.java)
+                    clipboard?.setPrimaryClip(ClipData.newPlainText("Sonora version", summary))
+                    Toast.makeText(context, R.string.about_version_copied, Toast.LENGTH_SHORT).show()
+                }
+                .padding(horizontal = 4.dp, vertical = 2.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(7.dp),
+        ) {
+            Text(
+                text = stringResource(R.string.about_version, BuildConfig.VERSION_NAME),
+                style = MaterialTheme.typography.labelMedium,
+                color = colors.onSurfaceVariant,
+            )
+            Icon(
+                imageVector = Icons.Rounded.ContentCopy,
+                contentDescription = null,
+                tint = colors.onSurfaceVariant.copy(alpha = 0.72f),
+                modifier = Modifier.size(12.dp),
+            )
+        }
+    }
+}
+
+@Composable
+private fun FeatureChip(icon: ImageVector, label: String) {
+    val colors = MaterialTheme.colorScheme
+    Surface(
+        shape = CircleShape,
+        color = colors.surfaceVariant.copy(alpha = 0.52f),
+        border = BorderStroke(0.5.dp, colors.outlineVariant.copy(alpha = 0.65f)),
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(5.dp),
+        ) {
+            Icon(icon, contentDescription = null, tint = colors.onSurfaceVariant, modifier = Modifier.size(13.dp))
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelSmall,
+                color = colors.onSurfaceVariant,
+            )
+        }
+    }
+}
+
+@Composable
+private fun AboutUpdateRow(onShowUpdateDialog: () -> Unit) {
+    val colors = MaterialTheme.colorScheme
+    val scope = rememberCoroutineScope()
+    val haptics = rememberHaptics()
+    val availableUpdate by AppUpdateChecker.available.collectAsStateWithLifecycle()
+    val downloadState by AppUpdateChecker.download.collectAsStateWithLifecycle()
+    var updateStatus by remember { mutableStateOf(UpdateCheckStatus.IDLE) }
+
+    val update = availableUpdate
+    val downloading = downloadState as? AppUpdateChecker.DownloadState.Downloading
+    val failure = downloadState as? AppUpdateChecker.DownloadState.Failed
+    val isReady = downloadState is AppUpdateChecker.DownloadState.Ready && update != null
+    val isChecking = updateStatus == UpdateCheckStatus.CHECKING
+    val isError = failure != null || (update == null && updateStatus == UpdateCheckStatus.ERROR)
+    val isUpToDate = update == null && updateStatus == UpdateCheckStatus.UP_TO_DATE
+    val progress = downloading?.fraction?.coerceIn(0f, 1f)
+    val percent = progress?.let { (it * 100).toInt() } ?: 0
+
+    val subtitle = when {
+        isChecking -> stringResource(R.string.about_in_app_update_checking)
+        downloading != null && percent > 0 ->
+            stringResource(R.string.about_in_app_update_downloading_progress, percent)
+        downloading != null -> stringResource(R.string.about_in_app_update_downloading)
+        isReady -> stringResource(R.string.about_in_app_update_ready, update.version)
+        failure != null -> failure.message
+        update != null -> stringResource(R.string.about_in_app_update_available, update.version)
+        isError -> stringResource(R.string.about_in_app_update_error)
+        isUpToDate -> stringResource(R.string.about_in_app_update_latest, BuildConfig.VERSION_NAME)
+        else -> stringResource(R.string.about_in_app_update_subtitle)
+    }
+
+    SettingsRow(
+        icon = when {
+            isError -> Icons.Rounded.ErrorOutline
+            isReady -> Icons.Rounded.DownloadDone
+            isUpToDate -> Icons.Rounded.CheckCircle
+            else -> Icons.Rounded.SystemUpdate
+        },
+        title = stringResource(R.string.about_in_app_update),
+        subtitleContent = {
+            Text(
+                text = subtitle,
+                style = MaterialTheme.typography.bodyMedium,
+                color = if (isError) colors.error else colors.onSurfaceVariant,
+                modifier = if (downloading == null) {
+                    Modifier.semantics { liveRegion = LiveRegionMode.Polite }
+                } else {
+                    Modifier
+                },
+            )
+        },
+        titleMaxLines = Int.MAX_VALUE,
+        onClick = if (isChecking) {
+            null
+        } else {
+            {
+                haptics.play(Haptic.Tap)
+                if (update != null) {
+                    onShowUpdateDialog()
+                } else if (updateStatus != UpdateCheckStatus.CHECKING) {
+                    updateStatus = UpdateCheckStatus.CHECKING
+                    scope.launch {
+                        val result = AppUpdateChecker.check()
+                        updateStatus = when {
+                            AppUpdateChecker.available.value != null -> {
+                                onShowUpdateDialog()
+                                UpdateCheckStatus.IDLE
+                            }
+                            result.isFailure -> UpdateCheckStatus.ERROR
+                            else -> UpdateCheckStatus.UP_TO_DATE
+                        }
+                    }
+                }
+            }
+        },
+        trailing = if (isChecking || downloading != null) {
+            {
+                if (progress != null && progress > 0f) {
+                    CircularProgressIndicator(
+                        progress = { progress },
+                        modifier = Modifier.size(18.dp),
+                        strokeWidth = 2.dp,
+                    )
+                } else {
+                    CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
+                }
+            }
+        } else {
+            null
+        },
+    )
+}
+
+@Composable
+private fun AboutLibraries() {
+    var expanded by rememberSaveable { mutableStateOf(false) }
+    val colors = MaterialTheme.colorScheme
+    val reduceMotion = rememberMixtapeReduceMotion()
+    val haptics = rememberHaptics()
+    val expansionState = stringResource(
+        if (expanded) R.string.about_libraries_expanded else R.string.about_libraries_collapsed,
+    )
+    val rotation by animateFloatAsState(
+        targetValue = if (expanded) 180f else 0f,
+        animationSpec = if (reduceMotion) snap() else tween(220),
+        label = "creditsChevron",
+    )
+
+    SettingsRow(
+        icon = SfIcons.Apps,
+        title = stringResource(R.string.about_libraries_title),
+        subtitle = stringResource(R.string.about_libraries_collapsed_subtitle),
+        titleMaxLines = Int.MAX_VALUE,
+        modifier = Modifier.semantics { stateDescription = expansionState },
+        onClick = {
+            haptics.play(Haptic.Tap)
+            expanded = !expanded
+        },
+        trailing = {
+            Icon(
+                imageVector = Icons.Rounded.KeyboardArrowDown,
+                contentDescription = null,
+                tint = colors.onSurfaceVariant,
+                modifier = Modifier.size(20.dp).graphicsLayer { rotationZ = rotation },
+            )
+        },
+    )
+    AnimatedVisibility(
+        visible = expanded,
+        enter = if (reduceMotion) EnterTransition.None else fadeIn() + expandVertically(),
+        exit = if (reduceMotion) ExitTransition.None else fadeOut() + shrinkVertically(),
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(start = TEXT_INSET, end = ROW_INSET, bottom = 14.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(
+                    text = stringResource(R.string.about_credits_audio_label),
+                    style = MaterialTheme.typography.labelMedium,
+                    color = colors.onSurface,
+                )
+                Text(
+                    text = stringResource(R.string.about_credits_audio_list),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = colors.onSurfaceVariant,
+                )
+            }
+            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(
+                    text = stringResource(R.string.about_credits_metadata_label),
+                    style = MaterialTheme.typography.labelMedium,
+                    color = colors.onSurface,
+                )
+                Text(
+                    text = stringResource(R.string.about_credits_metadata_list),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = colors.onSurfaceVariant,
+                )
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun DeveloperProfileSheet(
+    onDismiss: () -> Unit,
+    onPlayMixtape: suspend (List<Song>) -> Boolean,
+    player: PlayerState,
+    onToggleMixtapePlayback: (String) -> Boolean,
+) {
+    val reduceMotion = rememberMixtapeReduceMotion()
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    var page by rememberSaveable { mutableStateOf(DeveloperPage.Profile) }
+    var avatarTapCount by rememberSaveable { mutableIntStateOf(0) }
+    var envelopeOpening by rememberSaveable { mutableStateOf(false) }
+
+    val appContext = LocalContext.current.applicationContext
+    LaunchedEffect(appContext) {
+        SecretMixtapeRepository.preload(context = appContext)
+    }
+
+    LaunchedEffect(envelopeOpening, reduceMotion) {
+        if (envelopeOpening) {
+            if (!reduceMotion) delay(ENVELOPE_OPEN_MS.toLong())
+            snapshotFlow {
+                sheetState.currentValue == SheetValue.Expanded || sheetState.targetValue != SheetValue.Expanded
+            }.first { it }
+            if (sheetState.targetValue == SheetValue.Expanded) page = DeveloperPage.Mixtape
+            avatarTapCount = 0
+            envelopeOpening = false
+        }
+    }
+
+    AboutProfileModal(onDismiss, sheetState, dismissOnBack = page == DeveloperPage.Profile) {
+        BackHandler(enabled = page != DeveloperPage.Profile) { page = DeveloperPage.Profile }
+        AnimatedContent(
+            targetState = page,
+            transitionSpec = {
+                val enter = if (reduceMotion) EnterTransition.None else fadeIn(tween(250))
+                (enter togetherWith ExitTransition.None).using(null)
+            },
+            label = "Hidden Sessions page",
+        ) { visiblePage ->
+            when (visiblePage) {
+                DeveloperPage.Profile -> DeveloperProfileContent(
+                    avatarTapCount = avatarTapCount,
+                    envelopeOpening = envelopeOpening,
+                    reduceMotion = reduceMotion,
+                    onSpin = {
+                        if (page != DeveloperPage.Profile || envelopeOpening ||
+                            avatarTapCount >= AVATAR_TAP_TARGET
+                        ) null
+                        else {
+                            ++avatarTapCount
+                        }
+                    },
+                    onRevealMixtape = {
+                        if (page != DeveloperPage.Profile || envelopeOpening ||
+                            avatarTapCount < AVATAR_TAP_TARGET || sheetState.targetValue != SheetValue.Expanded
+                        ) false
+                        else {
+                            envelopeOpening = true
+                            true
+                        }
+                    },
+                )
+                DeveloperPage.Mixtape -> SecretMixtapeContent(
+                    player = player,
+                    active = page == DeveloperPage.Mixtape && sheetState.targetValue == SheetValue.Expanded,
+                    onBack = { page = DeveloperPage.Profile },
+                    onKeepSecret = { if (page == DeveloperPage.Mixtape) page = DeveloperPage.Confirmation },
+                    onTogglePlayback = onToggleMixtapePlayback,
+                    onPlayTrack = { tape ->
+                        page == DeveloperPage.Mixtape &&
+                            sheetState.targetValue == SheetValue.Expanded && onPlayMixtape(tape)
+                    },
+                )
+                DeveloperPage.Confirmation -> HiddenSessionsConfirmation(
+                    reduceMotion = reduceMotion,
+                    onDismiss = { page = DeveloperPage.Profile },
+                )
+            }
+        }
+    }
+}
+
+private enum class DeveloperPage { Profile, Mixtape, Confirmation }
+
+@Composable
+private fun DeveloperProfileContent(
+    avatarTapCount: Int,
+    envelopeOpening: Boolean,
+    reduceMotion: Boolean,
+    onSpin: () -> Int?,
+    onRevealMixtape: () -> Boolean,
+) {
+    val uriHandler = LocalUriHandler.current
+    val haptics = rememberHaptics()
+    val colors = sessionsColors
+    val unlocked = avatarTapCount >= AVATAR_TAP_TARGET
+    val pulse = remember { Animatable(1f) }
+    LaunchedEffect(avatarTapCount, reduceMotion) {
+        if (avatarTapCount > 0 && !reduceMotion) {
+            pulse.snapTo(0f)
+            pulse.animateTo(1f, tween(420))
+        } else pulse.snapTo(1f)
+    }
+    val tapScale = remember { Animatable(1f) }
+    var lastTapFeedback by remember { mutableStateOf<Long?>(null) }
+    var hint by remember(avatarTapCount) {
+        mutableIntStateOf(
+            when {
+                unlocked -> R.string.sessions_unlock_found
+                avatarTapCount > 0 -> R.string.sessions_unlock_curious
+                else -> R.string.sessions_unlock_hint
+            },
+        )
+    }
+    val grooves by animateFloatAsState(
+        targetValue = avatarTapCount.toFloat() / AVATAR_TAP_TARGET,
+        animationSpec = if (reduceMotion) snap() else tween(340, easing = FastOutSlowInEasing),
+        label = "Portrait grooves",
+    )
+
+    LaunchedEffect(avatarTapCount, reduceMotion) {
+        if (avatarTapCount == 0 || reduceMotion) tapScale.snapTo(1f)
+        else {
+            tapScale.animateTo(0.96f, tween(70))
+            tapScale.animateTo(1f, spring(dampingRatio = Spring.DampingRatioNoBouncy))
+        }
+    }
+    LaunchedEffect(avatarTapCount) {
+        if (avatarTapCount > 0) {
+            delay(1_100)
+            hint = if (unlocked) R.string.sessions_unlock_private else R.string.sessions_unlock_intermediate
+        }
+    }
+
+    Column(
+        modifier = Modifier.fillMaxWidth()
+            .sessionsAtmosphere(colors.paper) { colors.wash }
+            .verticalScroll(rememberScrollState())
+            .padding(start = 24.dp, end = 24.dp, top = 8.dp, bottom = 24.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        SessionsRuledLabel(sessionText(R.string.sessions_behind_music), centered = true)
+        Spacer(Modifier.height(14.dp))
+        Box(Modifier.size(width = 242.dp, height = 148.dp)) {
+            Canvas(Modifier.align(Alignment.Center).size(148.dp)) {
+                drawCircle(
+                    colors.rose.copy(alpha = 0.5f * (1f - pulse.value)),
+                    radius = (71f + 14f * pulse.value).dp.toPx(),
+                    style = Stroke(2.dp.toPx()),
+                )
+            }
+            Box(
+                modifier = Modifier.align(Alignment.Center).size(142.dp)
+                    .graphicsLayer {
+                        scaleX = tapScale.value
+                        scaleY = tapScale.value
+                    }
+                    .clip(CircleShape)
+                    .clickable(
+                        enabled = !unlocked && !envelopeOpening,
+                        role = Role.Button,
+                        onClickLabel = stringResource(R.string.about_avatar_action),
+                    ) {
+                        onSpin()?.let { taps ->
+                            val now = SystemClock.uptimeMillis()
+                            if (taps == AVATAR_TAP_TARGET ||
+                                lastTapFeedback?.let { now - it >= 90L } != false
+                            ) {
+                                haptics.play(if (taps == AVATAR_TAP_TARGET) Haptic.ToggleOn else Haptic.Tick)
+                                lastTapFeedback = now
+                            }
+                        }
+                    },
+                contentAlignment = Alignment.Center,
+            ) {
+                Canvas(Modifier.fillMaxSize().graphicsLayer {
+                    rotationZ = if (reduceMotion) 0f else grooves * 62f
+                }) {
+                    drawCircle(Color(0xFF1C181B))
+                    repeat(5) { index ->
+                        val radius = (55 + index * 3).dp.toPx()
+                        val fill = (grooves * 5f - index).coerceIn(0f, 1f)
+                        val stroke = Stroke(1.dp.toPx(), cap = StrokeCap.Round)
+                        drawCircle(Color(0xFF62434F), radius = radius, style = stroke)
+                        drawArc(
+                            color = Color(0xFFDDA5B4).copy(alpha = 0.70f),
+                            startAngle = -105f + index * 23f,
+                            sweepAngle = fill * 316f,
+                            useCenter = false,
+                            topLeft = center - Offset(radius, radius),
+                            size = Size(radius * 2f, radius * 2f),
+                            style = stroke,
+                        )
+                    }
+                }
+                DeveloperAvatar(102.dp, contentDescription = stringResource(R.string.about_developer_avatar_cd))
+            }
+            Surface(
+                modifier = Modifier.align(Alignment.BottomCenter).offset(x = 48.dp, y = (-9).dp).size(27.dp),
+                shape = CircleShape,
+                color = Color(0xFF391923),
+                border = BorderStroke(1.dp, Color(0xFFAD7787)),
+            ) {
+                Crossfade(
+                    targetState = when {
+                        unlocked -> Icons.Rounded.LockOpen
+                        avatarTapCount > 0 -> SfIcons.Lock
+                        else -> SfIcons.MusicNote
+                    },
+                    animationSpec = if (reduceMotion) snap() else tween(160),
+                    label = "Portrait badge",
+                ) { icon ->
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(icon, null, Modifier.size(14.dp), tint = Color(0xFFDDA5B4))
+                    }
+                }
+            }
+            androidx.compose.animation.AnimatedVisibility(
+                visible = unlocked,
+                modifier = Modifier.align(Alignment.CenterEnd).offset(y = (-33).dp),
+                enter = if (reduceMotion) EnterTransition.None else {
+                    fadeIn(tween(260)) + scaleIn(spring(dampingRatio = 0.76f), initialScale = 0.75f) +
+                        slideInVertically(tween(340, easing = FastOutSlowInEasing)) { it / 5 }
+                },
+                exit = ExitTransition.None,
+            ) {
+                MixtapeEnvelope(envelopeOpening, reduceMotion) {
+                    if (onRevealMixtape()) haptics.play(Haptic.Expand)
+                }
+            }
+        }
+
+        Text(
+            stringResource(R.string.about_developer_name),
+            style = sessionsDisplay(30, 36),
+            color = colors.ink,
+            textAlign = TextAlign.Center,
+            modifier = Modifier.padding(top = 8.dp).semantics { heading() },
+        )
+        Text(
+            stringResource(R.string.about_developer_role),
+            style = OnboardingType.ui(13, FontWeight.Medium),
+            color = colors.mutedRose,
+            textAlign = TextAlign.Center,
+        )
+        Text(
+            sessionText(R.string.sessions_creator_note),
+            style = OnboardingType.ui(15, lineHeight = 23),
+            color = colors.secondary,
+            textAlign = TextAlign.Center,
+            modifier = Modifier.padding(top = 16.dp).widthIn(max = 300.dp),
+        )
+        SessionsSignature(sessionText(R.string.sessions_creator_signature), 28, Modifier.padding(top = 2.dp))
+        FlowRow(
+            modifier = Modifier.padding(top = 12.dp),
+            horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.CenterHorizontally),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            for ((label, url) in listOf(
+                R.string.about_developer_telegram to TELEGRAM_URL,
+                R.string.about_instagram to INSTAGRAM_URL,
+            )) {
+                FilledTonalButton(
+                    onClick = {
+                        haptics.play(Haptic.Tick)
+                        runCatching { uriHandler.openUri(url) }
+                    },
+                    shape = RoundedCornerShape(16.dp),
+                    colors = ButtonDefaults.filledTonalButtonColors(
+                        containerColor = colors.panel,
+                        contentColor = colors.ink,
+                    ),
+                    modifier = Modifier.heightIn(min = 48.dp),
+                ) {
+                    if (label == R.string.about_developer_telegram) {
+                        Icon(Icons.AutoMirrored.Rounded.Send, null, Modifier.size(16.dp))
+                    } else {
+                        Icon(painterResource(R.drawable.ic_instagram), null, Modifier.size(16.dp))
+                    }
+                    Spacer(Modifier.width(8.dp))
+                    Text(stringResource(label), style = OnboardingType.ui(13, FontWeight.SemiBold))
+                }
+            }
+        }
+
+        Text(
+            sessionText(hint),
+            style = sessionsDisplay(16, 22, italic = true),
+            color = colors.rose,
+            textAlign = TextAlign.Center,
+            modifier = Modifier.padding(top = 12.dp).semantics { liveRegion = LiveRegionMode.Polite },
+        )
+        if (unlocked) {
+            Text(
+                sessionText(R.string.sessions_open_envelope),
+                style = OnboardingType.ui(12),
+                color = colors.secondary,
+                textAlign = TextAlign.Center,
+            )
+        }
+    }
+}
+
+@Composable
+private fun MixtapeEnvelope(opening: Boolean, reduceMotion: Boolean, onClick: () -> Unit) {
+    val progress by animateFloatAsState(
+        targetValue = if (opening) 1f else 0f,
+        animationSpec = if (reduceMotion) snap() else tween(ENVELOPE_OPEN_MS, easing = FastOutSlowInEasing),
+        label = "Envelope opening",
+    )
+    val label = sessionText(R.string.sessions_open_envelope)
+    val paper = Color(0xFFF2E3D1)
+    val fold = Color(0xFFB7988F)
+    Box(
+        Modifier.size(width = 71.dp, height = 70.dp).clickable(
+            enabled = !opening, role = Role.Button, onClickLabel = label, onClick = onClick,
+        ).semantics { contentDescription = label },
+        contentAlignment = Alignment.BottomCenter,
+    ) {
+        Box(
+            Modifier.size(width = 61.dp, height = 39.dp).graphicsLayer {
+                rotationZ = -6f + 6f * progress
+                val squeeze = (1f - kotlin.math.abs(progress * 7f - 1f)).coerceAtLeast(0f) * 0.06f
+                scaleX = 1f - squeeze
+                scaleY = scaleX
+            },
+            contentAlignment = Alignment.Center,
+        ) {
+            Canvas(Modifier.fillMaxSize()) {
+                val w = size.width
+                val h = size.height
+                val open = ((progress - 0.18f) / 0.62f).coerceIn(0f, 1f)
+                val sleeve = ((progress - 0.38f) / 0.62f).coerceIn(0f, 1f)
+                val stroke = 0.8.dp.toPx()
+                val corner = CornerRadius(3.dp.toPx())
+                drawRoundRect(paper, cornerRadius = corner)
+                val flap = Path().apply {
+                    moveTo(0f, 0f)
+                    lineTo(w, 0f)
+                    lineTo(w / 2, h * (0.62f - 1.30f * open))
+                    close()
+                }
+                if (open > 0.45f) {
+                    drawPath(flap, Color(0xFFE0C8B7))
+                    drawPath(flap, fold, style = Stroke(stroke))
+                }
+                if (sleeve > 0f) {
+                    val top = h * (0.12f - 0.74f * sleeve)
+                    drawRoundRect(Color(0xFFFFF7EC), Offset(w * 0.14f, top), Size(w * 0.72f, h * 0.9f), corner)
+                    repeat(3) { row ->
+                        val y = top + h * (0.14f + row * 0.12f)
+                        drawLine(fold, Offset(w * 0.22f, y), Offset(w * (0.76f - row * 0.07f), y), stroke)
+                    }
+                }
+                val front = Path().apply {
+                    moveTo(0f, h * 0.15f)
+                    lineTo(w / 2, h * 0.52f)
+                    lineTo(w, h * 0.15f)
+                    lineTo(w, h)
+                    lineTo(0f, h)
+                    close()
+                }
+                drawPath(front, paper)
+                drawLine(fold, Offset(0f, h), Offset(w * 0.41f, h * 0.47f), stroke)
+                drawLine(fold, Offset(w, h), Offset(w * 0.59f, h * 0.47f), stroke)
+                if (open <= 0.45f) {
+                    drawPath(flap, Color(0xFFF9EFE0))
+                    drawPath(flap, fold, style = Stroke(stroke))
+                }
+            }
+            Box(
+                Modifier.offset(y = 4.dp).size(21.dp).graphicsLayer {
+                    val separation = (progress * 3f).coerceAtMost(1f)
+                    translationX = 13.dp.toPx() * separation
+                    translationY = -8.dp.toPx() * separation
+                    alpha = 1f - separation
+                    rotationZ = 18f * separation
+                }.background(Color(0xFF962B45), CircleShape),
+                contentAlignment = Alignment.Center,
+            ) {
+                Image(
+                    painterResource(R.drawable.ic_sonora_logo), null,
+                    Modifier.size(12.dp),
+                    colorFilter = ColorFilter.tint(Color(0xFFF2C4CC)),
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun DeveloperAvatar(
+    size: Dp,
+    modifier: Modifier = Modifier,
+    contentDescription: String? = null,
+) {
+    Image(
+        painter = painterResource(R.drawable.developer_avatar),
+        contentDescription = contentDescription,
+        contentScale = ContentScale.Crop,
+        modifier = modifier
+            .size(size)
+            .clip(CircleShape)
+            .background(MaterialTheme.colorScheme.surfaceVariant),
+    )
+}
+
+@Composable
+private fun AboutPage(
+    contentPadding: PaddingValues,
+    modifier: Modifier,
+    content: @Composable () -> Unit,
+) {
+    Box(
+        modifier = modifier.fillMaxSize().background(MaterialTheme.colorScheme.background),
+        contentAlignment = Alignment.TopCenter,
+    ) {
+        Column(
+            modifier = Modifier
+                .widthIn(max = 560.dp)
+                .fillMaxSize()
+                .verticalScroll(rememberScrollState())
+                .padding(contentPadding)
+                .padding(top = 12.dp, bottom = 12.dp),
+        ) {
+            content()
+        }
+    }
+}
