@@ -389,6 +389,9 @@ import moe.susil.sonora.ui.screens.MixesScreen
 import moe.susil.sonora.ui.screens.LibraryGridPage
 import moe.susil.sonora.ui.screens.inLibraryOrder
 import moe.susil.sonora.ui.screens.LibraryScreen
+import moe.susil.sonora.ui.screens.LibraryDashboard
+import moe.susil.sonora.ui.screens.LibraryMemory
+import moe.susil.sonora.ui.screens.PlaylistFilterChip
 import moe.susil.sonora.ui.screens.MoodGenrePlaylistsScreen
 import moe.susil.sonora.ui.screens.SearchScreen
 import moe.susil.sonora.data.settings.SongSort
@@ -2475,8 +2478,12 @@ private fun SonoraApp(
     }
     // Shared by the Library tab itself and by a shelf's "Show all" page, so a
     // card opens the same way from either.
+    val libraryMemory = remember(context, playlistOrderScope) {
+        LibraryMemory(context, playlistOrderScope)
+    }
     val onLibraryItemClick: (ShelfItem) -> Unit = { item ->
         item.browseId?.let { id ->
+            if (!hideRecents) libraryMemory.open(id)
             if (id == SPOTIFY_BROWSE_ID) {
                 navigator.push(AppRoute.Spotify)
                 return@let
@@ -3361,6 +3368,8 @@ private fun SonoraApp(
                                     } else {
                                         null
                                     },
+                                    initialChip = if (isPlaylists) libraryMemory.filter else PlaylistFilterChip.ALL,
+                                    onChipChange = { if (isPlaylists) libraryMemory.filter = it },
                                     downloadedIds = if (isPlaylists) downloadedPlaylistIds else emptySet(),
                                     contentPadding = listPadding,
                                 )
@@ -4169,6 +4178,23 @@ private fun SonoraApp(
                                 pullState = libraryPull,
                                 contentPadding = listPadding,
                                 links = libraryLinks(signedIn),
+                                dashboard = { links ->
+                                    LibraryDashboard(
+                                        memory = libraryMemory,
+                                        links = links,
+                                        page = if (signedIn) (libraryState as? UiState.Success)?.data else null,
+                                        playlists = playlistsShelf.items,
+                                        device = libraryDeviceItems(downloadedReleases),
+                                        offlineSongs = remember(offlinePlaylists, localPlaylists) {
+                                            offlinePlaylists.flatMap { it.songs } + localPlaylists.flatMap { it.songs }
+                                        },
+                                        hideRecents = hideRecents,
+                                        onOpen = onLibraryItemClick,
+                                        onHold = onBrowseLongPress,
+                                        onCreate = { creatingPlaylist = true },
+                                        onPlay = play,
+                                    )
+                                },
                                 deviceItems = libraryDeviceItems(downloadedReleases) + localPlaylistItems,
                                 customPlaylistIds = customPlaylistIds,
                             )

@@ -259,6 +259,7 @@ fun ReorderLibraryPlaylists(
     contentPadding: PaddingValues,
     onSave: (List<String>) -> Unit,
     onClose: () -> Unit,
+    title: String = stringResource(R.string.edit_library_playlist_order),
 ) {
     BackHandler(onBack = onClose)
     val order = remember(playlists) { mutableStateListOf<ShelfItem>().apply { addAll(playlists) } }
@@ -267,8 +268,11 @@ fun ReorderLibraryPlaylists(
             Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, bottom = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
+            IconButton(onClick = onClose) {
+                Icon(Icons.Rounded.Close, stringResource(R.string.hub_close), tint = palette.onBackground)
+            }
             Text(
-                text = stringResource(R.string.edit_library_playlist_order),
+                text = title,
                 style = MaterialTheme.typography.titleMedium,
                 color = palette.onBackground,
                 modifier = Modifier.weight(1f),

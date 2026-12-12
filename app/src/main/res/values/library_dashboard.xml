@@ -1,0 +1,29 @@
+<resources>
+    <string name="hub_tagline">Your music, your way.</string>
+    <string name="hub_edit">Edit shortcuts</string>
+    <string name="hub_search">Search your library</string>
+    <string name="hub_hint">Songs, artists and collections</string>
+    <string name="hub_close">Close</string>
+    <string name="hub_create">Create playlist</string>
+    <string name="hub_sources">Connected sources</string>
+    <string name="hub_recent">Recently opened</string>
+    <string name="hub_clear">Clear recents</string>
+    <string name="hub_pin">Manage pins</string>
+    <string name="hub_pinned">Pinned</string>
+    <string name="hub_order">Reorder</string>
+    <string name="hub_collections">Collections</string>
+    <string name="hub_tracks">Songs</string>
+    <string name="hub_recent_sort">Newest first</string>
+    <string name="hub_empty">No matches. Try another title or artist.</string>
+    <string name="hub_empty_pins">Choose playlists to keep within reach.</string>
+    <string name="hub_available">Available offline</string>
+    <string name="hub_pin_count">Pinned %1$d of %2$d</string>
+    <string name="hub_save">Save</string>
+    <string name="hub_size">%1$d · %2$s</string>
+    <string name="hub_access">Local files need audio access. Open Local Music to grant it.</string>
+    <string name="hub_scan_error">Some device tracks could not be loaded.</string>
+    <string name="hub_folders">Quick access</string>
+    <string name="hub_clear_search">Clear search</string>
+    <string name="hub_reorder_pins">Reorder pins</string>
+    <string name="hub_no_eligible">No playlists available to pin yet.</string>
+</resources>

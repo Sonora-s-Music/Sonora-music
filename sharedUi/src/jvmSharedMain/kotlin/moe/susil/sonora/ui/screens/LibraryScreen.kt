@@ -48,6 +48,12 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -141,6 +147,7 @@ fun LibraryScreen(
     /** The big "Library" heading; the desktop's pages carry none. */
     showTitle: Boolean = true,
     customPlaylistIds: List<String>? = null,
+    dashboard: (@Composable (List<LibraryLink>) -> Unit)? = null,
 ) {
     val pinnedPlaylists by AppUi.host.pinnedPlaylists.collectAsStateWithLifecycle()
     val onDevice = stringResource(Res.string.on_device)
@@ -164,7 +171,10 @@ fun LibraryScreen(
             modifier = Modifier.fillMaxSize(),
             contentPadding = contentPadding,
         ) {
-            if (showTitle) {
+            if (dashboard != null) {
+                item(key = "library-dashboard") { dashboard(links) }
+            }
+            if (showTitle && dashboard == null) {
                 item {
                     Text(
                         text = stringResource(Res.string.library),
@@ -174,7 +184,7 @@ fun LibraryScreen(
                     )
                 }
             }
-            if (links.isNotEmpty()) {
+            if (dashboard == null && links.isNotEmpty()) {
                 item(key = "links") { LibraryLinkList(links = links, onClick = onShelfItemClick) }
             }
             if (deviceItems.isNotEmpty()) {
@@ -527,7 +537,16 @@ internal fun shelfCardKeys(items: List<ShelfItem>): List<String> {
     }
 }
 
-private enum class PlaylistFilterChip { ALL, PINNED, DOWNLOADED, ON_DEVICE }
+enum class PlaylistFilterChip {
+    ALL, PINNED, DOWNLOADED, ON_DEVICE;
+
+    fun available(hasPinned: Boolean, hasDownloaded: Boolean, hasOnDevice: Boolean): Boolean = when (this) {
+        ALL -> true
+        PINNED -> hasPinned
+        DOWNLOADED -> hasDownloaded
+        ON_DEVICE -> hasOnDevice
+    }
+}
 
 /**
  * Everything a Library shelf's "Show all" opens onto. Playlists can switch
@@ -546,6 +565,8 @@ fun LibraryGridPage(
     onImportSpotifyPlaylist: (() -> Unit)? = null,
     downloadedIds: Set<String> = emptySet(),
     viewType: LibraryViewType = LibraryViewType.GRID,
+    initialChip: PlaylistFilterChip = PlaylistFilterChip.ALL,
+    onChipChange: (PlaylistFilterChip) -> Unit = {},
     customPlaylistIds: List<String>? = null,
 ) {
     // Re-read live rather than trusting [shelf] to already be sorted: this page
@@ -556,7 +577,7 @@ fun LibraryGridPage(
     val librarySort by AppUi.host.librarySort.collectAsStateWithLifecycle()
     val isPlaylistsPage = onNewPlaylist != null
     var query by rememberSaveable(shelf.title) { mutableStateOf("") }
-    var activeFilter by rememberSaveable(shelf.title) { mutableStateOf(PlaylistFilterChip.ALL) }
+    var requested by rememberSaveable(shelf.title, initialChip) { mutableStateOf(initialChip) }
 
     val hasPinned = remember(shelf.items, pinnedPlaylists) {
         shelf.items.any { it.browseId != null && it.browseId in pinnedPlaylists }
@@ -568,6 +589,15 @@ fun LibraryGridPage(
         shelf.items.any { it.browseId?.startsWith("local:") == true }
     }
 
+    val available = requested.available(hasPinned, hasDownloaded, hasOnDevice)
+    val activeFilter = if (isPlaylistsPage && available) requested else PlaylistFilterChip.ALL
+    // A disappearing last pin/download must never leave a hidden active filter.
+    LaunchedEffect(requested, available, shelf.items.isEmpty()) {
+        if (!available && shelf.items.isNotEmpty()) {
+            requested = PlaylistFilterChip.ALL
+            onChipChange(PlaylistFilterChip.ALL)
+        }
+    }
     // Pinning wins over the default order, but an explicit sort is a stronger,
     // more deliberate signal than a pin and is left to reorder the whole grid,
     // pinned cards included.
@@ -582,7 +612,13 @@ fun LibraryGridPage(
             PlaylistFilterChip.ON_DEVICE -> sortedShelf.items.filter { it.browseId?.startsWith("local:") == true }
         }
     }
-    val filteredItems = remember(byChip, query) { filterLibraryItems(byChip, query) }
+    val searchIndex = remember(byChip) {
+        lazy { byChip.map { foldFilterText("${it.title} ${it.subtitle}") } }
+    }
+    val filteredItems = remember(byChip, searchIndex, query) {
+        val words = foldFilterText(query).split(filterWhitespace).filter { it.isNotEmpty() }
+        if (words.isEmpty()) byChip else byChip.filterIndexed { i, _ -> words.all { it in searchIndex.value[i] } }
+    }
 
     val showPinnedSections = isPlaylistsPage &&
         customPlaylistIds == null &&
@@ -612,7 +648,7 @@ fun LibraryGridPage(
         }
     }
     val gridView = viewType == LibraryViewType.GRID
-    val showSearch = isPlaylistsPage || shelf.items.size > 6
+    val showSearch = isPlaylistsPage || shelf.items.size > 6 || query.isNotEmpty()
 
     BoxWithConstraints(modifier.fillMaxSize()) {
         val grid = libraryGrid(maxWidth - PAGE_GUTTER * 2)
@@ -652,11 +688,12 @@ fun LibraryGridPage(
                     }
                 }
             }
-            if (showSearch && shelf.items.isNotEmpty()) {
+            if (showSearch && (shelf.items.isNotEmpty() || query.isNotEmpty())) {
                 item(key = "search", span = { GridItemSpan(maxLineSpan) }) {
                     LibraryFilterField(
                         query = query,
                         onQueryChange = { query = it },
+                        playlists = isPlaylistsPage,
                         modifier = Modifier
                             .fillMaxWidth()
                             .padding(horizontal = if (gridView) 0.dp else PAGE_GUTTER)
@@ -685,24 +722,26 @@ fun LibraryGridPage(
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         chips.forEach { (chip, label) ->
-                            val selected = activeFilter == chip
+                            val isSelected = activeFilter == chip
+                            val fill by animateColorAsState(
+                                if (isSelected) MaterialTheme.colorScheme.onBackground
+                                else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.72f),
+                                tween(220), label = "Library filter",
+                            )
+                            val ink by animateColorAsState(
+                                if (isSelected) MaterialTheme.colorScheme.background else MaterialTheme.colorScheme.onSurfaceVariant,
+                                tween(220), label = "Library filter text",
+                            )
                             Surface(
-                                onClick = { activeFilter = chip },
+                                onClick = { requested = chip; onChipChange(chip) },
+                                modifier = Modifier.semantics { selected = isSelected },
                                 shape = CircleShape,
-                                color = if (selected) {
-                                    MaterialTheme.colorScheme.onBackground
-                                } else {
-                                    MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.72f)
-                                },
+                                color = fill,
                             ) {
                                 Text(
                                     text = label,
                                     style = MaterialTheme.typography.labelLarge,
-                                    color = if (selected) {
-                                        MaterialTheme.colorScheme.background
-                                    } else {
-                                        MaterialTheme.colorScheme.onSurfaceVariant
-                                    },
+                                    color = ink,
                                     maxLines = 1,
                                     modifier = Modifier.padding(horizontal = 14.dp, vertical = 7.dp),
                                 )
@@ -711,13 +750,16 @@ fun LibraryGridPage(
                     }
                 }
             }
-            if (filteredItems.isEmpty() && shelf.items.isNotEmpty()) {
+            if (filteredItems.isEmpty()) {
                 item(key = "empty-filter", span = { GridItemSpan(maxLineSpan) }) {
                     MessageState(
-                        message = if (query.isNotBlank()) {
-                            stringResource(Res.string.no_playlists_match, query)
-                        } else {
-                            stringResource(Res.string.no_playlists_in_filter)
+                        message = when {
+                            query.isNotBlank() -> stringResource(
+                                if (isPlaylistsPage) Res.string.no_playlists_match else Res.string.library_collection_no_results, query,
+                            )
+                            !isPlaylistsPage -> stringResource(Res.string.library_collection_empty)
+                            shelf.items.isEmpty() -> stringResource(Res.string.library_create_hint)
+                            else -> stringResource(Res.string.no_playlists_in_filter)
                         },
                     )
                 }
@@ -741,6 +783,7 @@ fun LibraryGridPage(
                     val item = pinnedItems[index].value
                     LibraryGridEntry(
                         item = item,
+                        modifier = Modifier.animateItem(placementSpec = tween(280)),
                         gridView = gridView,
                         isPinned = true,
                         onClick = { onItemClick(item) },
@@ -764,6 +807,7 @@ fun LibraryGridPage(
                     val item = regularItems[index].value
                     LibraryGridEntry(
                         item = item,
+                        modifier = Modifier.animateItem(placementSpec = tween(280)),
                         gridView = gridView,
                         isPinned = false,
                         onClick = { onItemClick(item) },
@@ -779,6 +823,7 @@ fun LibraryGridPage(
                     val isPinned = item.browseId != null && item.browseId in pinnedPlaylists
                     LibraryGridEntry(
                         item = item,
+                        modifier = Modifier.animateItem(placementSpec = tween(280)),
                         gridView = gridView,
                         isPinned = isPinned,
                         onClick = { onItemClick(item) },
@@ -793,32 +838,35 @@ fun LibraryGridPage(
 @Composable
 private fun LibraryGridEntry(
     item: ShelfItem,
+    modifier: Modifier,
     gridView: Boolean,
     isPinned: Boolean,
     onClick: () -> Unit,
     onLongPress: () -> Unit,
 ) {
-    if (gridView) {
-        ShelfCard(
-            item = item,
-            onClick = onClick,
-            onLongPress = onLongPress,
-            modifier = Modifier.fillMaxWidth(),
-            isPinned = isPinned,
-        )
-    } else {
-        BrowseRow(
-            item = BrowseItem(
-                browseId = item.browseId.orEmpty(),
-                title = item.title,
-                subtitle = item.subtitle,
-                thumbnailUrl = item.thumbnailUrl,
-                type = BrowseType.PLAYLIST,
-            ),
-            onClick = onClick,
-            onLongPress = onLongPress,
-            isPinned = isPinned,
-        )
+    Box(modifier.fillMaxWidth()) {
+        if (gridView) {
+            ShelfCard(
+                item = item,
+                onClick = onClick,
+                onLongPress = onLongPress,
+                modifier = Modifier.fillMaxWidth(),
+                isPinned = isPinned,
+            )
+        } else {
+            BrowseRow(
+                item = BrowseItem(
+                    browseId = item.browseId.orEmpty(),
+                    title = item.title,
+                    subtitle = item.subtitle,
+                    thumbnailUrl = item.thumbnailUrl,
+                    type = BrowseType.PLAYLIST,
+                ),
+                onClick = onClick,
+                onLongPress = onLongPress,
+                isPinned = isPinned,
+            )
+        }
     }
 }
 
@@ -826,11 +874,13 @@ private fun LibraryGridEntry(
 private fun LibraryFilterField(
     query: String,
     onQueryChange: (String) -> Unit,
+    playlists: Boolean,
     modifier: Modifier = Modifier,
 ) {
+    val hint = stringResource(if (playlists) Res.string.filter_playlists_hint else Res.string.library_filter_collection)
     Row(
         modifier = modifier
-            .height(44.dp)
+            .heightIn(min = 48.dp)
             .clip(RoundedCornerShape(12.dp))
             .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.7f))
             .border(
@@ -851,7 +901,7 @@ private fun LibraryFilterField(
         Box(Modifier.weight(1f)) {
             if (query.isEmpty()) {
                 Text(
-                    text = stringResource(Res.string.filter_playlists_hint),
+                    text = hint,
                     style = MaterialTheme.typography.bodyLarge,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 1,
@@ -866,20 +916,20 @@ private fun LibraryFilterField(
                     color = MaterialTheme.colorScheme.onBackground,
                 ),
                 cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier.fillMaxWidth().semantics { contentDescription = hint },
             )
         }
         if (query.isNotEmpty()) {
             Box(
                 modifier = Modifier
-                    .size(28.dp)
+                    .size(48.dp)
                     .clip(CircleShape)
                     .clickable { onQueryChange("") },
                 contentAlignment = Alignment.Center,
             ) {
                 Icon(
                     imageVector = Icons.Rounded.Close,
-                    contentDescription = null,
+                    contentDescription = stringResource(Res.string.clear_search),
                     tint = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.size(16.dp),
                 )
@@ -891,17 +941,9 @@ private fun LibraryFilterField(
 private val filterMarks = Regex("\\p{M}+")
 private val filterWhitespace = Regex("\\s+")
 
-private fun foldFilterText(text: String): String =
+fun foldFilterText(text: String): String =
     Normalizer.normalize(text, Normalizer.Form.NFKD).replace(filterMarks, "").lowercase(Locale.ROOT)
 
-private fun filterLibraryItems(items: List<ShelfItem>, query: String): List<ShelfItem> {
-    val words = foldFilterText(query).split(filterWhitespace).filter { it.isNotEmpty() }
-    if (words.isEmpty()) return items
-    return items.filter { item ->
-        val haystack = foldFilterText("${item.title} ${item.subtitle}")
-        words.all { it in haystack }
-    }
-}
 
 /**
  * Moves whichever of this shelf's cards are in [pinned] to the front, in the

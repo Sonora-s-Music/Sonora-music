@@ -2474,9 +2474,14 @@ object AppSettings {
             current.size >= MAX_PINNED_PLAYLISTS -> return false
             else -> current + browseId
         }
+        setPinnedPlaylists(updated)
+        return browseId in updated
+    }
+
+    fun setPinnedPlaylists(ids: List<String>) {
+        val updated = ids.distinct().take(MAX_PINNED_PLAYLISTS)
         pinnedPlaylists.value = updated
         prefs.edit().putString(KEY_PINNED_PLAYLISTS, updated.joinToString(",")).apply()
-        return browseId in updated
     }
 
     private fun readDetailSongSorts(): Map<String, SongSort> =
