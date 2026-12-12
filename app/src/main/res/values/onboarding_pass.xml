@@ -1,23 +1,30 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="pass_wordmark" translatable="false">SONORA</string>
-    <string name="pass_access">ALL ACCESS</string>
-    <string name="pass_step_one" translatable="false">01 / 02</string>
-    <string name="pass_step_two" translatable="false">02 / 02</string>
-    <string name="pass_step_description">Step %1$d of 2</string>
-    <string name="pass_claim_headline">Every listener has a story.</string>
-    <string name="pass_name_label">YOUR LISTENER NAME</string>
+    <string name="pass_wordmark" translatable="false">Sonora</string>
+    <string name="pass_access">THE ALL-ACCESS PASS</string>
+    <string name="pass_track_word" translatable="false">TRACK</string>
+    <string name="pass_track_one" translatable="false">01</string>
+    <string name="pass_track_two" translatable="false">02</string>
+    <string name="pass_step_description">Track %1$d of 2</string>
+    <string name="pass_claim_headline_lead">Music feels</string>
+    <string name="pass_claim_headline_accent">personal.</string>
+    <string name="pass_claim_subtitle">Let\'s make it yours.</string>
+    <string name="pass_name_label">YOUR NAME</string>
     <string name="pass_name_placeholder">What should we call you?</string>
-    <string name="pass_name_help">This is how friends will see you on Listen Together. You can change it anytime in Settings.</string>
+    <string name="pass_name_help">Your name on Listen Together. Change it anytime in Settings.</string>
     <string name="pass_claim">Claim my pass</string>
-    <string name="pass_edit_name">Back to listener name</string>
+    <string name="pass_side_a" translatable="false">SIDE A · THE BEGINNING</string>
+    <string name="pass_edit_name">Back to your name</string>
     <string name="pass_granted">ACCESS GRANTED</string>
     <string name="pass_welcome_prefix">You\'re in,</string>
     <string name="pass_welcome_name">%1$s.</string>
     <string name="pass_welcome_fallback">You\'re in.</string>
-    <string name="pass_welcome_subtitle">Your music. Your world. Your Sonora.</string>
-    <string name="pass_creator_label">A NOTE FROM THE CREATOR</string>
-    <string name="pass_creator_note">I built Sonora for the songs you never get tired of, the memories they hold, and the moments in between.\n\nGlad you\'re here.</string>
+    <string name="pass_welcome_subtitle">Let the good music begin.</string>
+    <string name="pass_creator_label">FROM THE CREATOR</string>
+    <string name="pass_creator_note_lead">I built Sonora for the songs you keep coming back to and the memories they carry.</string>
+    <string name="pass_creator_note_close">I\'m glad you\'re here.</string>
+    <string name="pass_creator_role">Creator of Sonora</string>
     <string name="pass_start">Start listening</string>
-    <string name="pass_optional">Connecting is completely optional.</string>
+    <string name="pass_optional">You can connect later.</string>
+    <string name="pass_connecting">Connecting to YouTube Music</string>
 </resources>

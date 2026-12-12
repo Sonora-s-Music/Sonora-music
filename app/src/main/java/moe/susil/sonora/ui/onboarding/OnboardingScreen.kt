@@ -2,19 +2,12 @@ package moe.susil.sonora.ui.onboarding
 
 import android.provider.Settings
 import androidx.activity.compose.BackHandler
-import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.EnterTransition
-import androidx.compose.animation.ExitTransition
-import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearOutSlowInEasing
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.slideInVertically
-import androidx.compose.animation.slideOutVertically
-import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -43,7 +36,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
@@ -52,6 +44,8 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.repeatOnLifecycle
 import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.launch
 import moe.susil.sonora.data.settings.AppSettings
 import moe.susil.sonora.ui.haptics.Haptic
 import moe.susil.sonora.ui.haptics.rememberHaptics
@@ -115,12 +109,13 @@ internal fun OnboardingScreen(
     val owner = LocalLifecycleOwner.current
     val lifecycle by owner.lifecycle.currentStateFlow.collectAsStateWithLifecycle()
     val focus = LocalFocusManager.current
-    val density = LocalDensity.current
     val haptics = rememberHaptics()
     val finish by rememberUpdatedState(onFinish)
     val paperSound = remember { BoardingPaperSound() }
     val entrance = remember { Animatable(if (entrancePlayed || reduceMotion) 1f else 0f) }
     val tear = remember { Animatable(0f) }
+    val scope = rememberCoroutineScope()
+    val intro = remember { FirstTrackIntro(if (entrancePlayed || reduceMotion) 1f else 0f) }
 
     DisposableEffect(context, owner, reduceMotion) {
         if (!reduceMotion) paperSound.load(context)
@@ -139,8 +134,15 @@ internal fun OnboardingScreen(
         }
     }
     LaunchedEffect(reduceMotion) {
-        if (reduceMotion) entrance.snapTo(1f)
-        else if (entrance.value < 1f) entrance.animateTo(1f, tween(480, easing = LinearOutSlowInEasing))
+        if (reduceMotion) {
+            entrance.snapTo(1f)
+            intro.finish()
+        } else if (entrance.value < 1f) {
+            coroutineScope {
+                launch { intro.play() }
+                entrance.animateTo(1f, tween(480, easing = LinearOutSlowInEasing))
+            }
+        }
         entrancePlayed = true
     }
 
@@ -171,6 +173,11 @@ internal fun OnboardingScreen(
         }
     }
 
+    LaunchedEffect(welcomed, reduceMotion) {
+        if (!welcomed && intro.turn.value != 0f) {
+            if (reduceMotion) intro.turn.snapTo(0f) else intro.turn.animateTo(0f, tween(300, easing = LinearOutSlowInEasing))
+        }
+    }
     val backToName: () -> Unit = {
         if (!completing && !connectRequested && !signInActive) {
             cue.stop()
@@ -191,10 +198,16 @@ internal fun OnboardingScreen(
         if (!reduceMotion) haptics.play(Haptic.Tap)
         focus.clearFocus()
         onNameChosen(chosen)
+        if (!reduceMotion) scope.launch { intro.turn.animateTo(25f, tween(280, easing = LinearOutSlowInEasing)) }
         welcomed = true
     }
 
-    OnboardingConcertBackground(
+    val topReserve by animateDpAsState(
+        targetValue = if (welcomed) 48.dp else 0.dp,
+        animationSpec = if (reduceMotion) snap() else tween(300),
+        label = "onboardingBackReserve",
+    )
+    OnboardingAuroraBackground(
         running = !reduceMotion && !completing && !signInActive && lifecycle.isAtLeast(Lifecycle.State.RESUMED),
         reduceMotion = reduceMotion,
         modifier = modifier.fillMaxSize().pointerInput(Unit) { detectTapGestures { focus.clearFocus() } },
@@ -204,64 +217,54 @@ internal fun OnboardingScreen(
             val gutter = if (maxWidth < 360.dp) 16.dp else 24.dp
             Column(
                 Modifier.fillMaxSize().verticalScroll(rememberScrollState()).heightIn(min = maxScreenHeight)
-                    .padding(horizontal = gutter, vertical = 16.dp),
+                    .padding(start = gutter, end = gutter, top = 12.dp + topReserve, bottom = 16.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(14.dp, Alignment.CenterVertically),
+                verticalArrangement = Arrangement.spacedBy(15.dp, Alignment.CenterVertically),
             ) {
                 Column(
                     Modifier.widthIn(max = 440.dp).fillMaxWidth().graphicsLayer {
-                        val intro = entrance.value
+                        val introProgress = entrance.value
                         val exit = ((tear.value - 0.35f) / 0.65f).coerceIn(0f, 1f)
-                        alpha = intro * (1f - exit * 0.5f)
-                        translationY = 28.dp.toPx() * (1f - intro)
-                        scaleX = (0.97f + intro * 0.03f) * (1f - 0.03f * exit)
+                        alpha = introProgress * (1f - exit * 0.5f)
+                        translationY = 26.dp.toPx() * (1f - introProgress)
+                        scaleX = (0.97f + introProgress * 0.03f) * (1f - 0.03f * exit)
                         scaleY = scaleX
                     },
                 ) {
-                    AnimatedContent(
-                        targetState = welcomed,
-                        transitionSpec = {
-                            if (reduceMotion) {
-                                (EnterTransition.None togetherWith ExitTransition.None).using(null)
-                            } else {
-                                val direction = if (targetState) 1 else -1
-                                val enterDelay = if (targetState) 105 else 50
-                                val enter = fadeIn(tween(290, enterDelay)) +
-                                    slideInVertically(tween(300, enterDelay)) { direction * with(density) { 16.dp.roundToPx() } }
-                                val exit = fadeOut(tween(175)) +
-                                    slideOutVertically(tween(175)) { -direction * with(density) { 14.dp.roundToPx() } }
-                                (enter togetherWith exit).using(
-                                    SizeTransform(clip = false) { _, _ -> tween(if (targetState) 360 else 325) },
-                                )
-                            }
+                    FirstTrackTicket(
+                        welcomed = welcomed,
+                        name = name,
+                        signedIn = signedIn,
+                        connecting = connectRequested || signInActive,
+                        interactive = !completing,
+                        reduceMotion = reduceMotion,
+                        intro = intro,
+                        tearProgress = { tear.value },
+                        onNameChange = { if (!welcomed) name = it.take(NAME_LIMIT) },
+                        onClaim = advance,
+                        onConnect = connect@{
+                            if (connectRequested || signInActive || completing) return@connect
+                            connectRequested = true
+                            cue.fadeOutAndStop()
+                            onSignIn()
                         },
-                        label = "allAccessPassStep",
-                    ) { showWelcome ->
-                        AllAccessTicket(
-                            welcome = showWelcome,
-                            name = name,
-                            signedIn = signedIn,
-                            connecting = connectRequested || signInActive,
-                            enabled = showWelcome == welcomed && !completing,
-                            reduceMotion = reduceMotion,
-                            tearProgress = { tear.value },
-                            onNameChange = { if (!welcomed) name = it.take(NAME_LIMIT) },
-                            onClaim = advance,
-                            onBack = backToName,
-                            onConnect = connect@{
-                                if (connectRequested || signInActive || completing) return@connect
-                                connectRequested = true
-                                cue.fadeOutAndStop()
-                                onSignIn()
-                            },
-                            onComplete = { if (!connectRequested && !signInActive) completePass() },
-                        )
-                    }
+                        onComplete = { if (!connectRequested && !signInActive) completePass() },
+                    )
                 }
                 if (maxScreenHeight >= 720.dp) {
                     PassProgress(welcomed, reduceMotion, Modifier.graphicsLayer { alpha = 1f - tear.value })
                 }
             }
+            OnboardingBackButton(
+                visible = welcomed,
+                enabled = !completing && !connectRequested && !signInActive,
+                reduceMotion = reduceMotion,
+                onClick = {
+                    if (!reduceMotion) haptics.play(Haptic.Tap)
+                    backToName()
+                },
+                modifier = Modifier.align(Alignment.TopStart).padding(start = (gutter - 8.dp).coerceAtLeast(8.dp), top = 4.dp),
+            )
         }
     }
 }
