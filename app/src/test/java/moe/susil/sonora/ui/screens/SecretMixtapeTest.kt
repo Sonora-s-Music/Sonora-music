@@ -169,4 +169,21 @@ class SecretMixtapeTest {
         refresh("""{"tracks":[{"videoId":"xyz987uvw65"}]}""")
         assertEquals(setOf("xyz987uvw65"), SecretMixtapeRepository.state.value.metadata.keys)
     }
+
+    @Test
+    fun `published labels ordering and credits survive enrichment`() {
+        val tape = requireNotNull(parseRemoteMixtapeJson("""
+            {"labels":{"sessions_confirmation_message":"See you soon"},"shuffleAfter":2,
+             "tracks":[{"videoId":"abc123def45","title":"My title","artist":"My artist","note":"Listen"},
+                       {"videoId":"xyz987uvw65","title":"Second"}]}
+        """)).copy(metadata = mapOf("abc123def45" to Song("abc123def45", "Other", "Other", "art")))
+        val selected = tape.displaySong(tape.entries.first().song)
+        assertEquals("My title", selected.title)
+        assertEquals("My artist", selected.artist)
+        assertEquals("art", selected.thumbnailUrl)
+        assertEquals("Listen", tape.entries.first().note)
+        assertEquals("See you soon", tape.labels["sessions_confirmation_message"])
+        assertEquals(2, tape.shuffleAfter)
+        assertEquals(listOf("My title", "Second"), playbackTape(tape, 0, selected).map { it.title })
+    }
 }

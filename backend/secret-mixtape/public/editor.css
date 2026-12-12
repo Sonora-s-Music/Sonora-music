@@ -103,3 +103,8 @@ button:disabled { opacity: .46; cursor: default; }
   input, textarea { font-size: 16px; }
 }
 
+
+details { border-top: 1px solid #aa969f44; margin-top: 14px; }
+summary { cursor: pointer; padding: 16px 0; font-weight: 650; }
+select { font: inherit; color: inherit; background: transparent; border: 1px solid #aa969f; border-radius: 10px; padding: 12px; width: 100%; }
+option { color: #281522; background: #fff; }

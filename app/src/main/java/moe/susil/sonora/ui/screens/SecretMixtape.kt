@@ -50,6 +50,8 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -126,8 +128,11 @@ internal data class SecretMixtapeState(
     val subtitle: String? = null,
     val intro: String? = null,
     val caption: String? = null,
+    val labels: Map<String, String> = emptyMap(),
+    val shuffleAfter: Int = -1,
     val entries: List<MixtapeEntry> = DefaultMixtapeEntries,
     val metadata: Map<String, Song> = emptyMap(),
+    val source: String = "local",
 )
 
 @Serializable
@@ -144,6 +149,8 @@ private data class RemoteMixtapePayload(
     val subtitle: String? = null,
     val intro: String? = null,
     val caption: String? = null,
+    val labels: Map<String, String> = emptyMap(),
+    val shuffleAfter: Int = -1,
     val tracks: List<RemoteMixtapeTrack> = emptyList(),
 )
 
@@ -170,11 +177,66 @@ internal fun mixtapeQueue(
 
 // Respect the editor's sequence for remote tapes. Randomize only the bundled encores.
 internal fun playbackTape(state: SecretMixtapeState, index: Int, selected: Song): List<Song> {
-    val tracks = mixtapeQueue(state.metadata, state.entries.map { it.song })
+    val tracks = state.entries.map { state.displaySong(it.song) }
     if (tracks.getOrNull(index)?.videoId != selected.videoId) return emptyList()
     val tail = tracks.drop(index + 1)
-    val fixed = if (state.entries === DefaultMixtapeEntries) (2 - index).coerceAtLeast(0) else tail.size
+    val ordered = if (state.entries === DefaultMixtapeEntries) 3 else state.shuffleAfter
+    val fixed = if (ordered < 0) tail.size else (ordered - index - 1).coerceAtLeast(0)
     return listOf(selected) + tail.take(fixed) + tail.drop(fixed).shuffled()
+}
+
+internal fun SecretMixtapeState.displaySong(seed: Song): Song {
+    val enriched = resolveMixtapeSong(seed, metadata)
+    if (entries === DefaultMixtapeEntries || enriched === seed) return enriched
+    return enriched.copy(
+        title = seed.title.takeUnless { it == seed.videoId || it.isBlank() } ?: enriched.title,
+        artist = seed.artist.ifBlank { enriched.artist },
+    )
+}
+
+private val LocalSessionLabels = compositionLocalOf<Map<String, String>> { emptyMap() }
+
+@Composable
+internal fun sessionText(id: Int): String {
+    val key = when (id) {
+        R.string.sessions_behind_music -> "sessions_behind_music"
+        R.string.sessions_creator_note -> "sessions_creator_note"
+        R.string.sessions_creator_signature -> "sessions_creator_signature"
+        R.string.sessions_unlock_hint -> "sessions_unlock_hint"
+        R.string.sessions_unlock_curious -> "sessions_unlock_curious"
+        R.string.sessions_unlock_intermediate -> "sessions_unlock_intermediate"
+        R.string.sessions_unlock_found -> "sessions_unlock_found"
+        R.string.sessions_unlock_private -> "sessions_unlock_private"
+        R.string.sessions_open_envelope -> "sessions_open_envelope"
+        R.string.sessions_private_collection -> "sessions_private_collection"
+        R.string.sessions_heading_first -> "sessions_heading_first"
+        R.string.sessions_heading_second -> "sessions_heading_second"
+        R.string.sessions_between_us -> "sessions_between_us"
+        R.string.sessions_note_fallback -> "sessions_note_fallback"
+        R.string.sessions_play_track -> "sessions_play_track"
+        R.string.sessions_pause_track -> "sessions_pause_track"
+        R.string.sessions_resume_track -> "sessions_resume_track"
+        R.string.sessions_loading_track -> "sessions_loading_track"
+        R.string.sessions_confirmation_heading -> "sessions_confirmation_heading"
+        R.string.sessions_confirmation_message -> "sessions_confirmation_message"
+        R.string.sessions_confirmation_closing -> "sessions_confirmation_closing"
+        R.string.sessions_confirmation_signature -> "sessions_confirmation_signature"
+        R.string.sessions_dismiss_confirmation -> "sessions_dismiss_confirmation"
+        R.string.secret_mixtape_keep -> "secret_mixtape_keep"
+        R.string.secret_mixtape_unavailable -> "secret_mixtape_unavailable"
+        R.string.secret_mixtape_previous_track -> "secret_mixtape_previous_track"
+        R.string.secret_mixtape_next_track -> "secret_mixtape_next_track"
+        R.string.secret_mixtape_host_locked -> "secret_mixtape_host_locked"
+        R.string.secret_mixtape_retry -> "secret_mixtape_retry"
+        else -> return stringResource(id)
+    }
+    return LocalSessionLabels.current[key] ?: stringResource(id)
+}
+
+@Composable
+private fun trackCounter(index: Int, count: Int): String {
+    val prefix = LocalSessionLabels.current["sessions_track_index"] ?: return stringResource(R.string.sessions_track_index, index, count)
+    return "$prefix ${index.toString().padStart(2, '0')} / ${count.toString().padStart(2, '0')}"
 }
 
 internal fun resolveMixtapeSong(song: Song, metadata: Map<String, Song>): Song =
@@ -217,6 +279,9 @@ internal fun parseRemoteMixtapeJson(raw: String): SecretMixtapeState? = runCatch
         intro = payload.intro?.trim()?.takeIf { it.isNotEmpty() },
         caption = payload.caption?.trim()?.takeIf { it.isNotEmpty() },
         entries = entries,
+        source = "server",
+        labels = payload.labels.filterValues { it.isNotBlank() },
+        shuffleAfter = payload.shuffleAfter.takeIf { it in -1..12 } ?: -1,
     )
 }.getOrNull()
 
@@ -331,10 +396,10 @@ internal object SecretMixtapeRepository {
             } else {
                 val cached = withContext(Dispatchers.IO) {
                     if (preferences?.getString("endpoint", null) == url)
-                        preferences?.getString("payload", null)?.let(::parseRemoteMixtapeJson)
+                        preferences?.getString("published_v2", null)?.let(::parseRemoteMixtapeJson)
                     else null
                 }
-                if (cached != null) publish(cached)
+                if (cached != null) publish(cached.copy(source = "cache"))
                 val raw = try {
                     fetchRemote(url)
                 } catch (cancelled: CancellationException) {
@@ -344,7 +409,7 @@ internal object SecretMixtapeRepository {
                 }
                 if (raw != null) parseRemoteMixtapeJson(raw)?.let { valid ->
                     publish(valid)
-                    preferences?.edit()?.putString("endpoint", url)?.putString("payload", raw)?.apply()
+                    preferences?.edit()?.putString("endpoint", url)?.putString("published_v2", raw)?.apply()
                 }
             }
             val base = _state.value
@@ -388,7 +453,9 @@ internal object SecretMixtapeRepository {
             .get()
             .build()
         client.newCall(request).execute().use { response ->
-            if (!response.isSuccessful || response.header("X-Mixtape-Source") == "fallback-error") {
+            // A successful HTTP response may still be Vercel's bundled example.
+            val source = response.header("X-Mixtape-Source")
+            if (!response.isSuccessful || (source != "stored" && source != "stored-stale")) {
                 return@withContext null
             }
             readBounded(response.body.byteStream(), 256 * 1024L).decodeToString()
@@ -431,7 +498,11 @@ internal fun AboutProfileModal(
                     width = 32.dp, height = 3.dp, color = colors.mutedRose.copy(alpha = 0.55f),
                 )
             },
-            content = content,
+            content = {
+                val tape by SecretMixtapeRepository.state.collectAsStateWithLifecycle()
+                val column = this
+                CompositionLocalProvider(LocalSessionLabels provides tape.labels) { content(column) }
+            },
         )
     }
 }
@@ -462,6 +533,9 @@ internal fun SecretMixtapeContent(
     val keepSecret by rememberUpdatedState(onKeepSecret)
     val colors = sessionsColors
     val mixtape by SecretMixtapeRepository.state.collectAsStateWithLifecycle()
+    LaunchedEffect(mixtape.source, mixtape.entries.size) {
+        if (BuildConfig.DEBUG) android.util.Log.d("HiddenSessions", "source=${mixtape.source} tracks=${mixtape.entries.size}")
+    }
     val party by ListenTogether.state.collectAsStateWithLifecycle()
     val entries = mixtape.entries.ifEmpty { DefaultMixtapeEntries }
     val pageKeys = remember(entries) {
@@ -476,7 +550,7 @@ internal fun SecretMixtapeContent(
     val pagerState = rememberPagerState(pageCount = { entries.size })
     val page = pagerState.currentPage.coerceIn(entries.indices)
     val selectedEntry = entries[page]
-    val song = resolveMixtapeSong(selectedEntry.song, mixtape.metadata)
+    val song = mixtape.displaySong(selectedEntry.song)
     val artwork = song.artworkAt(CARD_ART_PX)
     val palette = rememberArtworkPalette(artwork)
     val atmosphere by animateColorAsState(
@@ -553,21 +627,21 @@ internal fun SecretMixtapeContent(
                     tint = colors.rose,
                 )
             }
-            SessionsLabel(stringResource(R.string.sessions_private_collection))
+            SessionsLabel(sessionText(R.string.sessions_private_collection))
         }
         Column(Modifier.semantics(mergeDescendants = true) { heading() }) {
-            Text(stringResource(R.string.sessions_heading_first), style = sessionsDisplay(36, 39), color = colors.ink)
-            Text(stringResource(R.string.sessions_heading_second), style = sessionsDisplay(36, 39, true), color = colors.rose)
+            Text(sessionText(R.string.sessions_heading_first), style = sessionsDisplay(36, 39), color = colors.ink)
+            Text(sessionText(R.string.sessions_heading_second), style = sessionsDisplay(36, 39, true), color = colors.rose)
         }
         Text(
-            mixtape.subtitle?.takeUnless { it == stringResource(R.string.secret_mixtape_subtitle) }
+            mixtape.subtitle
                 ?: stringResource(R.string.sessions_subtitle),
             style = OnboardingType.ui(14),
             color = colors.secondary,
             modifier = Modifier.padding(top = 5.dp, bottom = 14.dp),
         )
         SessionsLabel(
-            stringResource(R.string.sessions_track_index, page + 1, entries.size),
+            trackCounter(page + 1, entries.size),
             Modifier.semantics { liveRegion = LiveRegionMode.Polite },
         )
 
@@ -578,7 +652,7 @@ internal fun SecretMixtapeContent(
             modifier = Modifier.fillMaxWidth().padding(top = 10.dp),
         ) { index ->
             val entry = entries.getOrNull(index) ?: return@HorizontalPager
-            val track = resolveMixtapeSong(entry.song, mixtape.metadata)
+            val track = mixtape.displaySong(entry.song)
             val displayed = index == page
             AlbumSleeve(
                 song = track,
@@ -626,28 +700,26 @@ internal fun SecretMixtapeContent(
             Spacer(Modifier.height(10.dp))
         }
 
-        SessionsRuledLabel(stringResource(R.string.sessions_between_us), centered = false)
+        SessionsRuledLabel(sessionText(R.string.sessions_between_us), centered = false)
         if (page == 0) {
-            val legacyTitle = stringResource(R.string.secret_mixtape_title)
-            mixtape.title?.takeUnless { it == legacyTitle }?.let { title ->
+            mixtape.title?.let { title ->
                 Text(
                     title, style = OnboardingType.ui(13, FontWeight.SemiBold),
                     color = colors.ink, modifier = Modifier.padding(top = 6.dp),
                 )
             }
             Text(
-                mixtape.intro?.takeUnless { it == stringResource(R.string.secret_mixtape_intro) }
+                mixtape.intro
                     ?: stringResource(R.string.sessions_liner_intro),
                 style = OnboardingType.ui(13, lineHeight = 19),
                 color = colors.secondary,
                 modifier = Modifier.padding(top = 6.dp),
             )
-            val legacyCaption = stringResource(R.string.secret_mixtape_caption)
-            mixtape.caption?.takeUnless { it == legacyCaption }?.let { caption ->
+            mixtape.caption?.let { caption ->
                 Text(caption, style = OnboardingType.ui(12), color = colors.mutedRose)
             }
         }
-        val note = selectedEntry.note ?: stringResource(
+        val note = selectedEntry.note ?: mixtape.labels["sessions_note_fallback"] ?: sessionText(
             TrackNoteResources[song.videoId] ?: R.string.sessions_note_fallback,
         )
         Crossfade(note, animationSpec = if (reduceMotion) snap() else tween(260), label = "Track liner note") {
@@ -665,7 +737,7 @@ internal fun SecretMixtapeContent(
 
         if (unavailable || party.controlsLocked) {
             Text(
-                stringResource(
+                sessionText(
                     if (party.controlsLocked) R.string.secret_mixtape_host_locked
                     else R.string.secret_mixtape_unavailable,
                 ),
@@ -701,7 +773,7 @@ internal fun SecretMixtapeContent(
                     try {
                         // Preload owns artwork. Never delay playback for a second metadata request.
                         val resolved = withTimeoutOrNull(15_000L) {
-                            prepareMixtapeTrack(song, mixtape.metadata, fetchSong = { null })
+                            prepareMixtapeTrack(song, emptyMap(), fetchSong = { null })
                         }
                         if (!active || closing || pagerState.currentPage != page ||
                             pagerState.isScrollInProgress || ListenTogether.state.value.controlsLocked
@@ -734,7 +806,7 @@ internal fun SecretMixtapeContent(
             colors = ButtonDefaults.textButtonColors(contentColor = colors.rose),
             modifier = Modifier.align(Alignment.CenterHorizontally).heightIn(min = 48.dp),
         ) {
-            Text(stringResource(R.string.secret_mixtape_keep), style = OnboardingType.ui(14, FontWeight.Medium))
+            Text(sessionText(R.string.secret_mixtape_keep), style = OnboardingType.ui(14, FontWeight.Medium))
         }
     }
 }
@@ -756,7 +828,7 @@ private fun TrackNavigation(
         IconButton(onClick = { onSelect(page - 1) }, enabled = enabled && page > 0, modifier = Modifier.size(48.dp)) {
             Icon(
                 Icons.AutoMirrored.Rounded.KeyboardArrowLeft,
-                stringResource(R.string.secret_mixtape_previous_track),
+                sessionText(R.string.secret_mixtape_previous_track),
                 tint = if (page > 0) colors.rose else colors.mutedRose.copy(alpha = 0.45f),
             )
         }
@@ -775,7 +847,7 @@ private fun TrackNavigation(
                     animationSpec = if (reduceMotion) snap() else tween(260),
                     label = "Page indicator",
                 )
-                val label = stringResource(R.string.sessions_track_index, start + slot + 1, count)
+                val label = trackCounter(start + slot + 1, count)
                 Box(
                     Modifier.weight(1f).height(48.dp)
                         .semantics { contentDescription = label }
@@ -791,7 +863,7 @@ private fun TrackNavigation(
         IconButton(onClick = { onSelect(page + 1) }, enabled = enabled && page < count - 1, modifier = Modifier.size(48.dp)) {
             Icon(
                 Icons.AutoMirrored.Rounded.KeyboardArrowRight,
-                stringResource(R.string.secret_mixtape_next_track),
+                sessionText(R.string.secret_mixtape_next_track),
                 tint = if (page < count - 1) colors.rose else colors.mutedRose.copy(alpha = 0.45f),
             )
         }
@@ -832,7 +904,7 @@ private fun SessionPlaybackButton(
             Icon(if (playing) Icons.Rounded.Pause else Icons.Rounded.PlayArrow, null, Modifier.size(20.dp), tint = foreground)
         }
         Text(
-            stringResource(
+            sessionText(
                 when {
                     loading -> R.string.sessions_loading_track
                     unavailable -> R.string.secret_mixtape_retry

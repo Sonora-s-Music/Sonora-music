@@ -60,4 +60,19 @@ test('shares reads, falls back to the last good mix, and refreshes after publish
   offline = false;
   assert.equal((await request('PUT', { ...stored, title: 'New mix' })).statusCode, 200);
   assert.equal((await request()).body.title, 'New mix');
+  const edited = {
+    title: 'Between us', subtitle: 'Late nights', intro: 'Listen', caption: 'From me',
+    labels: { sessions_heading_first: 'Midnight', sessions_confirmation_message: 'See you soon' },
+    shuffleAfter: 1,
+    tracks: [{ videoId: 'https://music.youtube.com/watch?v=CTQvEx3ajJA', title: 'Edited', artist: 'Artist', note: 'Note' }],
+  };
+  assert.equal((await request('POST', { ...edited, shuffleAfter: 20 })).statusCode, 400);
+  assert.equal((await request('POST', { ...edited, labels: { invalid: 'No' } })).statusCode, 400);
+  assert.equal((await request('POST', edited)).statusCode, 200);
+  const saved = await request();
+  assert.equal(saved.headers['X-Mixtape-Source'], 'stored');
+  assert.equal(saved.headers['X-Mixtape-Editor'], 'ready');
+  assert.deepEqual(saved.body.labels, edited.labels);
+  assert.equal(saved.body.shuffleAfter, 1);
+  assert.deepEqual(saved.body.tracks, [{ ...edited.tracks[0], videoId: 'CTQvEx3ajJA' }]);
 });

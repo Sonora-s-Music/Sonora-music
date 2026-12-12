@@ -31,7 +31,7 @@
         <section class="panel" aria-labelledby="copy-heading">
           <div class="section-heading">
             <h2 id="copy-heading">Collection copy</h2>
-            <p>The main heading, unlock prompts, and closing message are set in the Android app.</p>
+            <p>Empty subtitle and intro use app defaults. Leave the optional heading and caption blank to hide them.</p>
           </div>
           <div class="details-grid">
             <label class="full-width" for="subtitle">
@@ -40,7 +40,7 @@
               <span class="help" id="subtitle-help">Appears below The Hidden Sessions.</span>
             </label>
             <label for="title">
-              Between Us heading
+              Optional intro heading
               <input id="title" type="text" aria-describedby="title-help" />
               <span class="help" id="title-help">Appears above the intro note.</span>
             </label>
@@ -52,16 +52,159 @@
             <label class="full-width" for="intro">
               Intro note
               <textarea id="intro" aria-describedby="intro-help" rows="3"></textarea>
-              <span class="help" id="intro-help">Shown until the listener changes tracks.</span>
+              <span class="help" id="intro-help">Appears on the first track.</span>
             </label>
           </div>
+        </section>
+
+        <section class="panel">
+          <h2>App text</h2>
+          <p>Leave fields blank to use Sonora’s localized text. The track counter adds the numbers automatically.</p>
+          <details>
+            <summary>Profile and unlock</summary>
+            <div class="details-grid">
+              <label>Behind music
+                <input data-label="sessions_behind_music" maxlength="500" placeholder="BEHIND THE MUSIC" />
+              </label>
+              <label>Creator note
+                <input data-label="sessions_creator_note" maxlength="500" placeholder="Built for late nights, endless repeats, and the songs that somehow become a part of us." />
+              </label>
+              <label>Creator signature
+                <input data-label="sessions_creator_signature" maxlength="500" placeholder="— Susil" />
+              </label>
+              <label>Unlock hint
+                <input data-label="sessions_unlock_hint" maxlength="500" placeholder="There's more behind the music." />
+              </label>
+              <label>Unlock curious
+                <input data-label="sessions_unlock_curious" maxlength="500" placeholder="Curious, aren't you?" />
+              </label>
+              <label>Unlock intermediate
+                <input data-label="sessions_unlock_intermediate" maxlength="500" placeholder="Some things are better kept secret." />
+              </label>
+              <label>Unlock found
+                <input data-label="sessions_unlock_found" maxlength="500" placeholder="You found my secret." />
+              </label>
+              <label>Unlock private
+                <input data-label="sessions_unlock_private" maxlength="500" placeholder="A little something for your ears only." />
+              </label>
+              <label>Open envelope
+                <input data-label="sessions_open_envelope" maxlength="500" placeholder="Open your little secret." />
+              </label>
+            </div>
+          </details>
+          <details>
+            <summary>Mixtape headings</summary>
+            <div class="details-grid">
+              <label>Private collection
+                <input data-label="sessions_private_collection" maxlength="500" placeholder="PRIVATE COLLECTION" />
+              </label>
+              <label>Heading first
+                <input data-label="sessions_heading_first" maxlength="500" placeholder="The Hidden" />
+              </label>
+              <label>Heading second
+                <input data-label="sessions_heading_second" maxlength="500" placeholder="Sessions." />
+              </label>
+              <label>Track index prefix
+                <input data-label="sessions_track_index" maxlength="500" placeholder="SIDE A · TRACK" />
+              </label>
+              <label>Between us
+                <input data-label="sessions_between_us" maxlength="500" placeholder="BETWEEN US" />
+              </label>
+              <label>Note fallback
+                <input data-label="sessions_note_fallback" maxlength="500" placeholder="The kind of song you always come back to." />
+              </label>
+            </div>
+          </details>
+          <details>
+            <summary>Playback and navigation</summary>
+            <div class="details-grid">
+              <label>Play track
+                <input data-label="sessions_play_track" maxlength="500" placeholder="Play this track" />
+              </label>
+              <label>Pause track
+                <input data-label="sessions_pause_track" maxlength="500" placeholder="Pause this track" />
+              </label>
+              <label>Resume track
+                <input data-label="sessions_resume_track" maxlength="500" placeholder="Resume this track" />
+              </label>
+              <label>Loading track
+                <input data-label="sessions_loading_track" maxlength="500" placeholder="Getting your track ready…" />
+              </label>
+            </div>
+          </details>
+          <details>
+            <summary>Closing envelope</summary>
+            <div class="details-grid">
+              <label>Confirmation heading
+                <input data-label="sessions_confirmation_heading" maxlength="500" placeholder="Our little secret." />
+              </label>
+              <label>Confirmation message
+                <input data-label="sessions_confirmation_message" maxlength="500" placeholder="Deal. You're officially my favourite accomplice." />
+              </label>
+              <label>Confirmation closing
+                <input data-label="sessions_confirmation_closing" maxlength="500" placeholder="Until the next secret track." />
+              </label>
+              <label>Confirmation signature
+                <input data-label="sessions_confirmation_signature" maxlength="500" placeholder="— Sonora" />
+              </label>
+              <label>Dismiss confirmation
+                <input data-label="sessions_dismiss_confirmation" maxlength="500" placeholder="Dismiss confirmation" />
+              </label>
+            </div>
+          </details>
+          <details>
+            <summary>Buttons and messages</summary>
+            <div class="details-grid">
+              <label>Keep
+                <input data-label="secret_mixtape_keep" maxlength="500" placeholder="Keep our secret" />
+              </label>
+              <label>Unavailable
+                <input data-label="secret_mixtape_unavailable" maxlength="500" placeholder="Couldn’t start the mixtape. Try again in a moment." />
+              </label>
+              <label>Previous track
+                <input data-label="secret_mixtape_previous_track" maxlength="500" placeholder="Previous track" />
+              </label>
+              <label>Next track
+                <input data-label="secret_mixtape_next_track" maxlength="500" placeholder="Next track" />
+              </label>
+              <label>Host locked
+                <input data-label="secret_mixtape_host_locked" maxlength="500" placeholder="Only the room host can change playback." />
+              </label>
+              <label>Retry
+                <input data-label="secret_mixtape_retry" maxlength="500" placeholder="Try again" />
+              </label>
+            </div>
+          </details>
+        </section>
+
+        <section class="panel">
+          <h2>Playback order</h2>
+          <label>Keep the opening tracks in order
+            <select id="shuffleAfter">
+              <option value="-1">Play all tracks in order</option>
+              <option value="0">Shuffle after the selected track</option>
+              <option value="1">First 1 in order, then shuffle</option>
+              <option value="2">First 2 in order, then shuffle</option>
+              <option value="3">First 3 in order, then shuffle</option>
+              <option value="4">First 4 in order, then shuffle</option>
+              <option value="5">First 5 in order, then shuffle</option>
+              <option value="6">First 6 in order, then shuffle</option>
+              <option value="7">First 7 in order, then shuffle</option>
+              <option value="8">First 8 in order, then shuffle</option>
+              <option value="9">First 9 in order, then shuffle</option>
+              <option value="10">First 10 in order, then shuffle</option>
+              <option value="11">First 11 in order, then shuffle</option>
+              <option value="12">First 12 in order, then shuffle</option>
+            </select>
+          </label>
+          <p>The selected song always plays first. Only later tracks can shuffle. Listen Together follows the room queue.</p>
         </section>
 
         <section class="panel" aria-labelledby="tracks-heading">
           <div class="section-heading section-toolbar">
             <div>
               <h2 id="tracks-heading">Track list <span class="count" id="count"></span></h2>
-              <p>Listeners browse tracks in this order.</p>
+              <p>Use Move up and Move down to reorder songs. Blank titles and credits use music metadata.</p>
             </div>
             <button type="button" class="secondary" id="addTrack">+ Add track</button>
           </div>
@@ -72,7 +215,7 @@
       <aside class="publish-panel" aria-labelledby="publish-heading">
         <div class="record" aria-hidden="true"><img src="/sonora-logo.svg" width="22" height="28" alt="" /></div>
         <h2 id="publish-heading">Publish changes</h2>
-        <p>Publishing updates the mixtape in Sonora.</p>
+        <p>Changes appear when listeners reopen the developer profile.</p>
         <label for="secret">
           Admin secret
           <input id="secret" type="password" placeholder="Enter your admin secret" autocomplete="current-password" />

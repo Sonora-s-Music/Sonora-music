@@ -9,16 +9,27 @@ let lastGood = null;
 let readInFlight = null;
 
 const DEFAULT_MIXTAPE = {
-  title: 'Secret Mixtape 💌',
-  subtitle: 'Psst... looking for the creator of Sonora? 👀',
-  intro:
-    "My developer made me promise to keep his favourite songs a secret. He's pretty strict about that. But one song for you? I think I can risk it. 😉",
-  caption: "He has a soft spot. I've got the receipts. 🤭",
+  title: '',
+  subtitle: 'A little piece of my playlist.',
+  intro: 'I was supposed to keep these songs a secret. But I think I can trust you.',
+  caption: '',
+  labels: {},
+  shuffleAfter: 3,
   tracks: [
     {
       videoId: '_Z6wxp-WPjw',
       title: 'Munbe Vaa',
       artist: 'A.R. Rahman, Shreya Ghoshal, Naresh Iyer',
+    },
+    {
+      videoId: 'CTQvEx3ajJA',
+      title: 'Ennamo Edho',
+      artist: 'Harris Jayaraj, Aalap Raju, Prashanthini, Emcee Jesz, Sricharan',
+    },
+    {
+      videoId: 'VuhgLQUE0aQ',
+      title: 'Hosanna',
+      artist: 'A.R. Rahman, Vijay Prakash, Suzanne D’Mello, Blaaze',
     },
     {
       videoId: 'lkMHudxfO0M',
@@ -32,6 +43,39 @@ const DEFAULT_MIXTAPE = {
     },
   ],
 };
+
+const labelKeys = new Set([
+  "sessions_behind_music",
+  "sessions_creator_note",
+  "sessions_creator_signature",
+  "sessions_unlock_hint",
+  "sessions_unlock_curious",
+  "sessions_unlock_intermediate",
+  "sessions_unlock_found",
+  "sessions_unlock_private",
+  "sessions_open_envelope",
+  "sessions_private_collection",
+  "sessions_heading_first",
+  "sessions_heading_second",
+  "sessions_track_index",
+  "sessions_between_us",
+  "sessions_note_fallback",
+  "sessions_play_track",
+  "sessions_pause_track",
+  "sessions_resume_track",
+  "sessions_loading_track",
+  "sessions_confirmation_heading",
+  "sessions_confirmation_message",
+  "sessions_confirmation_closing",
+  "sessions_confirmation_signature",
+  "sessions_dismiss_confirmation",
+  "secret_mixtape_keep",
+  "secret_mixtape_unavailable",
+  "secret_mixtape_previous_track",
+  "secret_mixtape_next_track",
+  "secret_mixtape_host_locked",
+  "secret_mixtape_retry"
+]);
 
 function storageConfig() {
   const url = (process.env.KV_REST_API_URL || process.env.UPSTASH_REDIS_REST_URL || '').trim().replace(/\/+$/, '');
@@ -51,12 +95,14 @@ async function readStoredMixtape() {
     throw new Error(`Storage read failed (${res.status})`);
   }
   const body = await res.json();
-  if (!body || body.result == null) return null;
+  if (!body || body.error || !Object.hasOwn(body, 'result')) throw new Error('Invalid storage response');
+  if (body.result == null) return null;
   let parsed = body.result;
   for (let i = 0; i < 2 && typeof parsed === 'string'; i += 1) {
     parsed = JSON.parse(parsed);
   }
-  return parsed && typeof parsed === 'object' ? parsed : null;
+  if (!Array.isArray(parsed?.tracks) || !parsed.tracks.length) throw new Error('Invalid saved mix');
+  return parsed;
 }
 
 async function publicMixtape() {
@@ -69,7 +115,7 @@ async function publicMixtape() {
       const hasStored = Array.isArray(stored?.tracks) && stored.tracks.length > 0;
       const result = {
         payload: hasStored ? stored : DEFAULT_MIXTAPE,
-        source: hasStored ? 'stored' : 'default',
+        source: hasStored ? 'stored' : storageConfig() ? 'default' : 'unconfigured',
         loadedAt: Date.now(),
       };
       if (readInFlight === read) lastGood = result;
@@ -155,18 +201,31 @@ function sanitizeMixtape(raw) {
     const note = t && typeof t.note === 'string' ? t.note.trim() : '';
     const item = {
       videoId,
-      title: title || `Track ${index + 1}`,
-      artist: artist || 'Unknown artist',
+      title,
+      artist,
     };
     if (note) item.note = note;
     return item;
   });
 
+  const labels = {};
+  for (const [key, value] of Object.entries(raw.labels ?? {})) {
+    if (!labelKeys.has(key) || typeof value !== 'string' || value.length > 500) {
+      throw new Error('Invalid label or label longer than 500 characters.');
+    }
+    if (value.trim()) labels[key] = value.trim();
+  }
+  const shuffleAfter = raw.shuffleAfter ?? -1;
+  if (!Number.isInteger(shuffleAfter) || shuffleAfter < -1 || shuffleAfter > 12) {
+    throw new Error('Choose an ordered opening between 0 and 12 songs, or disable shuffle.');
+  }
   return {
-    title: String(raw.title || DEFAULT_MIXTAPE.title).trim() || DEFAULT_MIXTAPE.title,
-    subtitle: String(raw.subtitle || DEFAULT_MIXTAPE.subtitle).trim() || DEFAULT_MIXTAPE.subtitle,
-    intro: String(raw.intro || DEFAULT_MIXTAPE.intro).trim() || DEFAULT_MIXTAPE.intro,
-    caption: String(raw.caption || DEFAULT_MIXTAPE.caption).trim() || DEFAULT_MIXTAPE.caption,
+    title: String(raw.title ?? '').trim(),
+    subtitle: String(raw.subtitle ?? '').trim(),
+    intro: String(raw.intro ?? '').trim(),
+    caption: String(raw.caption ?? '').trim(),
+    labels,
+    shuffleAfter,
     updatedAt: new Date().toISOString(),
     tracks,
   };
@@ -193,6 +252,7 @@ module.exports = async function handler(req, res) {
     res.setHeader('Cache-Control', 'no-store, max-age=0');
     const { payload, source } = await publicMixtape();
     res.setHeader('X-Mixtape-Source', source);
+    res.setHeader('X-Mixtape-Editor', process.env.ADMIN_SECRET?.trim() ? 'ready' : 'unconfigured');
     res.status(200).json(payload);
     return;
   }

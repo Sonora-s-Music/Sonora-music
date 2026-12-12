@@ -636,11 +636,10 @@ private fun DeveloperProfileSheet(
     var page by rememberSaveable { mutableStateOf(DeveloperPage.Profile) }
     var avatarTapCount by rememberSaveable { mutableIntStateOf(0) }
     var envelopeOpening by rememberSaveable { mutableStateOf(false) }
-    var preloadRequested by rememberSaveable { mutableStateOf(page == DeveloperPage.Mixtape) }
 
     val appContext = LocalContext.current.applicationContext
-    LaunchedEffect(preloadRequested) {
-        if (preloadRequested) SecretMixtapeRepository.preload(context = appContext)
+    LaunchedEffect(appContext) {
+        SecretMixtapeRepository.preload(context = appContext)
     }
 
     LaunchedEffect(envelopeOpening, reduceMotion) {
@@ -675,7 +674,6 @@ private fun DeveloperProfileSheet(
                             avatarTapCount >= AVATAR_TAP_TARGET
                         ) null
                         else {
-                            preloadRequested = true
                             ++avatarTapCount
                         }
                     },
@@ -684,7 +682,6 @@ private fun DeveloperProfileSheet(
                             avatarTapCount < AVATAR_TAP_TARGET || sheetState.targetValue != SheetValue.Expanded
                         ) false
                         else {
-                            preloadRequested = true
                             envelopeOpening = true
                             true
                         }
@@ -769,7 +766,7 @@ private fun DeveloperProfileContent(
             .padding(start = 24.dp, end = 24.dp, top = 8.dp, bottom = 24.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        SessionsRuledLabel(stringResource(R.string.sessions_behind_music), centered = true)
+        SessionsRuledLabel(sessionText(R.string.sessions_behind_music), centered = true)
         Spacer(Modifier.height(14.dp))
         Box(Modifier.size(width = 242.dp, height = 148.dp)) {
             Canvas(Modifier.align(Alignment.Center).size(148.dp)) {
@@ -874,13 +871,13 @@ private fun DeveloperProfileContent(
             textAlign = TextAlign.Center,
         )
         Text(
-            stringResource(R.string.sessions_creator_note),
+            sessionText(R.string.sessions_creator_note),
             style = OnboardingType.ui(15, lineHeight = 23),
             color = colors.secondary,
             textAlign = TextAlign.Center,
             modifier = Modifier.padding(top = 16.dp).widthIn(max = 300.dp),
         )
-        SessionsSignature(stringResource(R.string.sessions_creator_signature), 28, Modifier.padding(top = 2.dp))
+        SessionsSignature(sessionText(R.string.sessions_creator_signature), 28, Modifier.padding(top = 2.dp))
         FlowRow(
             modifier = Modifier.padding(top = 12.dp),
             horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.CenterHorizontally),
@@ -914,7 +911,7 @@ private fun DeveloperProfileContent(
         }
 
         Text(
-            stringResource(hint),
+            sessionText(hint),
             style = sessionsDisplay(16, 22, italic = true),
             color = colors.rose,
             textAlign = TextAlign.Center,
@@ -922,7 +919,7 @@ private fun DeveloperProfileContent(
         )
         if (unlocked) {
             Text(
-                stringResource(R.string.sessions_open_envelope),
+                sessionText(R.string.sessions_open_envelope),
                 style = OnboardingType.ui(12),
                 color = colors.secondary,
                 textAlign = TextAlign.Center,
@@ -938,7 +935,7 @@ private fun MixtapeEnvelope(opening: Boolean, reduceMotion: Boolean, onClick: ()
         animationSpec = if (reduceMotion) snap() else tween(ENVELOPE_OPEN_MS, easing = FastOutSlowInEasing),
         label = "Envelope opening",
     )
-    val label = stringResource(R.string.sessions_open_envelope)
+    val label = sessionText(R.string.sessions_open_envelope)
     val paper = Color(0xFFF2E3D1)
     val fold = Color(0xFFB7988F)
     Box(

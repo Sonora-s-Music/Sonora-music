@@ -14,14 +14,17 @@ const addTrack = document.getElementById('addTrack');
 const publication = document.getElementById('publication');
 const count = document.getElementById('count');
 let state = { tracks: [] };
+const labels = [...document.querySelectorAll('[data-label]')];
+const order = document.getElementById('shuffleAfter');
+let canPublish = false;
 let loaded = false;
 let busy = false;
 let dirty = false;
 
 function updateControls() {
   editor.disabled = busy || !loaded;
-  els.secret.disabled = busy || !loaded;
-  publish.disabled = busy || !loaded || !dirty;
+  publish.disabled = busy || !loaded || !dirty || !canPublish;
+  els.secret.disabled = busy || !loaded || !canPublish;
   reload.disabled = busy;
   addTrack.disabled = state.tracks.length >= 12;
   count.textContent = `(${state.tracks.length}/12)`;
@@ -39,9 +42,14 @@ function showMixtape(data, source) {
   for (const field of ['title', 'subtitle', 'intro', 'caption']) {
     els[field].value = data[field] || '';
   }
-  publication.textContent = source === 'stored'
-    ? 'Showing the published mixtape.'
-    : 'Showing the built-in mixtape.';
+  for (const input of labels) input.value = data.labels?.[input.dataset.label] ?? '';
+  order.value = String(data.shuffleAfter ?? -1);
+  publication.textContent = ({
+    stored: 'Redis connected · Published mix',
+    default: 'Redis connected · No published mix',
+    unconfigured: 'Redis not configured · Preview only',
+    'stored-stale': 'Redis unavailable · Saved preview only',
+  })[source] || 'Unknown source · Preview only';
   loaded = true;
   dirty = false;
   renderTracks();
@@ -51,12 +59,13 @@ async function requestMixtape(options) {
   const response = await fetch('/api/mixtape', { cache: 'no-store', signal: AbortSignal.timeout(12000), ...options });
   const data = await response.json().catch(() => null);
   if (!response.ok || !data) throw new Error(data?.error || `Request failed (${response.status}).`);
-  return { data, source: response.headers.get('X-Mixtape-Source') };
+  return { data, ready: response.headers.get('X-Mixtape-Editor') === 'ready', source: response.headers.get('X-Mixtape-Source') };
 }
 
 for (const field of ['title', 'subtitle', 'intro', 'caption']) {
   els[field].addEventListener('input', markDirty);
 }
+for (const input of [...labels, order]) input.addEventListener('input', markDirty);
 window.addEventListener('beforeunload', (event) => {
   if (!dirty) return;
   event.preventDefault();
@@ -86,10 +95,10 @@ function renderTracks() {
         <label class="full-width">YouTube or YouTube Music link or video ID
           <input data-field="videoId" data-i="${i}" value="${escapeAttr(track.videoId || '')}" placeholder="https://music.youtube.com/watch?v=..." />
         </label>
-        <label>Fallback song title
+        <label>Song title
           <input data-field="title" data-i="${i}" value="${escapeAttr(track.title || '')}" />
         </label>
-        <label>Fallback artist credits
+        <label>Artist credits
           <input data-field="artist" data-i="${i}" value="${escapeAttr(track.artist || '')}" />
         </label>
         <label class="full-width">Track liner note (optional)
@@ -162,11 +171,14 @@ async function loadMixtape() {
   updateControls();
   setStatus('Loading mixtape…');
   try {
-    const { data, source } = await requestMixtape();
+    const { data, source, ready } = await requestMixtape();
     if (source === 'fallback-error') throw new Error('Storage is unavailable. Reload when the connection recovers.');
     showMixtape(data, source);
-    setStatus('');
+    canPublish = ready && ['stored', 'default'].includes(source);
+    setStatus(!ready ? 'Check ADMIN_SECRET and the deployed API version.' :
+      !canPublish ? 'Check Redis settings and reload before publishing.' : '', !canPublish);
   } catch (error) {
+    canPublish = false;
     publication.textContent = loaded ? 'Reload failed' : 'Collection unavailable';
     setStatus(error.message || 'Could not load the mixtape.', true);
   } finally {
@@ -177,7 +189,7 @@ async function loadMixtape() {
 
 reload.addEventListener('click', loadMixtape);
 publish.addEventListener('click', async () => {
-  if (busy || !loaded || !dirty) return;
+  if (busy || !loaded || !dirty || !canPublish) return;
   const secret = els.secret.value.trim();
   if (!secret) {
     setStatus('Enter the admin secret to publish.', true);
@@ -196,9 +208,12 @@ publish.addEventListener('click', async () => {
         subtitle: els.subtitle.value,
         intro: els.intro.value,
         caption: els.caption.value,
+        labels: Object.fromEntries(labels.map(input => [input.dataset.label, input.value.trim()])),
+        shuffleAfter: Number(order.value),
         tracks: state.tracks,
       }),
     });
+    els.secret.value = '';
     showMixtape(data.mixtape, 'stored');
     setStatus('Published.');
   } catch (error) {

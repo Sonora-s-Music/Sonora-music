@@ -48,7 +48,6 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalAccessibilityManager
-import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
@@ -283,28 +282,28 @@ internal fun HiddenSessionsConfirmation(reduceMotion: Boolean, onDismiss: () -> 
                 verticalArrangement = Arrangement.spacedBy(6.dp),
             ) {
                 Text(
-                    stringResource(R.string.sessions_confirmation_heading),
+                    sessionText(R.string.sessions_confirmation_heading),
                     style = sessionsDisplay(28, 34, true), color = colors.ink,
                     textAlign = TextAlign.Center, modifier = Modifier.semantics { heading() },
                 )
                 Text(
-                    stringResource(R.string.sessions_confirmation_message),
+                    sessionText(R.string.sessions_confirmation_message),
                     style = OnboardingType.ui(14, lineHeight = 21), color = colors.secondary,
                     textAlign = TextAlign.Center,
                 )
                 Text(
-                    stringResource(R.string.sessions_confirmation_closing),
+                    sessionText(R.string.sessions_confirmation_closing),
                     style = OnboardingType.ui(13, FontWeight.Medium), color = colors.mutedRose,
                     textAlign = TextAlign.Center,
                 )
             }
             SessionsSignature(
-                stringResource(R.string.sessions_confirmation_signature), 25,
+                sessionText(R.string.sessions_confirmation_signature), 25,
                 Modifier.graphicsLayer { alpha = signature.value },
             )
         }
         IconButton(onClick = onDismiss, modifier = Modifier.align(Alignment.TopEnd)) {
-            Icon(Icons.Rounded.Close, stringResource(R.string.sessions_dismiss_confirmation), tint = colors.mutedRose)
+            Icon(Icons.Rounded.Close, sessionText(R.string.sessions_dismiss_confirmation), tint = colors.mutedRose)
         }
     }
 }
