@@ -19,6 +19,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.translate
@@ -210,10 +211,16 @@ internal fun VinylRecordArtwork(
                             with(logo) { draw(Size(logoSize, logoSize), alpha = 0.92f) }
                         }
                     } else {
-                        // Asymmetric tick so the settling rotation is visible.
-                        drawLine(
-                            OnboardingColors.Paper, c + Offset(labelRadius * 0.4f, 0f), c + Offset(labelRadius * 0.8f, 0f),
-                            strokeWidth = hairline * 1.4f, cap = StrokeCap.Round, alpha = 0.7f,
+                        // Tiny checkmark: personalisation complete. Off-centre, so rotation still reads.
+                        val u = labelRadius * 0.34f
+                        val tick = Path().apply {
+                            moveTo(c.x - u, c.y + u * 0.05f)
+                            lineTo(c.x - u * 0.3f, c.y + u * 0.75f)
+                            lineTo(c.x + u, c.y - u * 0.7f)
+                        }
+                        drawPath(
+                            tick, OnboardingColors.Paper, alpha = 0.9f,
+                            style = Stroke(hairline * 1.6f, cap = StrokeCap.Round, join = StrokeJoin.Round),
                         )
                     }
                     drawCircle(OnboardingColors.Paper, r * 0.035f, c)
@@ -222,10 +229,10 @@ internal fun VinylRecordArtwork(
     )
 }
 
-// A song-like envelope: quiet intro, swelling verse, loud chorus, tapering outro, with local jitter.
+// Irregular, song-like amplitude: quiet gaps, uneven peaks, a loud mid-section, a ragged tail.
 private val WaveformBars = intArrayOf(
-    2, 3, 5, 4, 7, 9, 6, 10, 8, 12, 9, 14, 11, 16, 13, 19,
-    15, 20, 12, 17, 14, 18, 10, 15, 11, 13, 8, 11, 7, 9, 5, 6, 4, 3,
+    3, 6, 4, 9, 13, 5, 3, 2, 4, 10, 16, 20, 11, 5, 2, 3,
+    7, 4, 12, 8, 17, 14, 6, 3, 2, 5, 9, 15, 7, 4, 8, 3, 2, 4,
 )
 
 /** Static track amplitude. Deliberately not animated: it is an ornament, not a player. */
