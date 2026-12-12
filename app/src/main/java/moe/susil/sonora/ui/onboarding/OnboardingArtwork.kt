@@ -21,6 +21,7 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.unit.Density
@@ -31,6 +32,9 @@ import kotlin.math.cos
 import kotlin.math.roundToInt
 import kotlin.math.sin
 import kotlinx.coroutines.isActive
+import moe.susil.sonora.sharedui.resources.Res
+import moe.susil.sonora.sharedui.resources.ic_sonora_logo
+import org.jetbrains.compose.resources.painterResource
 
 private const val AuroraCycleMillis = 32_000
 
@@ -72,27 +76,28 @@ internal fun OnboardingAuroraBackground(
             val h = size.height
             val reach = size.maxDimension.coerceAtLeast(1f)
             val base = Brush.verticalGradient(
-                listOf(OnboardingColors.MidnightPlum, OnboardingColors.MidnightPurple, OnboardingColors.WineBlack),
+                listOf(OnboardingColors.NearBlackPurple, OnboardingColors.BlackCherry, OnboardingColors.NearBlackPurple),
             )
             fun light(color: Color, x: Float, y: Float, radius: Float, drift: Float, shift: Float, alpha: Float): AuroraLight {
                 val stops = arrayOf(
                     0f to color,
-                    0.30f to color.copy(alpha = 0.62f),
-                    0.60f to color.copy(alpha = 0.22f),
-                    0.85f to color.copy(alpha = 0.05f),
+                    0.28f to color.copy(alpha = 0.66f),
+                    0.58f to color.copy(alpha = 0.26f),
+                    0.84f to color.copy(alpha = 0.06f),
                     1f to color.copy(alpha = 0f),
                 )
                 return AuroraLight(
                     Brush.radialGradient(*stops, center = Offset(w * x, h * y), radius = reach * radius),
-                    driftX = reach * drift, driftY = reach * drift * 0.8f, shift = shift, alpha = alpha, swing = 0.05f,
+                    driftX = reach * drift, driftY = reach * drift * 0.8f, shift = shift, alpha = alpha, swing = 0.06f,
                 )
             }
+            // Four corner regions plus a plum/black-cherry core; each drifts on its own phase.
             val lights = arrayOf(
-                light(OnboardingColors.DeepCherryBg, 0.18f, 0.20f, 0.78f, 0.09f, 0.00f, 0.95f),
-                light(OnboardingColors.Burgundy, 0.86f, 0.30f, 0.62f, 0.08f, 0.33f, 0.70f),
-                light(OnboardingColors.DarkRaspberry, 0.16f, 0.74f, 0.66f, 0.10f, 0.58f, 0.78f),
-                light(OnboardingColors.MidnightPurple, 0.80f, 0.80f, 0.80f, 0.09f, 0.80f, 0.95f),
-                light(OnboardingColors.WarmAmber, 0.58f, 0.98f, 0.52f, 0.06f, 0.15f, 0.38f),
+                light(OnboardingColors.MidnightBlue, 0.14f, 0.86f, 0.70f, 0.08f, 0.55f, 0.95f),
+                light(OnboardingColors.DeepViolet, 0.88f, 0.14f, 0.72f, 0.09f, 0.30f, 1.00f),
+                light(OnboardingColors.DarkPlum, 0.50f, 0.50f, 0.60f, 0.07f, 0.10f, 0.85f),
+                light(OnboardingColors.Raspberry, 0.10f, 0.12f, 0.66f, 0.10f, 0.00f, 0.88f),
+                light(OnboardingColors.WarmCopper, 0.92f, 0.90f, 0.56f, 0.07f, 0.78f, 0.55f),
             )
             val margin = reach * 0.2f
             onDrawBehind {
@@ -115,14 +120,39 @@ internal fun OnboardingAuroraBackground(
     )
 }
 
-/** Vinyl artwork geometry shared by the draw code and the entrance pivot. */
-private fun vinylCenter(size: Size, diameter: Float, density: Density): Offset {
+/** Per-track variation of the record so TRACK 02 reads as Side B, not a copy. */
+internal class VinylStyle(
+    val grooves: FloatArray,
+    /** Groove indices drawn as broken arcs. */
+    val interrupted: Set<Int>,
+    val alphaScale: Float,
+    val centerX: Float,
+    val centerY: Float,
+    val tilt: Float,
+    val showLogo: Boolean,
+) {
+    companion object {
+        val SideA = VinylStyle(
+            grooves = floatArrayOf(0.95f, 0.90f, 0.84f, 0.80f, 0.73f, 0.69f, 0.62f, 0.58f, 0.50f, 0.44f, 0.38f),
+            interrupted = setOf(2, 6, 9), alphaScale = 1f, centerX = 0.38f, centerY = 0f, tilt = 0f, showLogo = true,
+        )
+        val SideB = VinylStyle(
+            grooves = floatArrayOf(0.94f, 0.86f, 0.78f, 0.70f, 0.61f, 0.52f, 0.43f),
+            interrupted = setOf(1, 4), alphaScale = 0.62f, centerX = 0.30f, centerY = 0.12f, tilt = 55f, showLogo = false,
+        )
+    }
+}
+
+private fun vinylCenter(size: Size, diameter: Float, style: VinylStyle, density: Density): Offset {
     val radius = diameter / 2f
-    return Offset(size.width - radius + diameter * 0.38f, radius - with(density) { 8.dp.toPx() })
+    return Offset(
+        size.width - radius + diameter * style.centerX,
+        radius - with(density) { 8.dp.toPx() } + diameter * style.centerY,
+    )
 }
 
 /**
- * A partly visible record printed on the sleeve. It is painted behind the headline without taking
+ * A partly visible record printed on the sleeve. It is painted behind the content without taking
  * layout space, so it never makes the ticket taller; the ticket's own clip trims the overflow.
  */
 @Composable
@@ -130,51 +160,72 @@ internal fun VinylRecordArtwork(
     diameter: Dp,
     progress: () -> Float,
     modifier: Modifier = Modifier,
+    style: VinylStyle = VinylStyle.SideA,
+    turn: () -> Float = { 0f },
 ) {
+    val logo = painterResource(Res.drawable.ic_sonora_logo)
     Box(
         modifier
             .graphicsLayer {
                 val p = progress()
-                val center = vinylCenter(size, diameter.toPx(), this)
+                val center = vinylCenter(size, diameter.toPx(), style, this)
                 transformOrigin = TransformOrigin(
                     (center.x / size.width.coerceAtLeast(1f)), (center.y / size.height.coerceAtLeast(1f)),
                 )
-                rotationZ = -25f * (1f - p)
+                rotationZ = -25f * (1f - p) + turn()
                 alpha = p
             }
             .drawWithCache {
                 val d = diameter.toPx()
                 val r = d / 2f
-                val c = vinylCenter(size, d, this)
-                // Slightly uneven groove spacing, as on a pressed record.
-                val grooves = floatArrayOf(0.94f, 0.88f, 0.83f, 0.77f, 0.73f, 0.67f, 0.62f, 0.55f, 0.49f, 0.43f, 0.37f)
-                val labelRadius = r * 0.27f
+                val c = vinylCenter(size, d, style, this)
+                val labelRadius = r * 0.29f
                 val hairline = 0.8.dp.toPx()
+                val logoSize = labelRadius * 1.05f
+                val grooveBox = style.grooves.map { fraction ->
+                    Rect(c - Offset(r * fraction, r * fraction), Size(r * fraction * 2f, r * fraction * 2f))
+                }
                 onDrawBehind {
                     val ink = OnboardingColors.Cherry
-                    drawCircle(ink, r, c, alpha = 0.18f, style = Stroke(1.2.dp.toPx()))
-                    grooves.forEachIndexed { index, fraction ->
-                        drawCircle(
-                            ink, r * fraction, c,
-                            alpha = if (index % 3 == 0) 0.17f else 0.11f, style = Stroke(hairline),
+                    val k = style.alphaScale
+                    drawCircle(ink, r, c, alpha = 0.24f * k, style = Stroke(1.3.dp.toPx()))
+                    style.grooves.forEachIndexed { index, fraction ->
+                        // Groove weight varies a little, as on a pressed record.
+                        val width = hairline * (if (index % 3 == 0) 1.5f else if (index % 3 == 1) 1.0f else 0.75f)
+                        val alpha = (if (index % 3 == 0) 0.25f else 0.19f) * k
+                        if (index in style.interrupted) {
+                            val box = grooveBox[index]
+                            val start = style.tilt + index * 47f
+                            drawArc(ink, start, 118f, false, box.topLeft, box.size, alpha, Stroke(width, cap = StrokeCap.Round))
+                            drawArc(ink, start + 150f, 140f, false, box.topLeft, box.size, alpha, Stroke(width, cap = StrokeCap.Round))
+                            drawArc(ink, start + 308f, 40f, false, box.topLeft, box.size, alpha, Stroke(width, cap = StrokeCap.Round))
+                        } else {
+                            drawCircle(ink, r * fraction, c, alpha = alpha, style = Stroke(width))
+                        }
+                    }
+                    drawCircle(ink, labelRadius, c, alpha = 0.32f * k.coerceAtLeast(0.8f))
+                    drawCircle(OnboardingColors.Paper, labelRadius * 0.84f, c, alpha = 0.4f, style = Stroke(hairline))
+                    if (style.showLogo) {
+                        translate(c.x - logoSize / 2f, c.y - logoSize / 2f) {
+                            with(logo) { draw(Size(logoSize, logoSize), alpha = 0.92f) }
+                        }
+                    } else {
+                        // Asymmetric tick so the settling rotation is visible.
+                        drawLine(
+                            OnboardingColors.Paper, c + Offset(labelRadius * 0.4f, 0f), c + Offset(labelRadius * 0.8f, 0f),
+                            strokeWidth = hairline * 1.4f, cap = StrokeCap.Round, alpha = 0.7f,
                         )
                     }
-                    drawCircle(ink, labelRadius, c, alpha = 0.26f)
-                    drawCircle(OnboardingColors.Paper, labelRadius * 0.82f, c, alpha = 0.35f, style = Stroke(hairline))
-                    // A small mark on the label so the settling rotation reads.
-                    drawLine(
-                        OnboardingColors.Paper, c + Offset(labelRadius * 0.45f, 0f), c + Offset(labelRadius * 0.78f, 0f),
-                        strokeWidth = hairline * 1.4f, cap = StrokeCap.Round, alpha = 0.7f,
-                    )
-                    drawCircle(OnboardingColors.Paper, r * 0.04f, c)
+                    drawCircle(OnboardingColors.Paper, r * 0.035f, c)
                 }
             },
     )
 }
 
+// A song-like envelope: quiet intro, swelling verse, loud chorus, tapering outro, with local jitter.
 private val WaveformBars = intArrayOf(
-    3, 5, 8, 6, 11, 14, 9, 6, 12, 17, 20, 15, 9, 6, 11, 16,
-    18, 13, 7, 10, 15, 19, 14, 8, 5, 9, 12, 7, 5, 4, 6, 3,
+    2, 3, 5, 4, 7, 9, 6, 10, 8, 12, 9, 14, 11, 16, 13, 19,
+    15, 20, 12, 17, 14, 18, 10, 15, 11, 13, 8, 11, 7, 9, 5, 6, 4, 3,
 )
 
 /** Static track amplitude. Deliberately not animated: it is an ornament, not a player. */
