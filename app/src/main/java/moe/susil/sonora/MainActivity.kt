@@ -685,7 +685,17 @@ private fun SonoraApp(
      * What the in-app browser is open for, or null while it is closed —
      * signing in, or picking a channel in YouTube Music's own Accounts list.
      */
-    var webSession by remember { mutableStateOf<WebSessionRequest?>(null) }
+    // Restore only the onboarding route. Credentials and WebView data stay out of saved state.
+    var webSession by rememberSaveable(
+        saver = androidx.compose.runtime.saveable.Saver<androidx.compose.runtime.MutableState<WebSessionRequest?>, Boolean>(
+            save = { it.value?.fromOnboarding == true },
+            restore = { pending ->
+                mutableStateOf<WebSessionRequest?>(
+                    if (pending) WebSessionRequest(WebSessionMode.SIGN_IN, fromOnboarding = true) else null,
+                )
+            },
+        ),
+    ) { mutableStateOf<WebSessionRequest?>(null) }
     // Replay: the page (a route on the back stack — see [AppNavigator]), the
     // stories over it, and the share sheet over those. Closing one has to
     // reveal what it was opened from.
@@ -6086,7 +6096,7 @@ private fun SonoraApp(
                 onNameChosen = ListenTogether::setNickname,
                 onSignIn = {
                     onboardingSignInAccepted = false
-                    webSession = WebSessionRequest(WebSessionMode.SIGN_IN)
+                    webSession = WebSessionRequest(WebSessionMode.SIGN_IN, fromOnboarding = true)
                 },
                 onFinish = AppSettings::setOnboardingComplete,
             )
@@ -7264,4 +7274,4 @@ private fun homeSectionsFor(
     }
 }.distinctBy { it.key }
 
-private class WebSessionRequest(val mode: WebSessionMode)
+private class WebSessionRequest(val mode: WebSessionMode, val fromOnboarding: Boolean = false)

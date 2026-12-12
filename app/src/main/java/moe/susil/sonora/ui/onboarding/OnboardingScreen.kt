@@ -5,8 +5,11 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearOutSlowInEasing
-import androidx.compose.animation.core.animateDpAsState
-import androidx.compose.animation.core.snap
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.Icon
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.res.painterResource
+import moe.susil.sonora.R
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
@@ -56,6 +59,9 @@ private val NameGrapheme = Regex("\\X")
 
 internal fun normalizeOnboardingName(name: String): String? = name.trim().takeIf { it.isNotEmpty() }
 
+internal fun onboardingNameToSave(name: String, skipped: Boolean): String? =
+    if (skipped) null else normalizeOnboardingName(name)
+
 internal fun limitOnboardingName(name: String): String {
     val last = NameGrapheme.findAll(name).take(NAME_LIMIT)
         .takeWhile { it.range.last < ListenTogether.MAX_NICKNAME_LENGTH }
@@ -67,10 +73,17 @@ internal fun limitOnboardingName(name: String): String {
 internal fun rememberOnboardingReduceMotion(): Boolean {
     val appReduceMotion by AppSettings.reduceAnimation.collectAsStateWithLifecycle()
     val context = LocalContext.current
-    val systemAnimationsOff = remember(context) {
-        runCatching {
-            Settings.Global.getFloat(context.contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f) == 0f
-        }.getOrDefault(false)
+    val owner = LocalLifecycleOwner.current
+    fun disabled() = runCatching {
+        Settings.Global.getFloat(context.contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f) == 0f
+    }.getOrDefault(false)
+    var systemAnimationsOff by remember(context) { mutableStateOf(disabled()) }
+    DisposableEffect(owner, context) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) systemAnimationsOff = disabled()
+        }
+        owner.lifecycle.addObserver(observer)
+        onDispose { owner.lifecycle.removeObserver(observer) }
     }
     return appReduceMotion || systemAnimationsOff
 }
@@ -108,6 +121,8 @@ internal fun OnboardingScreen(
     onFinish: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    var muted by rememberSaveable { mutableStateOf(false) }
+    var skipped by rememberSaveable { mutableStateOf(false) }
     var welcomed by rememberSaveable { mutableStateOf(false) }
     var connectRequested by rememberSaveable { mutableStateOf(false) }
     var completing by rememberSaveable { mutableStateOf(false) }
@@ -139,8 +154,8 @@ internal fun OnboardingScreen(
             paperSound.release()
         }
     }
-    LaunchedEffect(owner, cue, welcomed) {
-        if (!welcomed) owner.lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+    LaunchedEffect(owner, cue, welcomed, muted) {
+        if (!welcomed && !muted) owner.lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
             cue.prepare(AppSettings.onboardingWelcomeCuePlayed.value)
         }
     }
@@ -165,9 +180,10 @@ internal fun OnboardingScreen(
         ))
         cue.fadeOutAndStop()
         if (!reduceMotion && lifecycle.isAtLeast(Lifecycle.State.RESUMED)) {
-            if (tearAudible) paperSound.play()
+            if (!muted && tearAudible) paperSound.play()
             haptics.play(Haptic.Tap)
         }
+        onboardingNameToSave(name, skipped)?.let(onNameChosen)
         completing = true
     }
 
@@ -203,38 +219,36 @@ internal fun OnboardingScreen(
     }
     BackHandler(enabled = welcomed && !signInActive, onBack = backToName)
 
-    val advance: () -> Unit = advance@{
-        if (welcomed) return@advance
-        val chosen = normalizeOnboardingName(name) ?: return@advance
-        if (lifecycle.isAtLeast(Lifecycle.State.RESUMED)) {
+    fun startCue() {
+        if (!muted && lifecycle.isAtLeast(Lifecycle.State.RESUMED)) {
             cue.startOnce(
                 alreadyPlayed = { AppSettings.onboardingWelcomeCuePlayed.value },
                 onMarkPlayed = AppSettings::setOnboardingWelcomeCuePlayed,
             )
         }
+    }
+
+    fun advance(skip: Boolean) {
+        if (welcomed || completing || (!skip && normalizeOnboardingName(name) == null)) return
+        skipped = skip
+        startCue()
         if (!reduceMotion) haptics.play(Haptic.Tap)
         focus.clearFocus()
-        onNameChosen(chosen)
         if (!reduceMotion) scope.launch { intro.turn.animateTo(25f, tween(280, easing = LinearOutSlowInEasing)) }
         welcomed = true
     }
 
-    val topReserve by animateDpAsState(
-        targetValue = if (welcomed) 48.dp else 0.dp,
-        animationSpec = if (reduceMotion) snap() else tween(300),
-        label = "onboardingBackReserve",
-    )
     OnboardingAuroraBackground(
         running = !reduceMotion && !completing && !signInActive && lifecycle.isAtLeast(Lifecycle.State.RESUMED),
         reduceMotion = reduceMotion,
         modifier = modifier.fillMaxSize().pointerInput(Unit) { detectTapGestures { focus.clearFocus() } },
     ) {
         BoxWithConstraints(Modifier.fillMaxSize().safeDrawingPadding().imePadding()) {
-            val maxScreenHeight = maxHeight
+            val maxScreenHeight = (maxHeight - 52.dp).coerceAtLeast(0.dp)
             val gutter = if (maxWidth < 360.dp) 16.dp else 24.dp
             Column(
-                Modifier.fillMaxSize().verticalScroll(scrollState).heightIn(min = maxScreenHeight)
-                    .padding(start = gutter, end = gutter, top = 12.dp + topReserve, bottom = 16.dp),
+                Modifier.fillMaxSize().padding(top = 52.dp).verticalScroll(scrollState).heightIn(min = maxScreenHeight)
+                    .padding(start = gutter, end = gutter, top = 8.dp, bottom = 16.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(15.dp, Alignment.CenterVertically),
             ) {
@@ -250,7 +264,7 @@ internal fun OnboardingScreen(
                 ) {
                     FirstTrackTicket(
                         welcomed = welcomed,
-                        name = name,
+                        name = if (welcomed && skipped) "" else name,
                         signedIn = signedIn,
                         connecting = connectRequested || signInActive,
                         interactive = !completing,
@@ -258,7 +272,8 @@ internal fun OnboardingScreen(
                         intro = intro,
                         tearProgress = { tear.value },
                         onNameChange = { if (!welcomed) name = limitOnboardingName(it) },
-                        onClaim = advance,
+                        onClaim = { advance(false) },
+                        onSkip = { advance(true) },
                         onConnect = connect@{
                             if (connectRequested || signInActive || completing) return@connect
                             connectRequested = true
@@ -268,9 +283,25 @@ internal fun OnboardingScreen(
                         onComplete = { if (!connectRequested && !signInActive) completePass() },
                     )
                 }
-                if (maxScreenHeight >= 720.dp) {
-                    PassProgress(welcomed, reduceMotion, Modifier.graphicsLayer { alpha = 1f - tear.value })
-                }
+            }
+            PassProgress(welcomed, reduceMotion, Modifier.align(Alignment.TopCenter).padding(top = 25.dp)
+                .graphicsLayer { alpha = 1f - tear.value })
+            IconButton(
+                enabled = !completing && !signInActive,
+                modifier = Modifier.align(Alignment.TopEnd).padding(end = 8.dp, top = 4.dp),
+                onClick = {
+                    muted = !muted
+                    if (muted) {
+                        cue.stop()
+                        paperSound.stop()
+                    } else if (welcomed) startCue()
+                },
+            ) {
+                Icon(
+                    painterResource(if (muted) R.drawable.pass_muted else R.drawable.pass_sound),
+                    stringResource(if (muted) R.string.pass_sound_off else R.string.pass_sound_on),
+                    tint = OnboardingColors.Paper,
+                )
             }
             OnboardingBackButton(
                 visible = welcomed,

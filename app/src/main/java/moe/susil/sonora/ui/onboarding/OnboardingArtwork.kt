@@ -1,8 +1,7 @@
 package moe.susil.sonora.ui.onboarding
 
-import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.tween
+import androidx.compose.runtime.mutableFloatStateOf
+import kotlinx.coroutines.delay
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -30,7 +29,6 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import kotlin.math.PI
 import kotlin.math.cos
-import kotlin.math.roundToInt
 import kotlin.math.sin
 import kotlinx.coroutines.isActive
 import moe.susil.sonora.sharedui.resources.Res
@@ -61,14 +59,16 @@ internal fun OnboardingAuroraBackground(
     modifier: Modifier,
     content: @Composable () -> Unit,
 ) {
-    val phase = remember { Animatable(0f) }
+    val phase = remember { mutableFloatStateOf(0f) }
     LaunchedEffect(running, reduceMotion) {
         if (!running || reduceMotion) return@LaunchedEffect
+        // Slow lighting only needs 24 updates per second, even on 120 Hz displays.
+        val start = android.os.SystemClock.uptimeMillis()
+        val initial = phase.floatValue
         while (isActive) {
-            phase.animateTo(
-                1f, tween((AuroraCycleMillis * (1f - phase.value)).roundToInt().coerceAtLeast(1), easing = LinearEasing),
-            )
-            phase.snapTo(0f)
+            delay(42L)
+            val elapsed = android.os.SystemClock.uptimeMillis() - start
+            phase.floatValue = (initial + (elapsed % AuroraCycleMillis) / AuroraCycleMillis.toFloat()) % 1f
         }
     }
     Box(
@@ -102,7 +102,7 @@ internal fun OnboardingAuroraBackground(
             )
             val margin = reach * 0.2f
             onDrawBehind {
-                val turn = phase.value * 2f * PI.toFloat()
+                val turn = phase.floatValue * 2f * PI.toFloat()
                 drawRect(base)
                 for (light in lights) {
                     val angle = turn + light.shift * 2f * PI.toFloat()

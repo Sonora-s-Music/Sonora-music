@@ -62,6 +62,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.graphics.drawscope.clipRect
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.Offset
@@ -153,17 +157,26 @@ internal fun FirstTrackTicket(
     tearProgress: () -> Float,
     onNameChange: (String) -> Unit,
     onClaim: () -> Unit,
+    onSkip: () -> Unit,
     onConnect: () -> Unit,
     onComplete: () -> Unit,
 ) {
     val density = LocalDensity.current
     val shift = with(density) { 20.dp.roundToPx() }
     val spec = trackTransition(reduceMotion, shift)
+    val flip by animateFloatAsState(
+        if (welcomed) 1f else 0f, if (reduceMotion) snap() else tween(380), label = "passTurn",
+    )
     // TRACK 02 ends on the creator row, so it needs ~10dp less before the perforation.
     val bottomPadding by animateDpAsState(
         if (welcomed) 10.dp else 20.dp, if (reduceMotion) snap() else tween(350), label = "ticketBottomPadding",
     )
-    Column(Modifier.fillMaxWidth()) {
+    Column(Modifier.fillMaxWidth().graphicsLayer {
+        val arc = 4f * flip * (1f - flip)
+        rotationY = -12f * arc
+        cameraDistance = 24.dp.toPx()
+        scaleY = 1f - 0.025f * arc
+    }) {
         Column(
             Modifier.fillMaxWidth()
                 .shadow(
@@ -189,8 +202,8 @@ internal fun FirstTrackTicket(
         Column(
             Modifier.fillMaxWidth().graphicsLayer {
                 val separation = ((tearProgress() - 0.15f) / 0.85f).coerceIn(0f, 1f)
-                translationY = 44.dp.toPx() * separation
-                rotationZ = 3f * separation
+                translationY = 58.dp.toPx() * separation * separation
+                rotationZ = 5f * separation
                 alpha = 1f - separation
             }.clip(StubShape).background(OnboardingColors.Stub).paperGrain()
                 .padding(start = 20.dp, end = 20.dp, top = 18.dp, bottom = 18.dp),
@@ -200,7 +213,7 @@ internal fun FirstTrackTicket(
                 if (showWelcome) {
                     TrackTwoStub(signedIn, connecting, live, reduceMotion, onConnect, onComplete)
                 } else {
-                    TrackOneStub(name.isNotBlank(), live, reduceMotion, onClaim)
+                    TrackOneStub(name.isNotBlank(), live, reduceMotion, onClaim, onSkip)
                 }
             }
         }
@@ -377,7 +390,10 @@ private fun ListenerNameField(
                 .semantics { contentDescription = label },
             decorationBox = { field ->
                 Box(
-                    Modifier.fillMaxWidth().heightIn(min = 54.dp).clip(FieldShape)
+                    Modifier.fillMaxWidth().heightIn(min = 54.dp)
+                    .shadow(if (focused) 5.dp else 0.dp, FieldShape,
+                        ambientColor = OnboardingColors.Cherry, spotColor = OnboardingColors.Cherry)
+                    .clip(FieldShape)
                         .background(OnboardingColors.Field)
                         .border(if (focused) 1.5.dp else 1.dp, border, FieldShape)
                         .padding(horizontal = 15.dp, vertical = 12.dp),
@@ -460,6 +476,9 @@ private fun PersonalizedWelcome(name: String, reduceMotion: Boolean) {
                 val size = if (name.length > 34) 31 else 36
                 Text(
                     stringResource(R.string.pass_welcome_name, name),
+                    modifier = Modifier.graphicsLayer {
+                        alpha = ((progress.value - 0.28f) / 0.72f).coerceIn(0f, 1f)
+                    },
                     style = OnboardingType.display(size, size + 5, italic = true), color = OnboardingColors.Cherry,
                 )
             }
@@ -487,7 +506,7 @@ private fun AccessGrantedStamp(reduceMotion: Boolean) {
     Row(
         Modifier.graphicsLayer {
             val p = progress.value
-            val scale = 1.18f - 0.18f * p
+            val scale = if (p < 0.76f) 1.24f - 0.30f * p / 0.76f else 0.94f + (p - 0.76f) * 0.25f
             scaleX = scale
             scaleY = scale
             alpha = p
@@ -507,6 +526,15 @@ private fun AccessGrantedStamp(reduceMotion: Boolean) {
 
 @Composable
 private fun CreatorNote(reduceMotion: Boolean) {
+    val signature = remember { Animatable(if (reduceMotion) 1f else 0f) }
+    val handwriting = remember { FontFamily(Font(R.font.sessions_caveat)) }
+    LaunchedEffect(reduceMotion) {
+        if (reduceMotion) signature.snapTo(1f)
+        else if (signature.value < 1f) {
+            delay(460)
+            signature.animateTo(1f, tween(480, easing = LinearOutSlowInEasing))
+        }
+    }
     val progress = remember { Animatable(if (reduceMotion) 1f else 0f) }
     LaunchedEffect(reduceMotion) {
         if (reduceMotion) progress.snapTo(1f)
@@ -546,8 +574,12 @@ private fun CreatorNote(reduceMotion: Boolean) {
             )
             Column {
                 Text(
-                    stringResource(R.string.onboarding_welcome_developer_name),
-                    style = OnboardingType.ui(14, FontWeight.Bold, 18), color = OnboardingColors.Ink,
+                    stringResource(R.string.pass_signature),
+                    style = OnboardingType.ui(26, FontWeight.Normal, 32).copy(fontFamily = handwriting),
+                    color = OnboardingColors.Cherry,
+                    modifier = Modifier.drawWithContent {
+                        clipRect(right = size.width * signature.value) { this@drawWithContent.drawContent() }
+                    },
                 )
                 Text(
                     stringResource(R.string.pass_creator_role),
@@ -559,9 +591,10 @@ private fun CreatorNote(reduceMotion: Boolean) {
 }
 
 @Composable
-private fun TrackOneStub(nameValid: Boolean, live: Boolean, reduceMotion: Boolean, onClaim: () -> Unit) {
+private fun TrackOneStub(nameValid: Boolean, live: Boolean, reduceMotion: Boolean, onClaim: () -> Unit, onSkip: () -> Unit) {
     Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
         OnboardingPrimaryButton(stringResource(R.string.pass_claim), live && nameValid, reduceMotion, onClaim)
+        OnboardingSecondaryButton(stringResource(R.string.pass_skip), live, reduceMotion, onSkip)
         Text(
             stringResource(R.string.pass_side_a),
             modifier = Modifier.clearAndSetSemantics { },
@@ -584,12 +617,12 @@ private fun TrackTwoStub(
         if (signedIn && !connecting) {
             OnboardingPrimaryButton(stringResource(R.string.pass_start), live, reduceMotion, onComplete)
         } else {
+            OnboardingPrimaryButton(stringResource(R.string.pass_start), live && !connecting, reduceMotion, onComplete)
+            Spacer(Modifier.height(8.dp))
             OnboardingPrimaryButton(
                 stringResource(R.string.onboarding_connect_music), live && !connecting, reduceMotion, onConnect,
                 provider = true, loading = connecting,
             )
-            Spacer(Modifier.height(6.dp))
-            OnboardingSecondaryButton(stringResource(R.string.pass_start), live && !connecting, reduceMotion, onComplete)
             Spacer(Modifier.height(3.dp))
             Text(
                 stringResource(R.string.pass_optional),
@@ -622,7 +655,7 @@ private fun TicketPerforation(tearProgress: () -> Float) {
                     drawRect(OnboardingColors.Paper, size = Size(size.width, y))
                     drawLine(
                         lerp(OnboardingColors.Perforation, OnboardingColors.Cherry, highlight),
-                        Offset(inset, y), Offset(size.width - inset, y),
+                        Offset(inset + (size.width - 2f * inset) * separation, y), Offset(size.width - inset, y),
                         strokeWidth = (1f + highlight * 0.45f).dp.toPx(), pathEffect = dashes,
                     )
                 }
@@ -662,7 +695,7 @@ private fun OnboardingPrimaryButton(
         fillSpec, label = "passFillEnd",
     )
     val ink by animateColorAsState(
-        if (active) OnboardingColors.ButtonText else OnboardingColors.DisabledText,
+        if (!active) OnboardingColors.DisabledText else if (provider) OnboardingColors.Cherry else OnboardingColors.ButtonText,
         if (reduceMotion) snap() else tween(210), label = "passButtonInk",
     )
     // Arrow nudge plays once when the button turns valid, never per keystroke.
@@ -679,7 +712,11 @@ private fun OnboardingPrimaryButton(
     Row(
         Modifier.fillMaxWidth().heightIn(min = 56.dp)
             .graphicsLayer { scaleX = scale; scaleY = scale }
-            .clip(ButtonShape).background(Brush.linearGradient(listOf(fillTop, fillMid, fillEnd)))
+            .clip(ButtonShape)
+            .then(
+                if (provider) Modifier.border(1.dp, ink.copy(alpha = 0.55f), ButtonShape)
+                else Modifier.background(Brush.linearGradient(listOf(fillTop, fillMid, fillEnd)))
+            )
             .clickable(
                 enabled = enabled && !loading, interactionSource = interactions,
                 indication = androidx.compose.material3.ripple(), role = Role.Button, onClick = onClick,
@@ -698,7 +735,7 @@ private fun OnboardingPrimaryButton(
             label, Modifier.weight(1f, fill = false),
             style = OnboardingType.ui(15, FontWeight.SemiBold, 20), color = ink, textAlign = TextAlign.Center,
         )
-        if (!loading) {
+        if (!loading && !provider) {
             Icon(
                 Icons.AutoMirrored.Rounded.ArrowForward, null, tint = ink,
                 modifier = Modifier.size(20.dp).offset { IntOffset(nudge.value.dp.roundToPx(), 0) },
