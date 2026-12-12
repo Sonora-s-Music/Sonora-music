@@ -14,6 +14,7 @@ import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.BoxWithConstraintsScope
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
@@ -52,13 +53,19 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.ClipOp
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
@@ -91,9 +98,15 @@ import moe.susil.sonora.sharedui.resources.ic_sonora_logo
 import moe.susil.sonora.ui.haptics.Haptic
 import moe.susil.sonora.ui.haptics.rememberHaptics
 import moe.susil.sonora.ui.icons.SonoraIcons
+import moe.susil.sonora.ui.player.MeshGradientBackground
+import moe.susil.sonora.ui.player.WelcomeMeshPalettes
 import org.jetbrains.compose.resources.painterResource
 
-private val Backdrop = Color(0xFF201C1B)
+private val BackdropShade = Brush.verticalGradient(
+    0f to Color.Black.copy(alpha = 0.30f),
+    0.5f to Color.Black.copy(alpha = 0.16f),
+    1f to Color.Black.copy(alpha = 0.46f),
+)
 private val Paper = Color(0xFFF8F0E2)
 private val Stub = Color(0xFFF0E0CC)
 private val Ink = Color(0xFF251D1B)
@@ -208,10 +221,10 @@ internal fun OnboardingScreen(
     }
     val backFace by remember(flipFraction) { derivedStateOf { flipFraction.value >= 0.5f } }
     val reverse = if (reduceMotion) welcomed else backFace
-    BoxWithConstraints(
-        modifier.fillMaxSize().background(Backdrop)
-            .pointerInput(Unit) { detectTapGestures { focus.clearFocus() } }
-            .systemBarsPadding().imePadding(),
+    OnboardingBackdrop(
+        welcomed = welcomed,
+        reduceMotion = reduceMotion,
+        modifier = modifier.pointerInput(Unit) { detectTapGestures { focus.clearFocus() } },
     ) {
         val availableHeight = maxHeight
         Column(
@@ -292,6 +305,30 @@ internal fun OnboardingScreen(
 }
 
 @Composable
+private fun OnboardingBackdrop(
+    welcomed: Boolean,
+    reduceMotion: Boolean,
+    modifier: Modifier,
+    content: @Composable BoxWithConstraintsScope.() -> Unit,
+) {
+    Box(modifier.fillMaxSize().background(Color.Black)) {
+        MeshGradientBackground(
+            palette = WelcomeMeshPalettes[if (welcomed) 1 else 0],
+            modifier = Modifier.matchParentSize(),
+            trackKey = welcomed,
+            driftMillis = 10_000,
+            colorFadeMillis = 3_000,
+            animated = !reduceMotion,
+        )
+        Box(Modifier.matchParentSize().background(BackdropShade))
+        BoxWithConstraints(
+            Modifier.fillMaxSize().systemBarsPadding().imePadding(),
+            content = content,
+        )
+    }
+}
+
+@Composable
 private fun TicketBody(content: @Composable ColumnScope.() -> Unit) {
     Column(
         Modifier.fillMaxWidth().clip(TopCorners).background(Paper).padding(24.dp),
@@ -313,19 +350,28 @@ private fun TicketStub(modifier: Modifier = Modifier, content: @Composable Colum
 @Composable
 private fun Perforation() {
     Spacer(
-        Modifier.fillMaxWidth().height(20.dp).background(Stub).drawBehind {
+        Modifier.fillMaxWidth().height(20.dp).drawWithCache {
             val y = size.height / 2f
-            drawRect(Paper, size = Size(size.width, y))
             val notch = 9.dp.toPx()
-            drawLine(
-                color = SecondaryInk.copy(alpha = 0.52f),
-                start = Offset(notch + 5.dp.toPx(), y),
-                end = Offset(size.width - notch - 5.dp.toPx(), y),
-                strokeWidth = 1.dp.toPx(),
-                pathEffect = PathEffect.dashPathEffect(floatArrayOf(3.dp.toPx(), 4.dp.toPx())),
-            )
-            drawCircle(Backdrop, notch, Offset(0f, y))
-            drawCircle(Backdrop, notch, Offset(size.width, y))
+            val cutouts = Path().apply {
+                addOval(Rect(Offset(0f, y), notch))
+                addOval(Rect(Offset(size.width, y), notch))
+            }
+            val dash = PathEffect.dashPathEffect(floatArrayOf(3.dp.toPx(), 4.dp.toPx()))
+            val lineInset = notch + 5.dp.toPx()
+            onDrawBehind {
+                clipPath(cutouts, ClipOp.Difference) {
+                    drawRect(Stub)
+                    drawRect(Paper, size = Size(size.width, y))
+                    drawLine(
+                        color = SecondaryInk.copy(alpha = 0.52f),
+                        start = Offset(lineInset, y),
+                        end = Offset(size.width - lineInset, y),
+                        strokeWidth = 1.dp.toPx(),
+                        pathEffect = dash,
+                    )
+                }
+            }
         },
     )
 }
