@@ -40,6 +40,9 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.pulltorefresh.PullToRefreshState
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.runtime.produceState
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -102,6 +105,8 @@ import moe.susil.sonora.ui.player.MeshPalette
 /** How far the Home greeting and feed sit above the shared top inset. */
 private val HOME_TITLE_LIFT = 4.dp
 
+internal val LocalHomeDisplay = compositionLocalOf { 0 }
+private val LocalHomeHistory = compositionLocalOf<(() -> Unit)?> { null }
 private const val RECENTS_TITLE = "Recents"
 private const val RECENT_TRACKS_PER_COLUMN = 4
 
@@ -115,7 +120,7 @@ private fun List<ShelfItem>.playingItemMatcher(song: Song?): (ShelfItem) -> Bool
     return { it == byName }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class)
 @Composable
 fun HomeScreen(
     state: UiState<List<HomeShelf>>,
@@ -181,11 +186,20 @@ fun HomeScreen(
      * feed, which is YouTube's category page rather than the listener's Home.
      */
     homeLayout: HomeLayout = HomeLayout.Default,
+    displayFlags: Int = 0,
+    onHistory: (() -> Unit)? = null,
+    onContinue: (() -> Unit)? = null,
+    onPlayer: (() -> Unit)? = null,
+    progress: () -> Float = { 0f },
+    pageFailed: Boolean = false,
+    retryPage: () -> Unit = {},
 ) {
     val chipFeed = selectedChip != null
     // Top Picks' pictures and motion wait for the feed — see LocalArtworkImages.
     val feedReady = state !is UiState.Loading
     CompositionLocalProvider(
+        LocalHomeDisplay provides displayFlags,
+        LocalHomeHistory provides onHistory,
         LocalArtworkMotion provides (artworkMotion && feedReady),
         LocalArtworkImages provides feedReady,
     ) {
@@ -201,10 +215,12 @@ fun HomeScreen(
     ) {
         LazyColumn(
             state = listState,
-            modifier = Modifier.fillMaxSize(),
+            modifier = Modifier.fillMaxSize().padding(top = if (chips.isNotEmpty() && onChipSelect != null) contentPadding.calculateTopPadding() else 0.dp),
             // The heading sits higher than the other tabs' first row: pull the
             // whole feed up by [HOME_TITLE_LIFT] with it.
-            contentPadding = if (title != null) {
+            contentPadding = if (chips.isNotEmpty() && onChipSelect != null) {
+                PaddingValues(bottom = contentPadding.calculateBottomPadding())
+            } else if (title != null) {
                 PaddingValues(
                     top = (contentPadding.calculateTopPadding() - HOME_TITLE_LIFT).coerceAtLeast(0.dp),
                     bottom = contentPadding.calculateBottomPadding(),
@@ -214,7 +230,11 @@ fun HomeScreen(
             },
         ) {
             if (title != null) {
-                item { HomeTitle(greetingName = greetingName, seed = greetingSeed) }
+                if ((displayFlags and 4) == 0) item(key = "greeting") {
+                        Box(Modifier.graphicsLayer {
+                            if (artworkMotion) alpha = 1f - (listState.firstVisibleItemScrollOffset / size.height.coerceAtLeast(1f)).coerceIn(0f, 1f)
+                        }) { HomeTitle(greetingName = greetingName, seed = greetingSeed) }
+                    }
             }
             if (!signedIn && onSignIn != null) {
                 item(key = "signed-out-banner") {
@@ -226,13 +246,37 @@ fun HomeScreen(
                 }
             }
             if (onChipSelect != null && chips.isNotEmpty()) {
-                item(key = "home-chips") {
+                stickyHeader(key = "home-chips") {
+                        Box(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.background)) {
                     HomeChipRow(chips, selectedChip, onChipSelect)
+                        }
                 }
             }
             // Top Picks can paint before the feed lands. Once it has, every
             // row — Top Picks, moods and shelves alike — is drawn in the
             // listener's own order by [homeRows].
+            if (!chipFeed && currentSong != null && onContinue != null && (displayFlags and 16) == 0) {
+                item(key = "continue-listening") {
+                    val colors = MaterialTheme.colorScheme
+                    Column(Modifier.fillMaxWidth().padding(horizontal = PAGE_GUTTER, vertical = 8.dp)
+                        .clip(RoundedCornerShape(20.dp))
+                        .background(androidx.compose.ui.graphics.Brush.horizontalGradient(
+                            listOf(colors.primaryContainer.copy(alpha = 0.55f), colors.surfaceVariant.copy(alpha = 0.45f))))
+                        .padding(14.dp)) {
+                        Text(stringResource(Res.string.hq_continue), color = colors.primary, style = MaterialTheme.typography.labelLarge)
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Box(Modifier.weight(1f)) {
+                                CompactTrackRow(currentSong.title, currentSong.artist, currentSong.thumbnailUrl,
+                                    onPlayer ?: onContinue, null, true, isPlaying)
+                            }
+                            androidx.compose.material3.TextButton(onClick = onContinue) {
+                                Text(stringResource(if (isPlaying) Res.string.hq_pause else Res.string.hq_resume))
+                            }
+                        }
+                        androidx.compose.material3.LinearProgressIndicator(progress = progress, modifier = Modifier.fillMaxWidth())
+                    }
+                }
+            }
             if (state !is UiState.Success && onTopPickClick != null && !chipFeed &&
                 homeLayout.isVisible(HomeLayout.TOP_PICKS)
             ) {
@@ -250,7 +294,7 @@ fun HomeScreen(
             }
             when (state) {
                 is UiState.Loading -> {
-                    if (recentlyPlayedLoading && !chipFeed) {
+                    if (recentlyPlayedLoading && !chipFeed && homeLayout.isVisible(HomeLayout.RECENTS)) {
                         recentlyPlayedSkeleton()
                     }
                     feedSkeleton()
@@ -259,7 +303,7 @@ fun HomeScreen(
                     MessageState(state.message, actionLabel = stringResource(Res.string.retry), onAction = onRetry)
                 }
                 is UiState.Success -> {
-                    if (recentlyPlayedLoading && !chipFeed) {
+                    if (recentlyPlayedLoading && !chipFeed && homeLayout.isVisible(HomeLayout.RECENTS)) {
                         recentlyPlayedSkeleton()
                     }
                     if (chipFeed && state.data.isEmpty()) {
@@ -283,7 +327,12 @@ fun HomeScreen(
                         currentSong = currentSong,
                         isPlaying = isPlaying,
                     )
-                    if (loadingMore) feedMoreSkeleton()
+                    if (pageFailed) item(key = "page-failure") {
+                            MessageState(stringResource(Res.string.hq_failed), actionLabel = stringResource(Res.string.retry), onAction = retryPage)
+                        } else if (loadingMore) feedMoreSkeleton()
+                        else if (!chipFeed && state.data.isEmpty() && !recentlyPlayedLoading && !topPicksLoading) {
+                            item { MessageState(stringResource(Res.string.hq_empty), actionLabel = stringResource(Res.string.retry), onAction = onRetry) }
+                        }
                 }
             }
         }
@@ -292,7 +341,7 @@ fun HomeScreen(
     }
     }
 
-    if (onLoadMore != null && state is UiState.Success) {
+    if (onLoadMore != null && state is UiState.Success && !pageFailed && !refreshing) {
         val loadMore by rememberUpdatedState(onLoadMore)
         // Re-checked on every layout change, rather than on the rising edge of
         // "the tail is in view". A page that appends only a shelf or two leaves
@@ -433,8 +482,10 @@ private fun RecentShelf(
     currentSong: Song?,
     isPlaying: Boolean,
 ) {
-    Column(Modifier.padding(bottom = 26.dp)) {
-        RecentSectionHeader(title = localizeShelfTitle(shelf.title), subtitle = localizeShelfSubtitle(shelf.subtitle))
+    Column(Modifier.padding(bottom = if ((LocalHomeDisplay.current and 1) != 0) 12.dp else 26.dp)) {
+        if (shelf.title.equals(RECENTS_TITLE, true) && LocalHomeHistory.current != null) {
+            SectionHeader(shelf.title, shelf.subtitle, LocalHomeHistory.current)
+        } else RecentSectionHeader(title = localizeShelfTitle(shelf.title), subtitle = localizeShelfSubtitle(shelf.subtitle))
         val isCurrentItem = shelf.items.playingItemMatcher(currentSong)
         BoxWithConstraints {
             val columnWidth = trackColumnWidth(maxWidth)
@@ -577,7 +628,12 @@ private fun HomeTitle(
         lineHeight = 30.sp,
         fontWeight = FontWeight.W700,
     )
-    val hour = remember(seed) { java.time.LocalTime.now().hour }
+    val hour by produceState(java.time.LocalTime.now().hour, seed) {
+        while (true) {
+            value = java.time.LocalTime.now().hour
+            kotlinx.coroutines.delay(60_000)
+        }
+    }
     val greetings = stringArrayResource(
         when (hour) {
             in 5..11 -> Res.array.greetings_morning
@@ -613,9 +669,9 @@ private fun HomeTitle(
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
             )
-            Text(
+            if ((LocalHomeDisplay.current and 8) == 0) Text(
                 text = line,
-                style = MaterialTheme.typography.bodyMedium,
+                style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
@@ -856,7 +912,7 @@ internal fun Shelf(
     currentSong: Song? = null,
     isPlaying: Boolean = false,
 ) {
-    Column(Modifier.padding(bottom = 26.dp)) {
+    Column(Modifier.padding(bottom = if ((LocalHomeDisplay.current and 1) != 0) 12.dp else 26.dp)) {
         SectionHeader(shelf.title, shelf.subtitle)
         val isCurrentItem = shelf.items.playingItemMatcher(currentSong)
         ShelfRow(
@@ -867,6 +923,7 @@ internal fun Shelf(
             items(shelf.items) { item ->
                 if (shelf.layout == ShelfLayout.VIDEO) {
                     VideoShelfCard(
+                        modifier = Modifier.width(if ((LocalHomeDisplay.current and 2) != 0) VIDEO_CARD_WIDTH * 0.82f else VIDEO_CARD_WIDTH),
                         item = item,
                         onClick = { onItemClick(item) },
                         onLongPress = onItemLongPress?.let { { it(item) } },
@@ -876,6 +933,7 @@ internal fun Shelf(
                 } else {
                     ShelfCard(
                         item = item,
+                        modifier = Modifier.width(if ((LocalHomeDisplay.current and 2) != 0) SHELF_CARD_WIDTH * 0.82f else SHELF_CARD_WIDTH),
                         onClick = { onItemClick(item) },
                         onLongPress = onItemLongPress?.let { { it(item) } },
                         isCurrent = isCurrentItem(item),

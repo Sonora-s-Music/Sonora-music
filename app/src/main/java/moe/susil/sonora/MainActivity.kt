@@ -229,6 +229,7 @@ import moe.susil.sonora.playback.QueueSource
 import moe.susil.sonora.playback.cast.CastController
 import moe.susil.sonora.data.model.QueueTier
 import moe.susil.sonora.playback.autoplayEnabledFor
+import moe.susil.sonora.playback.QueueAutoplayStatus
 import moe.susil.sonora.playback.autoplaySectionStart
 import moe.susil.sonora.playback.beginRadioQueue
 import moe.susil.sonora.playback.commitRadioQueue
@@ -930,6 +931,9 @@ private fun SonoraApp(
     val hideHomeVideos by AppSettings.hideHomeVideos.collectAsStateWithLifecycle()
     val hideTopPicks by AppSettings.hideTopPicks.collectAsStateWithLifecycle()
     val hideHomeMoods by AppSettings.hideHomeMoods.collectAsStateWithLifecycle()
+    val homeDisplay by AppSettings.homeDisplay.collectAsStateWithLifecycle()
+    val homeFailure by viewModel.homePageFailure.collectAsStateWithLifecycle()
+    val chipFailure by viewModel.chipPageFailure.collectAsStateWithLifecycle()
     val homeLayout by AppSettings.homeLayout.collectAsStateWithLifecycle()
     // Only what Home draws: Top Picks reads the unfiltered feed from the view model.
     val visibleHomeState = remember(homeState, hideHomeVideos, hideRecents) {
@@ -1250,6 +1254,7 @@ private fun SonoraApp(
     }
     val controller = rememberMediaController()
     val player = rememberPlayerState(controller)
+    val autoplayRequest by QueueAutoplayStatus.current.collectAsStateWithLifecycle()
     val queueUndo by QueueScreenUndo.notice.collectAsStateWithLifecycle()
     // A music video's picture follows this controller's clock — see [MusicVideoEngine].
     DisposableEffect(controller) {
@@ -2972,7 +2977,19 @@ private fun SonoraApp(
                         // played after it stays history rather than coming back
                         // as upcoming. The seek is the service's fallback.
                         scope.launch {
-                            if (!c.replayFromHistory(index, historySong)) c.seekTo(index, 0L)
+                            if (!c.replayFromHistory(index, historySong)) {
+                                        val live = if (index in 0 until c.mediaItemCount) c.getMediaItemAt(index).toSong() else null
+                                        if (refusedByHost() || live == null ||
+                                            live.videoId != historySong.videoId || live.queueEntryId != historySong.queueEntryId ||
+                                            (historySong.queueEntryId == null && (0 until c.mediaItemCount).count {
+                                                c.getMediaItemAt(it).mediaId == historySong.videoId
+                                            } != 1)
+                                        ) {
+                                            showQueueNotice(context.getString(R.string.failed))
+                                            return@launch
+                                        }
+                                        c.seekTo(index, 0L)
+                                    }
                             c.play()
                         }
                     }
@@ -2985,10 +3002,19 @@ private fun SonoraApp(
             },
             onQueueSwipeToQueue = { index, queueSong -> controller?.moveQueueEntryToUser(index, queueSong) ?: false },
             onQueueBulkAction = performQueueBulkAction,
-            onQueueRemoveEntries = { entries ->
-                controller?.removeQueueEntriesWithUndo(entries)
-                Unit
-            },
+            autoplayFailed = autoplayRequest?.takeIf { it.id == player.song?.videoId }?.failed,
+                    retryAutoplay = { autoplayRequest?.let { QueueAutoplayStatus.retry.tryEmit(it.id) } },
+                    onMoveSelection = { indices, first ->
+                        val c = controller
+                        val ok = c != null && !refusedByHost() && c.moveSelectedRows(player.queue, player.queueIndex, indices, first)
+                        if (!ok) Toast.makeText(context, R.string.failed, Toast.LENGTH_SHORT).show()
+                        ok
+                    },
+                    onConfirmedQueueRemoval = { entries ->
+                        val ok = controller?.removeQueueEntriesWithUndo(entries) == true
+                        if (!ok) Toast.makeText(context, R.string.failed, Toast.LENGTH_SHORT).show()
+                        ok
+                    },
             onQueueAddAllToPlaylist = { songs ->
                 scope.launch { performQueueBulkAction(songs, QueueBulkAction.PLAYLIST) }
             },
@@ -3144,7 +3170,7 @@ private fun SonoraApp(
             onClearQueue = {
                 // Keep what's playing and context/autoplay; drop user-queued tracks.
                 controller?.let { c ->
-                    scope.launch { c.clearUserQueueWithUndo() }
+                    scope.launch { if (!c.clearUserQueueWithUndo()) Toast.makeText(context, R.string.failed, Toast.LENGTH_SHORT).show() }
                 }
             },
         )
@@ -3924,6 +3950,13 @@ private fun SonoraApp(
                                 greetingName = savedNickname.ifBlank { account?.name.orEmpty() },
                                 greetingSeed = homeGreetingSeed,
                                 homeLayout = homeLayout,
+                            displayFlags = homeDisplay,
+                            pageFailed = if (selectedHomeChip == null) homeFailure != null else chipFailure != null,
+                            retryPage = viewModel::retryHomePage,
+                            onHistory = { navigator.push(AppRoute.History); viewModel.loadHistory() },
+                            onPlayer = { showNowPlaying = true },
+                            onContinue = togglePlayPause,
+                            progress = { (player.position.positionMs.toFloat() / player.durationMs.coerceAtLeast(1L)).coerceIn(0f, 1f) },
                                 onTopPickLongPress = { pick ->
                                     pick.browseId?.let { browseId ->
                                         onShelfLongPress(
@@ -7352,3 +7385,30 @@ private fun homeSectionsFor(
 }.distinctBy { it.key }
 
 private class WebSessionRequest(val mode: WebSessionMode, val fromOnboarding: Boolean = false)
+
+/** Keep the original relative order and never move across tier or playhead boundaries. */
+private fun androidx.media3.session.MediaController.moveSelectedRows(
+    snapshot: List<Song>, current: Int, selected: List<Int>, first: Boolean,
+): Boolean {
+    if (current !in snapshot.indices || currentMediaItemIndex != current || mediaItemCount != snapshot.size ||
+        selected.isEmpty() || selected.any { it <= current || it !in snapshot.indices } ||
+        !isCommandAvailable(androidx.media3.common.Player.COMMAND_CHANGE_MEDIA_ITEMS)
+    ) return false
+    val tier = snapshot[selected.first()].queueTier
+    val section = (current + 1 until snapshot.size).filter { snapshot[it].queueTier == tier }
+    if (section.isEmpty() || section.last() - section.first() + 1 != section.size ||
+        selected.any { snapshot[it].queueTier != tier }) return false
+    for (index in section) {
+        val live = getMediaItemAt(index).toSong()
+        val expected = snapshot[index]
+        if (live.videoId != expected.videoId || live.queueEntryId != expected.queueEntryId ||
+            live.queueTier != tier) return false
+    }
+    val indices = selected.distinct().sorted()
+    val moves = if (first) indices else indices.asReversed()
+    moves.forEachIndexed { rank, from ->
+        val to = if (first) section.first() + rank else section.last() - rank
+        if (from != to) moveMediaItem(from, to)
+    }
+    return true
+}

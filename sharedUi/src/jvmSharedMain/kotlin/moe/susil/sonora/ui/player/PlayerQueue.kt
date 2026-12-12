@@ -56,6 +56,13 @@ import androidx.compose.material3.TooltipBox
 import androidx.compose.material3.TooltipDefaults
 import androidx.compose.material3.rememberTooltipState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.rememberCoroutineScope
+import kotlinx.coroutines.launch
+import moe.susil.sonora.data.model.durationMillis
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
@@ -365,7 +372,16 @@ internal fun InlineQueue(
     undoNotice: @Composable (HazeState) -> Unit = {},
     selection: QueueSelectionState? = null,
     onBulkAction: suspend (List<Song>, QueueBulkAction) -> Boolean = { _, _ -> false },
-    onRemoveSelected: suspend (List<QueueEntryIdentity>) -> Unit = {},
+    onRemoveSelected: suspend (List<QueueEntryIdentity>) -> Boolean = { false },
+    confirmedRemoval: (suspend (List<QueueEntryIdentity>) -> Boolean)? = null,
+    playing: Boolean = false,
+    togglePlayback: (() -> Unit)? = null,
+    toggleAutoplay: (() -> Unit)? = null,
+    autoplayFailed: Boolean? = null,
+    retryAutoplay: () -> Unit = {},
+    openOrigin: (() -> Unit)? = null,
+    progress: () -> Float = { 0f },
+    moveSelection: ((List<Int>, Boolean) -> Boolean)? = null,
     /** Null hides the sections' Add all to playlist buttons rather than leaving them inert. */
     onAddAllToPlaylist: ((List<Song>) -> Unit)? = null,
     /** Prewarmed/offscreen queue panes must not accept or finish a swipe. */
@@ -406,7 +422,7 @@ internal fun InlineQueue(
     LaunchedEffect(tracks, selectionState.active, controlsLocked) {
         if (controlsLocked && selectionState.active) selectionState.clear()
         selectionState.retain(allTracks)
-        if (selectionState.active) drag.held?.let { drag.end(it.key) }
+        if (selectionState.active || controlsLocked) drag.held?.let { drag.end(it.key) }
     }
     val swipesEnabled = !controlsLocked && !selectionState.active && gesturesEnabled && drag.held == null
     fun addAll(rows: List<QueueTrack>) {
@@ -433,8 +449,8 @@ internal fun InlineQueue(
         if (live != null && canCommitSwipe(original, action)) {
             when (action) {
                 QueueSwipeAction.REMOVE -> {
-                    onRemove(live.timelineIndex)
-                    true
+                    if (confirmedRemoval != null) confirmedRemoval(selectedQueueEntryIdentities(listOf(live), queue))
+                    else { onRemove(live.timelineIndex); true }
                 }
                 QueueSwipeAction.QUEUE -> {
                     val moveToHead = swipeToPlayNext
@@ -453,6 +469,17 @@ internal fun InlineQueue(
             }
         } else false
     }
+    val scope = rememberCoroutineScope()
+    val upcoming = remember(tracks) { tracks.user + tracks.context + tracks.autoplay }
+    val repeats = remember(upcoming) { queueRepeats(upcoming) }
+    val minutes = remember(upcoming) {
+        val duration = upcoming.sumOf { it.song.durationMillis().coerceAtLeast(0L) }
+        if (duration == 0L && upcoming.isNotEmpty()) "—" else ((duration + 59_999L) / 60_000L).toString()
+    }
+    var menu by remember { mutableStateOf(false) }
+    var searching by remember { mutableStateOf(false) }
+    var pending by remember(tracks) { mutableStateOf<List<QueueTrack>?>(null) }
+    var removing by remember { mutableStateOf(false) }
     val nowPlaying = tracks.nowPlaying
     val contextSong = tracks.context.firstOrNull()?.song
     val contextTitle = contextSong?.playbackSource?.takeIf { it.isNotBlank() }
@@ -530,12 +557,43 @@ internal fun InlineQueue(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Text(
-                text = stringResource(Res.string.queue),
-                style = MaterialTheme.typography.titleLarge,
-                color = Color.White,
-                modifier = Modifier.weight(1f),
-            )
+            Column(Modifier.weight(1f)) {
+                Text(stringResource(Res.string.queue), style = MaterialTheme.typography.titleLarge, color = Color.White)
+                Text(stringResource(Res.string.hq_stats, upcoming.size, minutes),
+                    color = Color.White.copy(alpha = 0.74f), style = MaterialTheme.typography.labelSmall)
+            }
+            if (!selectionState.active) Box {
+                TextButton(onClick = { menu = true }, enabled = !removing) {
+                    Text(stringResource(Res.string.hq_tools), color = Color.White)
+                }
+                DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                    DropdownMenuItem(text = { Text(stringResource(Res.string.hq_search)) },
+                        onClick = { menu = false; searching = true })
+                    DropdownMenuItem(text = { Text(stringResource(Res.string.now_playing)) },
+                        onClick = {
+                            menu = false
+                            scope.launch {
+                                val target = nowPlayingQueueIndex(latestTracks)
+                                if (reduceAnimation) listState.scrollToItem(target) else listState.animateScrollToItem(target)
+                            }
+                        })
+                    if (openOrigin != null) DropdownMenuItem(text = { Text(stringResource(Res.string.hq_origin)) },
+                        onClick = { menu = false; openOrigin() })
+                    if (!controlsLocked) {
+                        if (canAddAll) DropdownMenuItem(text = { Text(stringResource(Res.string.hq_save)) },
+                            enabled = queue.isNotEmpty(), onClick = { menu = false; onAddAllToPlaylist?.invoke(queue) })
+                        if (confirmedRemoval != null) {
+                            DropdownMenuItem(text = { Text(stringResource(Res.string.hq_duplicates, repeats.size)) },
+                                enabled = repeats.isNotEmpty(), onClick = { menu = false; pending = repeats })
+                            DropdownMenuItem(text = { Text(stringResource(Res.string.hq_clear)) },
+                                enabled = upcoming.isNotEmpty(), onClick = { menu = false; pending = upcoming })
+                        }
+                        if (toggleAutoplay != null) DropdownMenuItem(
+                            text = { Text(stringResource(if (autoplayEnabled) Res.string.hq_disable else Res.string.hq_enable)) },
+                            onClick = { menu = false; toggleAutoplay() })
+                    }
+                }
+            }
             if (selectionState.active) {
                 TextButton(
                     onClick = { selectionState.selectAll(allTracks) },
@@ -543,7 +601,7 @@ internal fun InlineQueue(
                 ) {
                     Text(stringResource(Res.string.queue_select_all), color = Color.White)
                 }
-                IconButton(onClick = selectionState::clear) {
+                IconButton(enabled = !selectionState.busy, onClick = selectionState::clear) {
                     Icon(Icons.Rounded.Close, contentDescription = stringResource(Res.string.queue_close_selection), tint = Color.White)
                 }
             } else if (selection != null) {
@@ -557,6 +615,40 @@ internal fun InlineQueue(
                         .padding(horizontal = 8.dp, vertical = 4.dp),
                 )
             }
+        }
+        if (selectionState.active && moveSelection != null && !controlsLocked) {
+            val selected = selectionState.selected(allTracks)
+            val movable = !selectionState.busy && selected.isNotEmpty() && selected.all { it.timelineIndex > currentIndex } &&
+                selected.all { it.song.queueTier == selected.first().song.queueTier }
+            if (movable) Row {
+                for (first in listOf(true, false)) {
+                    TextButton(onClick = {
+                        if (moveSelection(selected.map { it.timelineIndex }, first)) selectionState.clear()
+                    }) { Text(stringResource(if (first) Res.string.hq_top else Res.string.hq_bottom), color = Color.White) }
+                }
+            }
+        }
+        if (searching) QueueSearch(allTracks, controlsLocked, { searching = false }) { index ->
+            searching = false
+            jumpTo(index)
+        }
+        if (!controlsLocked && confirmedRemoval != null) pending?.let { rows ->
+            AlertDialog(
+                onDismissRequest = { pending = null },
+                title = { Text(stringResource(Res.string.hq_confirm, rows.size)) },
+                text = { Text(stringResource(Res.string.hq_note)) },
+                confirmButton = {
+                    TextButton(onClick = {
+                        val ids = selectedQueueEntryIdentities(rows, queue)
+                        pending = null
+                        removing = true
+                        scope.launch {
+                            try { confirmedRemoval(ids) } finally { removing = false }
+                        }
+                    }) { Text(stringResource(Res.string.queue_selection_remove)) }
+                },
+                dismissButton = { TextButton(onClick = { pending = null }) { Text(stringResource(Res.string.hq_cancel)) } },
+            )
         }
         if (controlsLocked) {
             Text(
@@ -621,13 +713,18 @@ internal fun InlineQueue(
                 if (nowPlaying != null) {
                     item(key = "now-playing-summary") {
                         Column(Modifier.padding(top = 10.dp, bottom = 8.dp)) {
-                            QueueHeading(title = stringResource(Res.string.now_playing))
-                            InlineQueueRow(
-                                song = nowPlaying.song,
-                                onClick = {},
-                                preview = true,
-                                locked = true,
-                            )
+                            Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp))
+                        .background(Color.White.copy(alpha = 0.08f)).padding(horizontal = 12.dp, vertical = 6.dp)) {
+                        QueueHeading(title = stringResource(Res.string.now_playing)) {
+                            if (togglePlayback != null) TextButton(onClick = togglePlayback, enabled = !controlsLocked) {
+                                Text(stringResource(if (playing) Res.string.hq_pause else Res.string.hq_resume), color = Color.White)
+                            }
+                        }
+                        InlineQueueRow(song = nowPlaying.song, onClick = { openOrigin?.invoke() }, preview = true,
+                            locked = openOrigin == null)
+                        if (togglePlayback != null) androidx.compose.material3.LinearProgressIndicator(
+                            progress = progress, modifier = Modifier.fillMaxWidth(), color = Color.White)
+                    }
                         }
                     }
                 }
@@ -680,7 +777,13 @@ internal fun InlineQueue(
                         hasTracks = tracks.autoplay.isNotEmpty(),
                         isUpNext = tracks.user.isEmpty() && tracks.context.isEmpty() && tracks.autoplay.isNotEmpty(),
                     ) {
-                        if (canAddAll && !selectionState.active && tracks.autoplay.isNotEmpty()) {
+                        if (autoplayEnabled && tracks.autoplay.isEmpty() && autoplayFailed != null && !selectionState.active) {
+                        if (autoplayFailed) TextButton(onClick = retryAutoplay, enabled = !controlsLocked) {
+                            Text(stringResource(Res.string.retry), color = Color.White)
+                        } else androidx.compose.material3.CircularProgressIndicator(
+                            Modifier.size(20.dp), color = Color.White, strokeWidth = 2.dp)
+                    }
+                    if (canAddAll && !selectionState.active && tracks.autoplay.isNotEmpty()) {
                             QueueAddAllButton(controlsLocked) { addAll(tracks.autoplay) }
                         }
                     }
@@ -1089,6 +1192,7 @@ private class QueueDrag(private val listState: LazyListState) {
 
     /** Where the last swap sent will put the row, until the list shows it there. */
     private var awaiting: Int? = null
+    private var moveStarted = 0L
 
     fun start(key: String, section: QueueSection) {
         val track = tracks[section].firstOrNull { it.key == key } ?: return
@@ -1143,7 +1247,10 @@ private class QueueDrag(private val listState: LazyListState) {
         // A swap already sent but not laid out yet — deciding another off the
         // old layout would send the same one twice.
         awaiting?.let {
-            if (dragged.index != it) return
+            if (dragged.index != it) {
+                if (System.nanoTime() - moveStarted > 1_000_000_000L) end(key)
+                return
+            }
             awaiting = null
         }
         val target = items
@@ -1161,6 +1268,7 @@ private class QueueDrag(private val listState: LazyListState) {
         val from = rows.firstOrNull { it.key == key }?.timelineIndex ?: return
         val to = rows.firstOrNull { it.key == target.key }?.timelineIndex ?: return
         onMove(from, to)
+        moveStarted = System.nanoTime()
         awaiting = target.index
     }
 
@@ -1280,7 +1388,7 @@ private fun InlineQueueRow(
             contentDescription = null,
             contentScale = ContentScale.Crop,
             modifier = Modifier
-                .trackArtSize(44.dp, song.isVideo)
+                .trackArtSize(if (preview) 56.dp else 44.dp, song.isVideo)
                 .clip(RoundedCornerShape(6.dp))
                 .thumbnailBorder(RoundedCornerShape(6.dp))
                 .background(Color.White.copy(alpha = 0.08f)),
@@ -1314,4 +1422,43 @@ private fun InlineQueueRow(
             !preview -> handle()
         }
     }
+}
+
+/** Keep the first upcoming occurrence. History and the current song are outside this list. */
+internal fun queueRepeats(upcoming: List<QueueTrack>): List<QueueTrack> {
+    val seen = hashSetOf<String>()
+    return upcoming.filter { row ->
+        val key = row.song.localUri ?: row.song.videoId
+        key.isNotBlank() && !seen.add(key)
+    }
+}
+
+@Composable
+private fun QueueSearch(rows: List<QueueTrack>, locked: Boolean, close: () -> Unit, jump: (Int) -> Unit) {
+    var query by remember { mutableStateOf("") }
+    val results = remember(rows, query) {
+        val term = query.trim()
+        rows.filter { it.song.title.contains(term, true) || it.song.artist.contains(term, true) }
+    }
+    AlertDialog(
+        onDismissRequest = close,
+        title = { Text(stringResource(Res.string.hq_search)) },
+        text = {
+            Column {
+                OutlinedTextField(value = query, onValueChange = { query = it }, singleLine = true,
+                    label = { Text(stringResource(Res.string.hq_term)) })
+                if (results.isEmpty()) Text(stringResource(Res.string.hq_none))
+                else LazyColumn(Modifier.height(280.dp)) {
+                    items(results, key = { it.key }) { row ->
+                        Column(Modifier.fillMaxWidth().clickable(enabled = !locked) { jump(row.timelineIndex) }
+                            .padding(vertical = 10.dp)) {
+                            Text(row.song.title, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Text(row.song.artist, style = MaterialTheme.typography.bodySmall, maxLines = 1)
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = { TextButton(onClick = close) { Text(stringResource(Res.string.hq_close)) } },
+    )
 }

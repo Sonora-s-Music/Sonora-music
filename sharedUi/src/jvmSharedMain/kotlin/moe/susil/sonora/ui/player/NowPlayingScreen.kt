@@ -929,6 +929,10 @@ fun NowPlayingScreen(
     onQueueSwipeToQueue: suspend (Int, Song) -> Boolean = { _, _ -> false },
     queueUndoNotice: @Composable (HazeState) -> Unit = {},
     onQueueBulkAction: suspend (List<Song>, QueueBulkAction) -> Boolean = { _, _ -> false },
+    autoplayFailed: Boolean? = null,
+    retryAutoplay: () -> Unit = {},
+    onMoveSelection: ((List<Int>, Boolean) -> Boolean)? = null,
+    onConfirmedQueueRemoval: (suspend (List<QueueEntryIdentity>) -> Boolean)? = null,
     onQueueRemoveEntries: suspend (List<QueueEntryIdentity>) -> Unit = {},
     onQueueAddAllToPlaylist: (List<Song>) -> Unit = {},
     onOpenMenu: () -> Unit,
@@ -1377,7 +1381,9 @@ fun NowPlayingScreen(
 
     // Back out of the queue to the player.
     PlayerBackHandler(enabled = queueOpen) {
-        if (queueSelection.active) queueSelection.clear() else queueOpen = false
+        if (!queueSelection.busy) {
+            if (queueSelection.active) queueSelection.clear() else queueOpen = false
+        }
     }
 
     // Registered ahead of the pipeline dialog's own handler below: the
@@ -2699,7 +2705,18 @@ fun NowPlayingScreen(
                             undoNotice = queueUndoNotice,
                             selection = queueSelection,
                             onBulkAction = onQueueBulkAction,
-                            onRemoveSelected = onQueueRemoveEntries,
+                            onRemoveSelected = { entries ->
+                                onConfirmedQueueRemoval?.invoke(entries) ?: run { onQueueRemoveEntries(entries); true }
+                            },
+                            confirmedRemoval = onConfirmedQueueRemoval,
+                            moveSelection = onMoveSelection,
+                            playing = isPlaying,
+                            togglePlayback = onPlayPause,
+                            progress = { shown().coerceIn(0f, 1f) },
+                            toggleAutoplay = onToggleAutoplay,
+                            autoplayFailed = autoplayFailed,
+                            retryAutoplay = retryAutoplay,
+                            openOrigin = openPlaybackOrigin.takeIf { song.playbackSourceType != PlaybackSourceType.QUEUE && song.playbackSourceType != null },
                             modifier = Modifier.fillMaxSize(),
                             onAddAllToPlaylist = onQueueAddAllToPlaylist,
                         )
@@ -4498,7 +4515,18 @@ fun NowPlayingScreen(
                                     undoNotice = queueUndoNotice,
                                     selection = queueSelection,
                                     onBulkAction = onQueueBulkAction,
-                                    onRemoveSelected = onQueueRemoveEntries,
+                                    onRemoveSelected = { entries ->
+                                onConfirmedQueueRemoval?.invoke(entries) ?: run { onQueueRemoveEntries(entries); true }
+                            },
+                            confirmedRemoval = onConfirmedQueueRemoval,
+                            moveSelection = onMoveSelection,
+                            playing = isPlaying,
+                            togglePlayback = onPlayPause,
+                            progress = { shown().coerceIn(0f, 1f) },
+                            toggleAutoplay = onToggleAutoplay,
+                            autoplayFailed = autoplayFailed,
+                            retryAutoplay = retryAutoplay,
+                            openOrigin = openPlaybackOrigin.takeIf { song.playbackSourceType != PlaybackSourceType.QUEUE && song.playbackSourceType != null },
                                     onDragActiveChange = onQueueDragActiveChange,
                                     onAddAllToPlaylist = onQueueAddAllToPlaylist,
                                     playerDeckInset = queueDeckInset,

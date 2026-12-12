@@ -137,12 +137,12 @@ import kotlin.math.sin
 private const val TOP_PICK_RATIO = 0.75f
 
 /** Share of the row a card takes, so the next one shows past it. */
-private const val TOP_PICK_FRACTION = 0.60f
+private const val TOP_PICK_FRACTION = 0.68f
 
 /** Held back on a tablet, so a card doesn't blow up into a poster. */
-private val TOP_PICK_MAX_WIDTH = 280.dp
+private val TOP_PICK_MAX_WIDTH = 304.dp
 
-private val TopPickShape = RoundedCornerShape(12.dp)
+private val TopPickShape = RoundedCornerShape(20.dp)
 
 private fun topPickWidth(available: Dp): Dp = minOf(available * TOP_PICK_FRACTION, TOP_PICK_MAX_WIDTH)
 
@@ -168,7 +168,7 @@ internal fun TopPicksShelf(
     Column(Modifier.padding(bottom = 26.dp)) {
         SectionHeader(stringResource(Res.string.top_picks_for_you))
         BoxWithConstraints {
-            val cardWidth = topPickWidth(maxWidth)
+            val cardWidth = topPickWidth(maxWidth) * (if ((LocalHomeDisplay.current and 2) != 0) 0.82f else 1f)
             PausedWhileScrolling(rowState) {
                 ShelfRow(
                     contentPadding = PaddingValues(horizontal = PAGE_GUTTER),
@@ -203,7 +203,7 @@ fun LazyListScope.topPicksSkeleton() {
         Column(Modifier.padding(bottom = 26.dp)) {
             SectionHeaderSkeleton()
             BoxWithConstraints {
-                val cardWidth = topPickWidth(maxWidth)
+                val cardWidth = topPickWidth(maxWidth) * (if ((LocalHomeDisplay.current and 2) != 0) 0.82f else 1f)
                 LazyRow(
                     contentPadding = PaddingValues(horizontal = PAGE_GUTTER),
                     horizontalArrangement = Arrangement.spacedBy(14.dp),
@@ -346,7 +346,7 @@ private fun TopPickCard(
                         .background(
                             Brush.verticalGradient(
                                 0.45f to Color.Transparent,
-                                0.72f to Color.Black.copy(alpha = 0.45f),
+                                0.72f to Color.Black.copy(alpha = 0.58f),
                                 1f to Color.Black.copy(alpha = 0.82f),
                             ),
                         ),
@@ -388,7 +388,7 @@ private fun CardCaption(text: CardText, eyebrowColor: Color, modifier: Modifier)
         Text(
             text = text.title,
             style = MaterialTheme.typography.titleMedium.copy(
-                fontSize = 17.sp,
+                fontSize = 18.sp,
                 lineHeight = 21.sp,
                 fontWeight = FontWeight.SemiBold,
             ),

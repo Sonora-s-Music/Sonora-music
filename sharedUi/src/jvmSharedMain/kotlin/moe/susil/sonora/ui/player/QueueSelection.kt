@@ -63,7 +63,7 @@ internal val QueueTracks.rows: List<QueueTrack>
 private val QueueTrack.selectionKey: String
     get() = uniqueEntryId?.let { "entry:$it" } ?: key
 
-private fun selectedQueueEntryIdentities(
+internal fun selectedQueueEntryIdentities(
     selected: List<QueueTrack>,
     timeline: List<Song>,
 ): List<QueueEntryIdentity> {
@@ -134,7 +134,7 @@ internal fun QueueSelectionBar(
     timeline: List<Song>,
     reduceAnimation: Boolean,
     onAction: suspend (List<Song>, QueueBulkAction) -> Boolean,
-    onRemoveSelected: suspend (List<QueueEntryIdentity>) -> Unit,
+    onRemoveSelected: suspend (List<QueueEntryIdentity>) -> Boolean,
     hazeState: HazeState,
     controlsLocked: Boolean,
 ) {
@@ -188,7 +188,7 @@ internal fun QueueSelectionBar(
                     }
                     BulkActionButton(Icons.Rounded.Delete, stringResource(Res.string.queue_selection_remove), enabled) {
                         val identities = selectedQueueEntryIdentities(selected, timeline)
-                        run { onRemoveSelected(identities); true }
+                        run { onRemoveSelected(identities) }
                     }
                     BulkActionButton(SonoraIcons.Download, stringResource(Res.string.queue_download), enabled) {
                         run { onAction(songs, QueueBulkAction.DOWNLOAD) }

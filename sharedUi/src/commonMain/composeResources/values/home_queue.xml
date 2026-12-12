@@ -1,0 +1,24 @@
+<resources>
+    <string name="hq_continue">Continue listening</string>
+    <string name="hq_pause">Pause</string>
+    <string name="hq_resume">Resume</string>
+    <string name="hq_failed">Could not load more music</string>
+    <string name="hq_empty">No recommendations yet</string>
+    <string name="hq_stats">%1$d up next · ~%2$s min loaded</string>
+    <string name="hq_tools">Options</string>
+    <string name="hq_search">Search queue</string>
+    <string name="hq_origin">Open playback source</string>
+    <string name="hq_save">Save loaded queue to playlist</string>
+    <string name="hq_duplicates">Remove upcoming duplicates (%1$d)</string>
+    <string name="hq_clear">Clear loaded upcoming tracks</string>
+    <string name="hq_disable">Turn off autoplay</string>
+    <string name="hq_enable">Turn on autoplay</string>
+    <string name="hq_top">Top of section</string>
+    <string name="hq_bottom">Bottom of section</string>
+    <string name="hq_confirm">Remove %1$d upcoming tracks?</string>
+    <string name="hq_note">The current track and history will stay. Autoplay may add more music.</string>
+    <string name="hq_cancel">Cancel</string>
+    <string name="hq_term">Title or artist</string>
+    <string name="hq_none">No matches</string>
+    <string name="hq_close">Close</string>
+</resources>

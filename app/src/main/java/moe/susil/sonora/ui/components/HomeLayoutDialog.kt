@@ -84,6 +84,7 @@ fun HomeLayoutDialog(
     modifier: Modifier = Modifier,
 ) {
     val reduceDynamicBlur by AppSettings.reduceDynamicBlur.collectAsStateWithLifecycle()
+    val flags by AppSettings.homeDisplay.collectAsStateWithLifecycle()
     val saved by AppSettings.homeLayout.collectAsStateWithLifecycle()
     val editable = remember(saved, sections) { saved.editableSections(sections) }
     val shape = RoundedCornerShape(ALERT_CORNER)
@@ -149,6 +150,7 @@ fun HomeLayoutDialog(
                 )
             }
 
+            HomeDisplayChoices(flags)
             ReorderableHomeSectionList(
                 order = editable,
                 onReorder = { AppSettings.setHomeLayout(HomeLayout(it)) },
@@ -171,7 +173,7 @@ fun HomeLayoutDialog(
                 label = stringResource(R.string.reset_to_default),
                 emphasised = false,
                 onClick = AppSettings::resetHomeLayout,
-                enabled = !saved.isDefault,
+                enabled = !saved.isDefault || flags != 0,
             )
             AlertRule()
             AlertAction(label = stringResource(R.string.done), emphasised = true, onClick = onDismiss)
@@ -398,5 +400,22 @@ private class HomeDragAutoScroll {
             else -> 0
         }
         if (dir != next) dir = next
+    }
+}
+
+@Composable
+private fun HomeDisplayChoices(flags: Int) {
+    val labels = listOf(R.string.home_compact, R.string.home_small_art, R.string.home_hide_greeting,
+        R.string.home_hide_quote, R.string.home_hide_continue)
+    androidx.compose.foundation.lazy.LazyRow(Modifier.fillMaxWidth().padding(horizontal = 12.dp)) {
+        items(labels.size) { index ->
+            val mask = 1 shl index
+            androidx.compose.material3.FilterChip(
+                selected = (flags and mask) != 0,
+                onClick = { AppSettings.updateHomeDisplay(AppSettings.homeDisplay.value xor mask) },
+                label = { Text(stringResource(labels[index])) },
+                modifier = Modifier.padding(horizontal = 4.dp),
+            )
+        }
     }
 }

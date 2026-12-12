@@ -1510,6 +1510,18 @@ class PlaybackService : MediaLibraryService() {
 
     override fun onCreate() {
         super.onCreate()
+        scope.launch {
+            QueueAutoplayStatus.retry.collect { id ->
+                val status = QueueAutoplayStatus.current.value
+                if (status?.id == id && status.failed && player?.currentMediaItem?.mediaId == id &&
+                    !ListenTogether.state.value.controlsLocked
+                ) {
+                    autoplayLoadJob?.cancel()
+                    autoplaySeed = null
+                    loadAutoplayForCurrentTrack()
+                }
+            }
+        }
 
         if (moe.susil.sonora.data.innertube.Innertube.cookie == null) {
             moe.susil.sonora.data.innertube.Innertube.cookie = moe.susil.sonora.auth.AuthStore(this).cookie
@@ -3988,6 +4000,8 @@ class PlaybackService : MediaLibraryService() {
         if (needed <= 0) return
         if (autoplaySeed == current.videoId) return
         autoplaySeed = current.videoId
+        val request = QueueAutoplayStatus.Request(current.videoId)
+        QueueAutoplayStatus.current.value = request
         autoplayLoadJob = scope.launch {
             var remaining = needed
             var emptyRefreshesRemaining = MAX_AUTOPLAY_EMPTY_REFRESHES
@@ -4019,6 +4033,7 @@ class PlaybackService : MediaLibraryService() {
                     val at = activePlayer.currentMediaItemIndex - seedBack
                     if (at >= 0) activePlayer.getMediaItemAt(at).toSong() else current
                 }
+                if (QueueAutoplayStatus.current.value === request) request.setFailed(false)
                 val result = loadAutoplayTracks(existing, seedSong, remaining)
                 val resolved = result.getOrElse {
                     TrackLog.w(
@@ -4074,6 +4089,7 @@ class PlaybackService : MediaLibraryService() {
                     return@launch
                 }
 
+                if (QueueAutoplayStatus.current.value === request) request.setFailed(true)
                 // Empty and failed responses used to leave [autoplaySeed]
                 // latched to this track, suppressing every later callback and
                 // leaving AutoPlay visibly on with no queue. While the current
@@ -4094,6 +4110,10 @@ class PlaybackService : MediaLibraryService() {
                     seedBack = if (at - (seedBack + 1) >= 0) seedBack + 1 else 0
                 }
                 remaining = MAX_QUEUED_AUTOPLAY
+            }
+        }.also { job ->
+            job.invokeOnCompletion {
+                if (!request.failed || job.isCancelled) QueueAutoplayStatus.current.compareAndSet(request, null)
             }
         }
     }
@@ -8810,6 +8830,7 @@ class PlaybackService : MediaLibraryService() {
 
 
     override fun onDestroy() {
+        QueueAutoplayStatus.current.value = null
         crossfade?.cancelAutoMixVisual()
         invalidateQueueUndo()
         queueUndoRestoreBatch = null
@@ -11156,3 +11177,14 @@ internal fun isControllerAllowed(
     autoCompanion ||
     packageName in TRUSTED_CONTROLLER_PACKAGES
 
+
+/** Exposes the service's existing recommendation request without retaining the service or player. */
+internal object QueueAutoplayStatus {
+    class Request(val id: String) {
+        private val failure = androidx.compose.runtime.mutableStateOf(false)
+        val failed: Boolean get() = failure.value
+        fun setFailed(value: Boolean) { failure.value = value }
+    }
+    val current = kotlinx.coroutines.flow.MutableStateFlow<Request?>(null)
+    val retry = kotlinx.coroutines.flow.MutableSharedFlow<String>(extraBufferCapacity = 1)
+}

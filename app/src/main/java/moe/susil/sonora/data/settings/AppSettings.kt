@@ -587,6 +587,12 @@ object AppSettings {
      * is the default — the feed's own order, every row shown — and is what
      * "Restore default" returns to.
      */
+    val homeDisplay = MutableStateFlow(0)
+    fun updateHomeDisplay(flags: Int) {
+        homeDisplay.value = flags
+        prefs.edit().putInt("home_display_flags", flags).apply()
+    }
+
     val homeLayout = MutableStateFlow(HomeLayout.Default)
 
     /** Music videos are square wherever they show — see [moe.susil.sonora.ui.components.VideoThumbnails]. */
@@ -1246,6 +1252,7 @@ object AppSettings {
         hideHomeVideos.value = prefs.getBoolean(KEY_HIDE_HOME_VIDEOS, false)
         hideTopPicks.value = prefs.getBoolean(KEY_HIDE_TOP_PICKS, false)
         hideHomeMoods.value = prefs.getBoolean(KEY_HIDE_HOME_MOODS, false)
+        homeDisplay.value = prefs.getInt("home_display_flags", 0)
         homeLayout.value = prefs.getString(KEY_HOME_LAYOUT, null)
             ?.let { stored ->
                 runCatching { homeLayoutJson.decodeFromString(HomeLayout.serializer(), stored) }.getOrNull()
@@ -1796,7 +1803,10 @@ object AppSettings {
             .apply()
     }
 
-    fun resetHomeLayout() = setHomeLayout(HomeLayout.Default)
+    fun resetHomeLayout() {
+        updateHomeDisplay(0)
+        setHomeLayout(HomeLayout.Default)
+    }
 
     fun setSquareVideoThumbnails(value: Boolean) {
         squareVideoThumbnails.value = value

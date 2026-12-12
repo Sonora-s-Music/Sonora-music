@@ -189,7 +189,22 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     private val _homeRecentlyPlayedLoading = MutableStateFlow(false)
     val homeRecentlyPlayedLoading: StateFlow<Boolean> = _homeRecentlyPlayedLoading.asStateFlow()
     private val homeLoadGeneration = AtomicLong(0L)
-    private var failedHomeContinuation: String? = null
+    private val failedHomeContinuation = MutableStateFlow<String?>(null)
+    val homePageFailure = failedHomeContinuation.asStateFlow()
+    private val failedChipContinuation = MutableStateFlow<String?>(null)
+    val chipPageFailure = failedChipContinuation.asStateFlow()
+    private var chipGeneration = 0L
+    private var chipRefreshing = false
+
+    fun retryHomePage() {
+        if (_selectedHomeChip.value == null) {
+            failedHomeContinuation.value = null
+            loadMoreHome()
+        } else {
+            failedChipContinuation.value = null
+            loadMoreHomeChip()
+        }
+    }
 
     /**
      * Home's "Top Picks for You" row: null until built, empty if there was
@@ -2043,7 +2058,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         val generation = homeLoadGeneration.incrementAndGet()
         _home.value = UiState.Loading
         homeContinuation = null
-        failedHomeContinuation = null
+        failedHomeContinuation.value = null
         homeSeenTitles.clear()
         // A new listener, or a retry: start from the whole feed again.
         clearHomeChip()
@@ -2239,7 +2254,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     /** Refreshes the core feed without blanking the current Play page first. */
     private suspend fun refreshHome(identity: String?) = coroutineScope {
         var generation = homeLoadGeneration.get()
-        failedHomeContinuation = null
+        failedHomeContinuation.value = null
         val recent = if (_signedIn.value) async { YtMusicRepository.homeRecentlyPlayed() } else null
         // Top Picks keeps to its hour; a pull refreshes the feed, not the
         // picks, unless the hour has already turned over.
@@ -2248,7 +2263,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             if (!isCurrentHomeLoad(identity, generation) || feed.shelves.isEmpty()) return@onSuccess
             generation = homeLoadGeneration.incrementAndGet()
             homeContinuation = feed.continuation
-            failedHomeContinuation = null
+            failedHomeContinuation.value = null
             _homeLoadingMore.value = false
             _homePendingShelves.value = 0
             _homeRecentlyPlayedLoading.value = false
@@ -2272,7 +2287,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
      */
     fun loadMoreHome() {
         val token = homeContinuation ?: return
-        if (_homeLoadingMore.value || token == failedHomeContinuation) return
+        if (_homeLoadingMore.value || token == failedHomeContinuation.value) return
         val identity = listenerKey()
         val generation = homeLoadGeneration.get()
         _homeLoadingMore.value = true
@@ -2289,7 +2304,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                     if (added.isNotEmpty()) _home.value = UiState.Success(existing + added)
                 }
             }.onFailure {
-                if (isCurrentHomeLoad(identity, generation)) failedHomeContinuation = token
+                if (isCurrentHomeLoad(identity, generation)) failedHomeContinuation.value = token
             }
             if (isCurrentHomeLoad(identity, generation)) _homeLoadingMore.value = false
         }
@@ -2313,6 +2328,9 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     private fun clearHomeChip() {
         homeChipJob?.cancel()
         homeChipJob = null
+        chipGeneration++
+        chipRefreshing = false
+        failedChipContinuation.value = null
         _selectedHomeChip.value = null
         _homeChipFeed.value = UiState.Loading
         homeChipContinuation = null
@@ -2325,13 +2343,21 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
      * while it loads (a pull to refresh) and keeps it if the request fails.
      */
     private suspend fun fetchHomeChip(chip: HomeChip, identity: String?, keepShown: Boolean) {
+        val generation = ++chipGeneration
+        chipRefreshing = true
+        failedChipContinuation.value = null
+        _homeChipLoadingMore.value = false
         if (!keepShown) {
             _homeChipFeed.value = UiState.Loading
             homeChipContinuation = null
             _homeChipLoadingMore.value = false
         }
-        val result = YtMusicRepository.home(chip.params)
-        if (identity != listenerKey() || _selectedHomeChip.value != chip) return
+        val result = try {
+            YtMusicRepository.home(chip.params)
+        } finally {
+            if (chipGeneration == generation) chipRefreshing = false
+        }
+        if (generation != chipGeneration || identity != listenerKey() || _selectedHomeChip.value != chip) return
         result
             .onSuccess { feed ->
                 homeChipSeenTitles.clear()
@@ -2355,21 +2381,26 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     fun loadMoreHomeChip() {
         val chip = _selectedHomeChip.value ?: return
         val token = homeChipContinuation ?: return
-        if (_homeChipLoadingMore.value) return
+        if (_homeChipLoadingMore.value || chipRefreshing || failedChipContinuation.value == token) return
+        val generation = chipGeneration
         val identity = listenerKey()
         _homeChipLoadingMore.value = true
         homeChipJob = viewModelScope.launch {
             try {
                 YtMusicRepository.moreHome(token).onSuccess { feed ->
-                    if (identity != listenerKey() || _selectedHomeChip.value != chip) return@onSuccess
+                    if (generation != chipGeneration || identity != listenerKey() || _selectedHomeChip.value != chip) return@onSuccess
                     val existing = (_homeChipFeed.value as? UiState.Success)?.data.orEmpty()
                     val added = feed.shelves.withoutRepeatsOf(existing)
                         .filter { homeChipSeenTitles.add(it.title.lowercase(Locale.ROOT)) }
-                    homeChipContinuation = feed.continuation.takeIf { added.isNotEmpty() }
+                    homeChipContinuation = feed.continuation?.takeIf { it != token && added.isNotEmpty() }
                     if (added.isNotEmpty()) _homeChipFeed.value = UiState.Success(existing + added)
+                }.onFailure {
+                    if (generation == chipGeneration && identity == listenerKey() && _selectedHomeChip.value == chip) {
+                        failedChipContinuation.value = token
+                    }
                 }
             } finally {
-                if (_selectedHomeChip.value == chip) _homeChipLoadingMore.value = false
+                if (generation == chipGeneration && _selectedHomeChip.value == chip) _homeChipLoadingMore.value = false
             }
         }
     }
