@@ -47,12 +47,21 @@ import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
 import moe.susil.sonora.data.settings.AppSettings
+import moe.susil.sonora.data.listentogether.ListenTogether
 import moe.susil.sonora.ui.haptics.Haptic
 import moe.susil.sonora.ui.haptics.rememberHaptics
 
 private const val NAME_LIMIT = 40
+private val NameGrapheme = Regex("\\X")
 
 internal fun normalizeOnboardingName(name: String): String? = name.trim().takeIf { it.isNotEmpty() }
+
+internal fun limitOnboardingName(name: String): String {
+    val last = NameGrapheme.findAll(name).take(NAME_LIMIT)
+        .takeWhile { it.range.last < ListenTogether.MAX_NICKNAME_LENGTH }
+        .lastOrNull()
+    return if (last == null) "" else name.substring(0, last.range.last + 1)
+}
 
 @Composable
 internal fun rememberOnboardingReduceMotion(): Boolean {
@@ -104,7 +113,9 @@ internal fun OnboardingScreen(
     var completing by rememberSaveable { mutableStateOf(false) }
     var completionDispatched by rememberSaveable { mutableStateOf(false) }
     var entrancePlayed by rememberSaveable { mutableStateOf(false) }
-    var name by rememberSaveable { mutableStateOf(initialName) }
+    var name by rememberSaveable { mutableStateOf(limitOnboardingName(initialName)) }
+    var scrollTrack by rememberSaveable { mutableStateOf(welcomed) }
+    val scrollState = rememberScrollState()
     val context = LocalContext.current
     val owner = LocalLifecycleOwner.current
     val lifecycle by owner.lifecycle.currentStateFlow.collectAsStateWithLifecycle()
@@ -178,6 +189,12 @@ internal fun OnboardingScreen(
             if (reduceMotion) intro.turn.snapTo(0f) else intro.turn.animateTo(0f, tween(300, easing = LinearOutSlowInEasing))
         }
     }
+    LaunchedEffect(welcomed) {
+        if (scrollTrack != welcomed) {
+            scrollState.scrollTo(0)
+            scrollTrack = welcomed
+        }
+    }
     val backToName: () -> Unit = {
         if (!completing && !connectRequested && !signInActive) {
             cue.stop()
@@ -216,7 +233,7 @@ internal fun OnboardingScreen(
             val maxScreenHeight = maxHeight
             val gutter = if (maxWidth < 360.dp) 16.dp else 24.dp
             Column(
-                Modifier.fillMaxSize().verticalScroll(rememberScrollState()).heightIn(min = maxScreenHeight)
+                Modifier.fillMaxSize().verticalScroll(scrollState).heightIn(min = maxScreenHeight)
                     .padding(start = gutter, end = gutter, top = 12.dp + topReserve, bottom = 16.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(15.dp, Alignment.CenterVertically),
@@ -240,7 +257,7 @@ internal fun OnboardingScreen(
                         reduceMotion = reduceMotion,
                         intro = intro,
                         tearProgress = { tear.value },
-                        onNameChange = { if (!welcomed) name = it.take(NAME_LIMIT) },
+                        onNameChange = { if (!welcomed) name = limitOnboardingName(it) },
                         onClaim = advance,
                         onConnect = connect@{
                             if (connectRequested || signInActive || completing) return@connect

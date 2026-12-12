@@ -98,7 +98,9 @@ import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.sync.withPermit
 import moe.susil.sonora.data.sources.AddonSource
 import moe.susil.sonora.data.sources.SourceKind
@@ -3822,6 +3824,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         selectProfile(accountId, profile.profileId, profile)
     }
 
+    private val webSessionValidation = Mutex()
+
     /**
      * A session lifted out of the in-app browser — a fresh sign-in, or the same
      * login now pointed at a different channel.
@@ -3831,18 +3835,15 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
      * reported, remember it, and refetch everything that belongs to a listener
      * — is the same work either way.
      */
-    fun onWebSession(
+    suspend fun onWebSession(
         session: CapturedSession,
         mode: WebSessionMode,
-        onComplete: (Boolean) -> Unit = {},
-    ) {
-        if (!session.loggedIn) {
-            onComplete(false)
-            return
-        }
+        isCurrent: () -> Boolean,
+    ): Boolean = webSessionValidation.withLock {
+        if (!session.loggedIn || !isCurrent()) return@withLock false
         val oldAccountId = _activeAccountId.value
-        val oldProfileId = _activeProfileId.value
-        viewModelScope.launch {
+        var committed = false
+        try {
             // Validate the exact cookie/profile pair before writing any of it.
             // The old implementation persisted first and unconditionally set
             // signedIn=true; a half-finished channel chooser therefore became
@@ -3866,11 +3867,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 }
                 result.getOrNull()
             }
-            if (account == null) {
-                restoreActiveSession(oldAccountId, oldProfileId)
-                onComplete(false)
-                return@launch
-            }
+            if (account == null || !isCurrent()) return@withLock false
 
             // A channel switch is another identity under the same Google
             // login, never a new Google account. For a fresh sign-in, matching
@@ -3882,11 +3879,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                     account.email.isNotBlank() && it.email.equals(account.email, ignoreCase = true)
                 }?.accountId ?: sessionId(session.cookie, null)
             }
-            if (accountId == null) {
-                restoreActiveSession(oldAccountId, oldProfileId)
-                onComplete(false)
-                return@launch
-            }
+            if (accountId == null) return@withLock false
             val previous = authStore.sessions.firstOrNull { it.accountId == accountId }
             val selectedProfileId = profileId(session.pageId, session.dataSyncId, account.name)
             val profile = YouTubeProfile(
@@ -3913,6 +3906,9 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 activeProfileId = profile.profileId,
             )
 
+            currentCoroutineContext().ensureActive()
+            if (!isCurrent()) return@withLock false
+
             val wasSignedIn = _signedIn.value
             if (wasSignedIn) cacheCurrentListener()
             authStore.upsertSession(stored)
@@ -3925,6 +3921,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             _account.value = account
             _channels.value = emptyList()
             _signedIn.value = true
+            committed = true
 
             // Every resolver verdict and personalised page belongs to the
             // identity that was active before validation succeeded.
@@ -3932,7 +3929,9 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             if (wasSignedIn) clearListenerState()
             reloadForAccount()
             loadChannels(force = true)
-            onComplete(true)
+            true
+        } finally {
+            if (!committed) restoreActiveSession(_activeAccountId.value, _activeProfileId.value)
         }
     }
 
@@ -3940,6 +3939,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     private fun restoreActiveSession(accountId: String?, selectedProfileId: String?) {
         val account = authStore.sessions.firstOrNull { it.accountId == accountId }
         val profile = account?.profiles?.firstOrNull { it.profileId == selectedProfileId }
+        // A same-cookie channel switch also changes cached session context.
+        if (account != null && Innertube.cookie == account.cookie) Innertube.cookie = null
         Innertube.cookie = account?.cookie
         Innertube.selectChannel(profile?.pageId, profile?.dataSyncId, profile?.authUser)
     }

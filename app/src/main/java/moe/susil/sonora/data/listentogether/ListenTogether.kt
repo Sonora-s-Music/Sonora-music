@@ -803,8 +803,10 @@ object ListenTogether {
 
     fun nickname(): String = prefs.getString(KEY_NICKNAME, null).orEmpty()
 
+    internal const val MAX_NICKNAME_LENGTH = 80
+
     fun setNickname(value: String) {
-        val trimmed = value.trim().take(80)
+        val trimmed = value.trim().take(MAX_NICKNAME_LENGTH)
         prefs.edit().putString(KEY_NICKNAME, trimmed).apply()
         _nickname.value = trimmed
     }

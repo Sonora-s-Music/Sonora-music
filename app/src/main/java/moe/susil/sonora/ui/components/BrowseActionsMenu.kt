@@ -130,6 +130,8 @@ fun BrowseActionsMenu(
     isPinned: Boolean = false,
     onTogglePin: (() -> Unit)? = null,
     onRename: ((String) -> Unit)? = null,
+    hasDescription: Boolean = false,
+    onEditDescription: (() -> Unit)? = null,
     /**
      * Opens the reorder page for one of the account's own playlists — set
      * under the same rule as [onRename], since YouTube refuses to rearrange a
@@ -270,13 +272,20 @@ fun BrowseActionsMenu(
                 )
             }
             if (onRename != null) {
-                ActionRow(SfIcons.Pencil, stringResource(R.string.rename)) {
+                ActionRow(SfIcons.Pencil, stringResource(R.string.rename_playlist)) {
                     if (onRenameInSheet != null) {
                         onRenameInSheet()
                     } else {
                         renaming = true
                     }
                 }
+            }
+            onEditDescription?.let { edit ->
+                ActionRow(
+                    SfIcons.Pencil,
+                    stringResource(if (hasDescription) R.string.edit_description else R.string.add_description),
+                    onClick = edit,
+                )
             }
             onReorder?.let {
                 ActionRow(SfIcons.Reorder, stringResource(R.string.edit_playlist), onClick = it)

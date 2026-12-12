@@ -138,6 +138,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import moe.susil.sonora.auth.DiscordLoginScreen
 import moe.susil.sonora.auth.SpotifyLoginScreen
+import moe.susil.sonora.auth.CapturedSession
 import moe.susil.sonora.auth.WebSessionMode
 import moe.susil.sonora.auth.YtMusicLoginScreen
 import moe.susil.sonora.data.AppUpdateChecker
@@ -366,6 +367,7 @@ import androidx.compose.ui.layout.onSizeChanged
 import moe.susil.sonora.ui.player.LocalPlayerDock
 import moe.susil.sonora.ui.player.PlayerDock
 import moe.susil.sonora.ui.screens.DetailScreen
+import moe.susil.sonora.ui.screens.EditPlaylistDescriptionSheet
 import moe.susil.sonora.ui.screens.sortedForDetail
 import moe.susil.sonora.ui.screens.ExploreScreen
 import moe.susil.sonora.ui.screens.LocalFolder
@@ -683,7 +685,7 @@ private fun SonoraApp(
      * What the in-app browser is open for, or null while it is closed —
      * signing in, or picking a channel in YouTube Music's own Accounts list.
      */
-    var webSession by remember { mutableStateOf<WebSessionMode?>(null) }
+    var webSession by remember { mutableStateOf<WebSessionRequest?>(null) }
     // Replay: the page (a route on the back stack — see [AppNavigator]), the
     // stories over it, and the share sheet over those. Closing one has to
     // reveal what it was opened from.
@@ -1039,6 +1041,7 @@ private fun SonoraApp(
     val detailSongSorts by AppSettings.detailSongSorts.collectAsStateWithLifecycle()
     val songSort = topDetail?.browseId?.let { detailSongSorts[it] } ?: SongSort.DEFAULT
     var songSortMenuOpen by remember { mutableStateOf(false) }
+    var playlistDescriptionEdit by rememberSaveable { mutableStateOf<Pair<String, String>?>(null) }
     // A device folder's equivalents — its sort and whether it is a grid —
     // kept apart for Downloads and shared by every other folder, as they
     // always were. Up here because both the page and the top bar's menu read
@@ -3402,7 +3405,7 @@ private fun SonoraApp(
                                 channelName = selectedChannelName,
                                 onSignIn = {
                                     navigator.clear()
-                                    webSession = WebSessionMode.SIGN_IN
+                                    webSession = WebSessionRequest(WebSessionMode.SIGN_IN)
                                 },
                                 onSwitchChannel = {
                                     viewModel.loadChannels()
@@ -3466,7 +3469,7 @@ private fun SonoraApp(
                                 },
                                 onSignIn = {
                                     navigator.clear()
-                                    webSession = WebSessionMode.SIGN_IN
+                                    webSession = WebSessionRequest(WebSessionMode.SIGN_IN)
                                 },
                                 contentPadding = listPadding,
                                 onEditServer = { editingPartyServer = true },
@@ -3500,7 +3503,7 @@ private fun SonoraApp(
                                 account = account,
                                 onSignIn = {
                                     navigator.clear()
-                                    webSession = WebSessionMode.SIGN_IN
+                                    webSession = WebSessionRequest(WebSessionMode.SIGN_IN)
                                 },
                                 onSignOut = { viewModel.signOut() },
                                 onAccountScrobbling = { navigator.push(AppRoute.AccountScrobbling) },
@@ -3656,28 +3659,6 @@ private fun SonoraApp(
                             }
                             // This page's songs being rearranged, drawn in place of its list.
                             val reordering = reorderTarget?.takeIf { it == page.browseId }
-                            val pageSongs = (page.songs as? UiState.Success)?.data.orEmpty()
-                            val canEditTracks = folder == null && page.type == BrowseType.PLAYLIST && (
-                                page.descriptionEditable && (signedIn || page.browseId.startsWith("local:playlist:")) ||
-                                    OfflinePlaylists.isOfflinePlaylist(page.browseId) && !OfflinePlaylists.isLikedPage(page.browseId)
-                                )
-                            val canDownloadPlaylist = page.type == BrowseType.PLAYLIST && folder == null &&
-                                (!page.browseId.startsWith("local:") || page.browseId.startsWith("local:playlist:sp_local_"))
-                            val activeDownloads by Downloads.active.collectAsStateWithLifecycle()
-                            val requestedDownloads by Downloads.requested.collectAsStateWithLifecycle()
-                            val playlistDownloading = if (canDownloadPlaylist) {
-                                requestedDownloads[page.browseId].orEmpty().any { id ->
-                                    when (activeDownloads[id]) {
-                                        is moe.susil.sonora.download.DownloadState.Queued,
-                                        is moe.susil.sonora.download.DownloadState.Running -> true
-                                        else -> false
-                                    }
-                                }
-                            } else {
-                                false
-                            }
-                            val playlistDownloaded = canDownloadPlaylist && !playlistDownloading &&
-                                pageSongs.isNotEmpty() && pageSongs.all { it.videoId in savedDownloads }
                             DetailScreen(
                                 page = page,
                                 currentSong = player.song,
@@ -3760,35 +3741,6 @@ private fun SonoraApp(
                                     null
                                 },
                                 songSort = songSort,
-                                onOpenSort = { songSortMenuOpen = true },
-                                onEditPlaylist = if (canEditTracks) { { openPlaylistEditor(page.browseId) } } else null,
-                                onClearSort = if (songSort != SongSort.DEFAULT) {
-                                    { AppSettings.setDetailSongSort(page.browseId, SongSort.DEFAULT) }
-                                } else {
-                                    null
-                                },
-                                onDownloadPlaylist = if (canDownloadPlaylist && pageSongs.isNotEmpty()) {
-                                    {
-                                        startDownload(
-                                            pageSongs,
-                                            DownloadTarget(
-                                                id = page.browseId,
-                                                title = page.title,
-                                                subtitle = page.subtitle,
-                                                thumbnailUrl = page.thumbnailUrl,
-                                                playlist = true,
-                                            ),
-                                        )
-                                    }
-                                } else {
-                                    null
-                                },
-                                isPlaylistDownloaded = playlistDownloaded,
-                                isPlaylistDownloading = playlistDownloading,
-                                canEditDescription = page.descriptionEditable && (signedIn || page.browseId.startsWith("local:")),
-                                onSaveDescription = { description, onDone ->
-                                    viewModel.updatePlaylistDescription(page.browseId, description, onDone)
-                                },
                                 folder = folder,
                                 contentPadding = listPadding,
                                 reorder = if (reordering != null) {
@@ -3843,7 +3795,7 @@ private fun SonoraApp(
                                 isPlaying = player.isPlaying,
                                 title = stringResource(R.string.listen_now),
                                 signedIn = signedIn,
-                                onSignIn = { webSession = WebSessionMode.SIGN_IN },
+                                onSignIn = { webSession = WebSessionRequest(WebSessionMode.SIGN_IN) },
                                 onItemClick = { item, shelfTitle ->
                                     val song = shelfSong(item)
                                     // Hoisted because ShelfItem lives in :shared, and
@@ -4152,7 +4104,7 @@ private fun SonoraApp(
                                 },
                                 onItemLongPress = onShelfLongPress,
                                 onRetry = viewModel::loadMixes,
-                                onSignIn = { webSession = WebSessionMode.SIGN_IN },
+                                onSignIn = { webSession = WebSessionRequest(WebSessionMode.SIGN_IN) },
                                 refreshing = MainViewModel.Feed.MIXES in refreshing,
                                 onRefresh = { viewModel.refresh(MainViewModel.Feed.MIXES) },
                                 pullState = mixesPull,
@@ -4183,7 +4135,7 @@ private fun SonoraApp(
                                         },
                                     )
                                 },
-                                onSignIn = { webSession = WebSessionMode.SIGN_IN },
+                                onSignIn = { webSession = WebSessionRequest(WebSessionMode.SIGN_IN) },
                                 onRetry = viewModel::loadLibrary,
                                 refreshing = MainViewModel.Feed.LIBRARY in refreshing,
                                 onRefresh = { viewModel.refresh(MainViewModel.Feed.LIBRARY) },
@@ -4543,9 +4495,7 @@ private fun SonoraApp(
                             // Shuffle / Play / Add.
                             if ((isReleaseDetail || isLocalDetail) && detail != null) {
                                 val releaseSongs = (detail.songs as? UiState.Success)?.data.orEmpty()
-                                val hasTracksBar = !isLocalDetail && detail.type == BrowseType.PLAYLIST &&
-                                    !LocalGroups.isDirectory(detail.browseId) && !LocalGroups.isArtist(detail.browseId)
-                                if (releaseSongs.isNotEmpty() && !hasTracksBar) {
+                                if (releaseSongs.isNotEmpty()) {
                                     IconButton(onClick = { detailSearching = !detailSearching }) {
                                         Icon(
                                             if (detailSearching) Icons.Rounded.Close else SonoraIcons.Search,
@@ -4560,7 +4510,7 @@ private fun SonoraApp(
                                 // with the app's other frosted overlays further
                                 // down — in the main hierarchy, where the haze
                                 // can see the content it blurs.
-                                if (!hasTracksBar) IconButton(
+                                IconButton(
                                     onClick = { if (isLocalDetail) folderMenuOpen = true else songSortMenuOpen = true },
                                 ) {
                                     Icon(
@@ -4571,7 +4521,7 @@ private fun SonoraApp(
                                         tint = MaterialTheme.colorScheme.onSurface,
                                     )
                                 }
-                                if (isReleaseDetail && releaseSongs.isNotEmpty()) {
+                                if (isReleaseDetail && (releaseSongs.isNotEmpty() || detail.type == BrowseType.PLAYLIST)) {
                                     // The page's own tracks, in the order the page
                                     // shows them, so the sheet has them already and
                                     // Play, Shuffle and Open are the buttons beside
@@ -5822,6 +5772,22 @@ private fun SonoraApp(
             // A playlist imported onto this device (signed out, or YouTube
             // refused it) is the user's to rename and delete as well.
             val importEditable = localPlaylists.firstOrNull { it.browseId == target.browseId }
+            val descriptionPage = detailStack.lastOrNull { it.browseId == target.browseId && it.descriptionEditable }
+            var fetchedDescription by remember(playlist?.browseId, descriptionPage?.browseId) {
+                mutableStateOf<String?>(null)
+            }
+            LaunchedEffect(playlist?.browseId, descriptionPage?.browseId) {
+                if (playlist != null && descriptionPage == null) {
+                    fetchedDescription = YtMusicRepository.browseSongs(playlist.browseId)
+                        .getOrNull()?.let { it.description.orEmpty() }
+                }
+            }
+            val description = when {
+                importEditable != null -> importEditable.description.orEmpty()
+                playlist != null && descriptionPage != null -> descriptionPage.description.orEmpty()
+                playlist != null -> fetchedDescription
+                else -> null
+            }
             BrowseActionsMenu(
                 // The live answer, not the one the target was built with.
                 target = target.copy(
@@ -5966,21 +5932,28 @@ private fun SonoraApp(
                         viewModel.retitleDetail(p.browseId, name.trim())
                     }
                 },
-                onReorder = playlist?.let { p ->
+                hasDescription = !description.isNullOrBlank(),
+                onEditDescription = target.browseId?.takeIf { description != null }?.let { id ->
+                    {
+                        browseActions = null
+                        playlistDescriptionEdit = id to description.orEmpty()
+                    }
+                },
+                onReorder = (playlist?.browseId ?: offlineEditable?.browseId ?: importEditable?.browseId)?.let { id ->
                     {
                         browseActions = null
                         // Rearranged on the playlist's own page: open it first
                         // when the menu was raised from anywhere else.
-                        if (detail?.browseId != p.browseId) {
+                        if (detail?.browseId != id) {
                             viewModel.openDetail(
-                                browseId = p.browseId,
-                                title = p.title,
-                                subtitle = p.subtitle,
-                                thumbnailUrl = p.thumbnailUrl,
+                                browseId = id,
+                                title = target.title,
+                                subtitle = target.subtitle,
+                                thumbnailUrl = target.thumbnailUrl,
                                 type = BrowseType.PLAYLIST,
                             )
                         }
-                        openPlaylistEditor(p.browseId)
+                        openPlaylistEditor(id)
                     }
                 },
                 onDelete = playlist?.let { p ->
@@ -6064,6 +6037,14 @@ private fun SonoraApp(
             }
         }
 
+        playlistDescriptionEdit?.let { (id, initialDescription) ->
+            EditPlaylistDescriptionSheet(
+                initialDescription = initialDescription,
+                onDismiss = { playlistDescriptionEdit = null },
+                onSave = { text, onDone -> viewModel.updatePlaylistDescription(id, text, onDone) },
+            )
+        }
+
         // ---- Welcome (once; under the sign-in WebView it can open) ----
         val reduceOnboardingMotion = rememberOnboardingReduceMotion()
         val onboardingCue = rememberOnboardingWelcomeCueController()
@@ -6078,7 +6059,7 @@ private fun SonoraApp(
         ) {
             OnboardingScreen(
                 signedIn = signedIn,
-                signInActive = webSession == WebSessionMode.SIGN_IN,
+                signInActive = webSession?.mode == WebSessionMode.SIGN_IN,
                 signInAccepted = onboardingSignInAccepted,
                 initialName = remember {
                     ListenTogether.nickname().ifBlank { account?.name.orEmpty() }
@@ -6088,23 +6069,42 @@ private fun SonoraApp(
                 onNameChosen = ListenTogether::setNickname,
                 onSignIn = {
                     onboardingSignInAccepted = false
-                    webSession = WebSessionMode.SIGN_IN
+                    webSession = WebSessionRequest(WebSessionMode.SIGN_IN)
                 },
                 onFinish = AppSettings::setOnboardingComplete,
             )
         }
 
         // ---- Google sign-in (full screen WebView) ----
-        webSession?.let { mode ->
+        webSession?.let { request ->
+            val mode = request.mode
             BackHandler { webSession = null }
             // Raised by "Use this channel", read by the browser as "take the
             // session from the page as it now stands". A counter rather than a
             // flag so a second tap, after a failed first one, is still a new
             // request rather than a value that was already true.
-            var captureRequest by remember(mode) { mutableIntStateOf(0) }
-            var captureFailed by remember(mode) { mutableStateOf(false) }
-            var pageReady by remember(mode) { mutableStateOf(false) }
-            var confirmingProfile by remember(mode) { mutableStateOf(false) }
+            var captureRequest by remember(request) { mutableIntStateOf(0) }
+            var captureFailed by remember(request) { mutableStateOf(false) }
+            var pageReady by remember(request) { mutableStateOf(false) }
+            var confirmingProfile by remember(request) { mutableStateOf(false) }
+            var capturedSession by remember(request) { mutableStateOf<CapturedSession?>(null) }
+            LaunchedEffect(request, capturedSession) {
+                val session = capturedSession ?: return@LaunchedEffect
+                val accepted = viewModel.onWebSession(session, mode) { webSession === request }
+                if (webSession !== request) return@LaunchedEffect
+                confirmingProfile = false
+                capturedSession = null
+                if (accepted) {
+                    webSession = null
+                    if (mode == WebSessionMode.SIGN_IN) {
+                        navigator.clear()
+                        if (onboardingVisible) onboardingSignInAccepted = true
+                        else selectedTab = TAB_LIBRARY
+                    }
+                } else {
+                    captureFailed = true
+                }
+            }
             Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
                 Column(Modifier.fillMaxSize()) {
                     Row(
@@ -6156,33 +6156,26 @@ private fun SonoraApp(
                             }
                         }
                     }
-                    YtMusicLoginScreen(
-                        mode = mode,
-                        initialCookie = if (mode == WebSessionMode.SWITCH_CHANNEL) {
-                            googleAccounts.firstOrNull { it.accountId == activeAccountId }?.cookie
-                        } else null,
-                        captureRequest = captureRequest,
-                        onPageReady = { pageReady = it },
-                        onCaptureUnavailable = {
-                            confirmingProfile = false
-                            captureFailed = true
-                        },
-                        onCaptured = { session ->
-                            viewModel.onWebSession(session, mode) { accepted ->
+                    key(request) {
+                        YtMusicLoginScreen(
+                            mode = mode,
+                            initialCookie = if (mode == WebSessionMode.SWITCH_CHANNEL) {
+                                googleAccounts.firstOrNull { it.accountId == activeAccountId }?.cookie
+                            } else null,
+                            captureRequest = captureRequest,
+                            onPageReady = { pageReady = it },
+                            onCaptureUnavailable = {
                                 confirmingProfile = false
-                                if (accepted) {
-                                    webSession = null
-                                    if (mode == WebSessionMode.SIGN_IN) {
-                                        navigator.clear()
-                                        if (onboardingVisible) onboardingSignInAccepted = true
-                                        else selectedTab = TAB_LIBRARY
-                                    }
-                                } else {
-                                    captureFailed = true
+                                captureFailed = true
+                            },
+                            onCaptured = { session ->
+                                if (webSession === request && capturedSession == null) {
+                                    confirmingProfile = true
+                                    capturedSession = session
                                 }
-                            }
-                        },
-                    )
+                            },
+                        )
+                    }
                 }
             }
         }
@@ -6352,7 +6345,7 @@ private fun SonoraApp(
                     onSelect = { selected, profile -> viewModel.selectProfile(selected.accountId, profile.profileId) },
                     onAddAccount = {
                         showAccountSelector = false
-                        webSession = WebSessionMode.SIGN_IN
+                        webSession = WebSessionRequest(WebSessionMode.SIGN_IN)
                     },
                     onRemoveAccount = { selected ->
                         viewModel.removeAccount(selected.accountId)
@@ -7253,3 +7246,5 @@ private fun homeSectionsFor(
         add(HomeSectionPref(HomeLayout.FIND_YOUR_MOOD, moodsTitle))
     }
 }.distinctBy { it.key }
+
+private class WebSessionRequest(val mode: WebSessionMode)

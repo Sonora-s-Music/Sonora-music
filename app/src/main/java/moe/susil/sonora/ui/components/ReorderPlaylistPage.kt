@@ -9,7 +9,6 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -382,7 +381,7 @@ private fun <T> ReorderablePlaylistList(
     Box(Modifier.fillMaxSize()) {
         LazyColumn(
             state = listState,
-            modifier = Modifier.fillMaxSize().padding(end = PlaylistScrollbarWidth),
+            modifier = Modifier.fillMaxSize(),
             contentPadding = contentPadding,
         ) {
             itemsIndexed(order, key = { _, entry -> keyOf(entry) }) { index, entry ->
@@ -432,15 +431,6 @@ private fun <T> ReorderablePlaylistList(
                 )
             }
             item(key = "reorder-footer") { Spacer(Modifier.height(24.dp)) }
-        }
-        if (held == null) {
-            PlaylistScrollbar(
-                state = listState,
-                color = palette.onBackground,
-                accent = palette.accent,
-                modifier = Modifier.align(Alignment.CenterEnd).fillMaxHeight()
-                    .padding(bottom = contentPadding.calculateBottomPadding()),
-            )
         }
     }
 }

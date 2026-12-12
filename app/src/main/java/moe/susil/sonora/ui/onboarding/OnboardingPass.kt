@@ -748,9 +748,8 @@ internal fun OnboardingBackButton(visible: Boolean, enabled: Boolean, reduceMoti
 
 @Composable
 internal fun PassProgress(welcome: Boolean, reduceMotion: Boolean, modifier: Modifier = Modifier) {
-    val description = stringResource(R.string.pass_step_description, if (welcome) 2 else 1)
     Row(
-        modifier.clearAndSetSemantics { contentDescription = description },
+        modifier.clearAndSetSemantics { },
         horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically,
     ) {
         repeat(2) { index ->
