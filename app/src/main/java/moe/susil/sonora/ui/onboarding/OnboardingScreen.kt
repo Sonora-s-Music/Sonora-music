@@ -114,6 +114,7 @@ internal fun OnboardingScreen(
     val paperSound = remember { BoardingPaperSound() }
     val entrance = remember { Animatable(if (entrancePlayed || reduceMotion) 1f else 0f) }
     val tear = remember { Animatable(0f) }
+    val scope = rememberCoroutineScope()
     val intro = remember { FirstTrackIntro(if (entrancePlayed || reduceMotion) 1f else 0f) }
 
     DisposableEffect(context, owner, reduceMotion) {
@@ -172,6 +173,11 @@ internal fun OnboardingScreen(
         }
     }
 
+    LaunchedEffect(welcomed, reduceMotion) {
+        if (!welcomed && intro.turn.value != 0f) {
+            if (reduceMotion) intro.turn.snapTo(0f) else intro.turn.animateTo(0f, tween(300, easing = LinearOutSlowInEasing))
+        }
+    }
     val backToName: () -> Unit = {
         if (!completing && !connectRequested && !signInActive) {
             cue.stop()
@@ -192,6 +198,7 @@ internal fun OnboardingScreen(
         if (!reduceMotion) haptics.play(Haptic.Tap)
         focus.clearFocus()
         onNameChosen(chosen)
+        if (!reduceMotion) scope.launch { intro.turn.animateTo(25f, tween(280, easing = LinearOutSlowInEasing)) }
         welcomed = true
     }
 
