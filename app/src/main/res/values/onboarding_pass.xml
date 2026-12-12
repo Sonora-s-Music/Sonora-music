@@ -16,15 +16,15 @@
     <string name="pass_side_a" translatable="false">SIDE A · THE BEGINNING</string>
     <string name="pass_edit_name">Back to your name</string>
     <string name="pass_granted">ACCESS GRANTED</string>
-    <string name="pass_welcome_prefix">Hello,</string>
+    <string name="pass_welcome_prefix">You\'re in,</string>
     <string name="pass_welcome_name">%1$s.</string>
-    <string name="pass_welcome_fallback">Hello.</string>
-    <string name="pass_welcome_subtitle">Good music awaits.</string>
-    <string name="pass_creator_label">A LITTLE NOTE FROM ME</string>
+    <string name="pass_welcome_fallback">You\'re in.</string>
+    <string name="pass_welcome_subtitle">Let the good music begin.</string>
+    <string name="pass_creator_label">FROM THE CREATOR</string>
     <string name="pass_creator_note_lead">I built Sonora for the songs you keep coming back to and the memories they carry.</string>
     <string name="pass_creator_note_close">Glad you\'re here.</string>
     <string name="pass_creator_role">Creator of Sonora</string>
     <string name="pass_start">Start listening</string>
-    <string name="pass_optional">Connecting is optional.</string>
+    <string name="pass_optional">You can connect later.</string>
     <string name="pass_connecting">Connecting to YouTube Music</string>
 </resources>
