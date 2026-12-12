@@ -31,10 +31,8 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
@@ -124,6 +122,8 @@ internal class FirstTrackIntro(initial: Float) {
     val vinyl = Animatable(initial)
     val headline = Animatable(initial)
     val accent = Animatable(initial)
+    /** Degrees the record is nudged while TRACK 01 slides away; eased back on return. */
+    val turn = Animatable(0f)
 
     suspend fun play() = coroutineScope {
         launch { delay(80); vinyl.animateTo(1f, tween(560, easing = FastOutSlowInEasing)) }
@@ -169,7 +169,7 @@ internal fun FirstTrackTicket(
                 .padding(start = 24.dp, end = 24.dp, top = 22.dp, bottom = 20.dp),
         ) {
             TicketHeader(welcomed, reduceMotion)
-            Spacer(Modifier.height(18.dp))
+            Spacer(Modifier.height(if (welcomed) 16.dp else 16.dp))
             AnimatedContent(targetState = welcomed, transitionSpec = spec, label = "firstTrackBody") { showWelcome ->
                 if (showWelcome) {
                     TrackTwoContent(name.trim(), reduceMotion)
@@ -188,7 +188,7 @@ internal fun FirstTrackTicket(
                 rotationZ = 3f * separation
                 alpha = 1f - separation
             }.clip(StubShape).background(OnboardingColors.Stub).paperGrain()
-                .padding(start = 20.dp, end = 20.dp, top = 14.dp, bottom = 16.dp),
+                .padding(start = 20.dp, end = 20.dp, top = 18.dp, bottom = 18.dp),
         ) {
             AnimatedContent(targetState = welcomed, transitionSpec = spec, label = "firstTrackStub") { showWelcome ->
                 val live = interactive && showWelcome == welcomed
@@ -238,7 +238,7 @@ private fun TicketHeader(welcome: Boolean, reduceMotion: Boolean) {
             )
             Text(
                 stringResource(R.string.pass_access),
-                style = OnboardingType.mono(9, letterSpacing = 0.9.sp),
+                style = OnboardingType.mono(9, letterSpacing = 0.4.sp),
                 color = OnboardingColors.Cherry, maxLines = 1,
             )
         }
@@ -256,7 +256,8 @@ private fun TrackIndicator(welcome: Boolean, reduceMotion: Boolean) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(
                 stringResource(R.string.pass_track_word) + " ",
-                style = OnboardingType.mono(11, FontWeight.Bold), color = OnboardingColors.Secondary,
+                style = OnboardingType.mono(10, FontWeight.Bold, 0.4.sp), color = OnboardingColors.Secondary,
+                maxLines = 1, softWrap = false,
             )
             AnimatedContent(
                 targetState = welcome,
@@ -274,7 +275,8 @@ private fun TrackIndicator(welcome: Boolean, reduceMotion: Boolean) {
             ) { second ->
                 Text(
                     stringResource(if (second) R.string.pass_track_two else R.string.pass_track_one),
-                    style = OnboardingType.mono(11, FontWeight.Bold), color = OnboardingColors.Cherry,
+                    style = OnboardingType.mono(11, FontWeight.Bold, 0.4.sp), color = OnboardingColors.Cherry,
+                    maxLines = 1, softWrap = false,
                 )
             }
         }
@@ -294,13 +296,16 @@ private fun TrackOneContent(
     onNameChange: (String) -> Unit,
     onClaim: () -> Unit,
 ) {
-    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(18.dp)) {
+    Column(Modifier.fillMaxWidth().padding(top = 4.dp), verticalArrangement = Arrangement.spacedBy(18.dp)) {
         BoxWithConstraints(Modifier.fillMaxWidth()) {
             val fontScale = LocalDensity.current.fontScale
             // Leaves room for the headline; hidden outright when there is not enough of it.
             val vinyl = minOf(120.dp, (maxWidth - 196.dp) / 0.62f)
             if (vinyl >= 76.dp && fontScale <= 1.3f) {
-                VinylRecordArtwork(vinyl, { intro.vinyl.value }, Modifier.matchParentSize())
+                VinylRecordArtwork(
+                    vinyl, { intro.vinyl.value }, Modifier.matchParentSize(),
+                    style = VinylStyle.SideA, turn = { intro.turn.value },
+                )
             }
             Column(Modifier.fillMaxWidth()) {
                 Column(
@@ -308,7 +313,7 @@ private fun TrackOneContent(
                 ) {
                     Text(
                         stringResource(R.string.pass_claim_headline_lead),
-                        style = OnboardingType.display(34, 38), color = OnboardingColors.Ink,
+                        style = OnboardingType.display(32, 38), color = OnboardingColors.Ink,
                         modifier = Modifier.graphicsLayer {
                             val p = intro.headline.value
                             alpha = p; translationY = 10.dp.toPx() * (1f - p)
@@ -326,7 +331,7 @@ private fun TrackOneContent(
                 Text(
                     stringResource(R.string.pass_claim_subtitle),
                     style = OnboardingType.ui(14, FontWeight.Medium, 19), color = OnboardingColors.Secondary,
-                    modifier = Modifier.padding(top = 8.dp),
+                    modifier = Modifier.padding(top = 7.dp),
                 )
             }
         }
@@ -353,7 +358,7 @@ private fun ListenerNameField(
     Column(verticalArrangement = Arrangement.spacedBy(7.dp)) {
         Text(
             label,
-            style = OnboardingType.ui(11, FontWeight.Bold, 16, 0.9.sp),
+            style = OnboardingType.ui(11, FontWeight.SemiBold, 16, 0.5.sp),
             color = if (focused) OnboardingColors.Cherry else OnboardingColors.Cherry.copy(alpha = 0.85f),
         )
         BasicTextField(
@@ -385,7 +390,8 @@ private fun ListenerNameField(
         )
         Text(
             stringResource(R.string.pass_name_help),
-            style = OnboardingType.ui(12, FontWeight.Medium, 18), color = OnboardingColors.Secondary,
+            style = OnboardingType.ui(12, FontWeight.Normal, 18), color = OnboardingColors.Secondary,
+            modifier = Modifier.padding(top = 1.dp),
         )
     }
 }
@@ -393,9 +399,26 @@ private fun ListenerNameField(
 @Composable
 private fun TrackTwoContent(name: String, reduceMotion: Boolean) {
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(18.dp)) {
-        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            AccessGrantedStamp(reduceMotion)
-            PersonalizedWelcome(name, reduceMotion)
+        BoxWithConstraints(Modifier.fillMaxWidth()) {
+            val fontScale = LocalDensity.current.fontScale
+            val vinyl = minOf(104.dp, (maxWidth - 190.dp) / 0.62f)
+            if (vinyl >= 64.dp && fontScale <= 1.3f) {
+                val reveal = remember { Animatable(if (reduceMotion) 1f else 0f) }
+                LaunchedEffect(reduceMotion) {
+                    if (reduceMotion) reveal.snapTo(1f)
+                    else if (reveal.value < 1f) {
+                        delay(140)
+                        reveal.animateTo(1f, tween(460, easing = FastOutSlowInEasing))
+                    }
+                }
+                VinylRecordArtwork(
+                    vinyl, { reveal.value }, Modifier.matchParentSize(), style = VinylStyle.SideB,
+                )
+            }
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                AccessGrantedStamp(reduceMotion)
+                PersonalizedWelcome(name, reduceMotion)
+            }
         }
         CreatorNote(reduceMotion)
     }
@@ -414,36 +437,32 @@ private fun PersonalizedWelcome(name: String, reduceMotion: Boolean) {
     Column(
         Modifier.fillMaxWidth().graphicsLayer {
             alpha = progress.value
-            translationY = 8.dp.toPx() * (1f - progress.value)
+            translationY = 9.dp.toPx() * (1f - progress.value)
         },
     ) {
         Column(Modifier.semantics(mergeDescendants = true) { heading(); liveRegion = LiveRegionMode.Polite }) {
             if (name.isBlank()) {
                 Text(
                     stringResource(R.string.pass_welcome_fallback),
-                    style = OnboardingType.display(32, 40), color = OnboardingColors.Ink,
+                    style = OnboardingType.display(31, 38), color = OnboardingColors.Ink,
                 )
             } else {
                 Text(
                     stringResource(R.string.pass_welcome_prefix),
-                    style = OnboardingType.display(32, 40), color = OnboardingColors.Ink,
+                    style = OnboardingType.display(31, 38), color = OnboardingColors.Ink,
                 )
-                // Long names step down gently but never below a clearly readable size.
-                val size = when {
-                    name.length > 30 -> 28
-                    name.length > 22 -> 31
-                    else -> 36
-                }
+                // Long names wrap naturally; only very long ones step down a little.
+                val size = if (name.length > 34) 31 else 36
                 Text(
                     stringResource(R.string.pass_welcome_name, name),
-                    style = OnboardingType.display(size, size + 6, italic = true), color = OnboardingColors.Cherry,
+                    style = OnboardingType.display(size, size + 5, italic = true), color = OnboardingColors.Cherry,
                 )
             }
         }
         Text(
             stringResource(R.string.pass_welcome_subtitle),
             style = OnboardingType.ui(14, FontWeight.Medium, 19), color = OnboardingColors.Secondary,
-            modifier = Modifier.padding(top = 8.dp),
+            modifier = Modifier.padding(top = 7.dp),
         )
     }
 }
@@ -496,30 +515,24 @@ private fun CreatorNote(reduceMotion: Boolean) {
             alpha = progress.value
             translationY = 6.dp.toPx() * (1f - progress.value)
         },
-        verticalArrangement = Arrangement.spacedBy(10.dp),
+        verticalArrangement = Arrangement.spacedBy(11.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             Text(
                 stringResource(R.string.pass_creator_label),
-                style = OnboardingType.mono(10, FontWeight.Bold, 0.8.sp), color = OnboardingColors.Cherry,
+                style = OnboardingType.mono(10, FontWeight.Bold, 0.4.sp), color = OnboardingColors.Cherry,
             )
             Spacer(Modifier.weight(1f).height(1.dp).background(OnboardingColors.Line))
         }
-        Row(Modifier.height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            Spacer(
-                Modifier.width(2.dp).fillMaxHeight()
-                    .background(OnboardingColors.Cherry.copy(alpha = 0.35f), CircleShape),
+        Column(verticalArrangement = Arrangement.spacedBy(7.dp)) {
+            Text(
+                stringResource(R.string.pass_creator_note_lead),
+                style = OnboardingType.ui(13, FontWeight.Medium, 20), color = OnboardingColors.Ink,
             )
-            Column(verticalArrangement = Arrangement.spacedBy(7.dp)) {
-                Text(
-                    stringResource(R.string.pass_creator_note_lead),
-                    style = OnboardingType.ui(13, FontWeight.Medium, 20), color = OnboardingColors.Ink,
-                )
-                Text(
-                    stringResource(R.string.pass_creator_note_close),
-                    style = OnboardingType.ui(13, FontWeight.Medium, 20), color = OnboardingColors.Ink,
-                )
-            }
+            Text(
+                stringResource(R.string.pass_creator_note_close),
+                style = OnboardingType.ui(13, FontWeight.Medium, 20), color = OnboardingColors.Ink,
+            )
         }
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             Image(
@@ -533,7 +546,7 @@ private fun CreatorNote(reduceMotion: Boolean) {
                 )
                 Text(
                     stringResource(R.string.pass_creator_role),
-                    style = OnboardingType.ui(11, FontWeight.Medium, 15), color = OnboardingColors.Secondary,
+                    style = OnboardingType.ui(12, FontWeight.Normal, 16), color = OnboardingColors.Secondary,
                 )
             }
         }
@@ -562,7 +575,7 @@ private fun TrackTwoStub(
     onConnect: () -> Unit,
     onComplete: () -> Unit,
 ) {
-    Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+    Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
         if (signedIn && !connecting) {
             OnboardingPrimaryButton(stringResource(R.string.pass_start), live, reduceMotion, onComplete)
         } else {
@@ -570,7 +583,9 @@ private fun TrackTwoStub(
                 stringResource(R.string.onboarding_connect_music), live && !connecting, reduceMotion, onConnect,
                 provider = true, loading = connecting,
             )
+            Spacer(Modifier.height(6.dp))
             OnboardingSecondaryButton(stringResource(R.string.pass_start), live && !connecting, reduceMotion, onComplete)
+            Spacer(Modifier.height(3.dp))
             Text(
                 stringResource(R.string.pass_optional),
                 style = OnboardingType.ui(11, FontWeight.Normal, 15), color = OnboardingColors.Secondary,
@@ -670,7 +685,7 @@ private fun OnboardingPrimaryButton(
         }
         Text(
             label, Modifier.weight(1f, fill = false),
-            style = OnboardingType.ui(15, FontWeight.Bold, 20), color = ink, textAlign = TextAlign.Center,
+            style = OnboardingType.ui(15, FontWeight.SemiBold, 20), color = ink, textAlign = TextAlign.Center,
         )
         if (!loading) {
             Icon(
@@ -705,14 +720,18 @@ internal fun OnboardingBackButton(visible: Boolean, enabled: Boolean, reduceMoti
     if (alpha <= 0f) return
     Box(
         modifier.size(48.dp).graphicsLayer { this.alpha = alpha }.clip(CircleShape)
-            .background(OnboardingColors.Paper.copy(alpha = 0.10f))
             .clickable(enabled = enabled && visible, role = Role.Button, onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {
-        Icon(
-            Icons.AutoMirrored.Rounded.ArrowBack, stringResource(R.string.pass_edit_name),
-            tint = OnboardingColors.Paper, modifier = Modifier.size(22.dp),
-        )
+        Box(
+            Modifier.size(38.dp).background(OnboardingColors.Paper.copy(alpha = 0.08f), CircleShape),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                Icons.AutoMirrored.Rounded.ArrowBack, stringResource(R.string.pass_edit_name),
+                tint = OnboardingColors.Paper, modifier = Modifier.size(20.dp),
+            )
+        }
     }
 }
 
